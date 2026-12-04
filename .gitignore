@@ -1,0 +1,34 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# Generated
+node_modules/
+__pycache__/
+.wrangler/
+.vercel/
+.turbo/
+
+# Artifacts
+target/
+build/
+dist/
+
+# Testing
+coverage
+
+# Misc
+.DS_Store
+*.pem
+
+# Secrets
+!.env.example
+.dev.vars
+.env*
+.env
+
+# AI
+.claude/
+.agents/
+
+# Editors
+.vscode
+.idea
