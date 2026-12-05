@@ -86,7 +86,7 @@ Enforced by: `unsafe_code = "forbid"`.
 
 `crates/core` and `crates/protocol` contain no Tokio, no sockets, no filesystem and no database access ([ADR 0004](adr/0004-portable-mail-engine-core.md)). They depend on traits for storage, time and randomness, which `crates/storage`, `crates/delivery` and the services implement. Protocol code takes bytes in and returns parsed values, responses and the next state; it never reads from or writes to a connection itself. This keeps the engine running on native hosts and on WebAssembly, and lets its tests run without a network.
 
-Enforced by: the `wasm32-unknown-unknown` build in CI, `cargo-deny` bans on Tokio and native I/O crates for these two crates, and Clippy's `disallowed_types` and `disallowed_methods` for `std::fs`, `std::net` and `std::time::SystemTime` in their `clippy.toml`.
+Enforced by: the `wasm32-unknown-unknown` build in CI, `cargo-deny` bans on Tokio and native I/O crates for these two crates, and Clippy's `disallowed_types` and `disallowed_methods` enabled in both crate roots. The [workspace Clippy configuration](../clippy.toml) lists the restricted filesystem, networking and clock APIs.
 
 ## Configuration has one owner
 

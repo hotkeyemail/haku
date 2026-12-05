@@ -40,3 +40,6 @@ unused_result_ok = "deny"
 let_underscore_must_use = "deny"
 clone_on_ref_ptr = "deny"
 if_then_some_else_none = "deny"
+# The portable crates opt in to these workspace-configured restrictions.
+disallowed_methods = "allow"
+disallowed_types = "allow"

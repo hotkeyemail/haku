@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned Rust toolchain
-        run: rustup show
+        run: rustup toolchain install --no-self-update
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
       - name: Install cargo-deny
         run: cargo install cargo-deny --version '=0.22.3' --locked
       - name: Check workspace dependencies

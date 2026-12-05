@@ -5,15 +5,21 @@ all-features = true
 # Check the portable packages as graph roots, including native-only dependencies
 # and dependencies that can compile for Wasm with some features disabled.
 deny = [
-    { name = "tokio" },
+    { name = "hyper" },
+    { name = "libsql" },
+    { name = "libsqlite3-sys" },
     { name = "mio" },
-    { name = "socket2" },
     { name = "native-tls" },
     { name = "openssl" },
-    { name = "rustls" },
-    { name = "sqlx" },
-    { name = "rusqlite" },
-    { name = "libsql" },
+    { name = "openssl-sys" },
     { name = "postgres" },
+    { name = "reqwest" },
+    { name = "rusqlite" },
+    { name = "rustls" },
+    { name = "socket2" },
+    { name = "sqlx" },
+    { name = "tokio" },
     { name = "tokio-postgres" },
+    { name = "ureq" },
+    { name = "web-sys" },
 ]

@@ -12,7 +12,7 @@ This document holds the conventions for commits, branches and pull requests in H
 
 Run `bun install` once after cloning. It installs the development tools and, through the `prepare` script, the git hooks defined in [`lefthook.yml`](lefthook.yml).
 
-Install Rust with rustup. In the repository root, `rustup show` installs the toolchain, components and WebAssembly target pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
+Install Rust with rustup. In the repository root, run `rustup toolchain install` to install the toolchain, components and WebAssembly target specified in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 ## Sign-off
 
