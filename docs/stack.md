@@ -102,6 +102,7 @@ Constraints:
 | Backups | Consistent instance snapshots and message manifests | Candidate |
 | Packaging | OCI images, multi-stage builds | Candidate |
 | CI | GitHub Actions ([checks](../CONTRIBUTING.md#checks)) | Direction |
+| JMAP conformance | `jmapio/jmap-test-suite`, pinned in [`jmap-test-suite.sh`](../deploy/docker/jmap-test-suite.sh) (unlicensed, not vendored) | Direction |
 | Local integration | Docker Compose | Direction |
 | Dependency updates | Dependabot or Renovate | Candidate |
 

@@ -301,7 +301,7 @@ impl Reader<'_> {
             .collect();
         let (message_blob, part) = split_blob_id(&parsed.blob_id);
         let key: MessageObjectKey = message_blob.parse().map_err(|_invalid| {
-            ImportPrepError::Item(SetError::blob_not_found("blob not found"))
+            ImportPrepError::Item(SetError::invalid_properties(["blobId"], "blob not found"))
         })?;
 
         let has_blob = if part.is_some() {
@@ -316,7 +316,8 @@ impl Reader<'_> {
                 .map_err(|_err| ImportPrepError::Method(server_fail("cannot look up blob")))?
         };
         if !has_blob {
-            return Err(ImportPrepError::Item(SetError::blob_not_found(
+            return Err(ImportPrepError::Item(SetError::invalid_properties(
+                ["blobId"],
                 "blob not found",
             )));
         }
@@ -328,7 +329,10 @@ impl Reader<'_> {
             .map_err(|_err| ImportPrepError::Method(server_fail("cannot read blob")))?;
         let (raw_bytes, stored_key) = if let Some(part_id) = part {
             let extracted = part_content(&stored_bytes, part_id).ok_or_else(|| {
-                ImportPrepError::Item(SetError::blob_not_found("blob part not found"))
+                ImportPrepError::Item(SetError::invalid_properties(
+                    ["blobId"],
+                    "blob part not found",
+                ))
             })?;
             let new_key = self
                 .message_storage
@@ -586,7 +590,7 @@ fn mailbox_failure_to_set_error(failure: &MailboxSetFailure) -> SetError {
             SetError::invalid_properties(["parentId"], reason)
         }
         MailboxSetFailure::DuplicateName => {
-            SetError::invalid_properties(["name"], "another mailbox with that parent has that name")
+            SetError::already_exists("another mailbox with that parent has that name")
         }
         MailboxSetFailure::DuplicateRole => {
             SetError::invalid_properties(["role"], "another mailbox already has that role")
