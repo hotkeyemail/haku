@@ -566,6 +566,10 @@ version = "0.1.0"
 [[package]]
 name = "haku-protocol"
 version = "0.1.0"
+dependencies = [
+ "haku-core",
+ "smtp-proto",
+]
 
 [[package]]
 name = "haku-storage"
@@ -1361,6 +1365,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "smtp-proto"
+version = "0.2.5"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

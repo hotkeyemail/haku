@@ -7,5 +7,9 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+haku-core.workspace = true
+smtp-proto.workspace = true
+
 [lints]
 workspace = true

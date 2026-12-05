@@ -1,0 +1,361 @@
+//! The inbound SMTP session, as a state machine that does no I/O.
+//!
+//! The host feeds the bytes it reads to [`Session::receive`], then takes
+//! [`Event`]s from [`Session::next_event`] until it returns `None`. Replies
+//! are written to the client; recipient checks and stored messages are
+//! answered with [`Session::recipient_checked`] and [`Session::message_stored`],
+//! and the session waits for those answers before reading further input.
+
+use std::{collections::VecDeque, mem};
+
+use haku_core::email_address::EmailAddress;
+use smtp_proto::{Request, request::receiver::DataReceiver};
+
+/// Longest command line accepted, including CRLF.
+///
+/// RFC 5321 section 4.5.3.1.4 sets 512 octets and lets extensions raise it;
+/// this matches the line limit of the `smtp-proto` receiver.
+pub const MAX_COMMAND_LINE_LENGTH: usize = 4096;
+
+/// Recipients accepted in one transaction, the minimum RFC 5321 section 4.5.3.1.8 requires.
+pub const MAX_RECIPIENTS: usize = 100;
+
+/// Settings fixed for the life of a session.
+#[derive(Clone, Debug)]
+pub struct SessionConfig {
+    /// The name Edge announces in its greeting and EHLO reply.
+    pub hostname: String,
+    /// Largest message accepted, in octets after dot unstuffing.
+    pub max_message_size: u64,
+}
+
+/// Something the host must act on.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Event {
+    /// Bytes to write to the client.
+    Reply(Vec<u8>),
+    /// The session waits for [`Session::recipient_checked`] about this address.
+    CheckRecipient(EmailAddress),
+    /// A message for these recipients begins; its data follows.
+    MessageStarted {
+        /// The recipients accepted in this transaction.
+        recipients: Vec<EmailAddress>,
+    },
+    /// The next part of the message, unstuffed.
+    MessageData(Vec<u8>),
+    /// The message is complete; the session waits for [`Session::message_stored`].
+    MessageEnded,
+    /// The message grew over the size limit and must not be stored.
+    MessageAborted,
+    /// The host closes the connection after writing earlier replies.
+    Close,
+}
+
+/// The outcome of checking one recipient address.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecipientStatus {
+    /// A mail account of a routed domain.
+    Accepted,
+    /// The domain is routed here but has no such mail account.
+    UnknownMailAccount,
+    /// The domain is not routed here, so accepting would relay.
+    RelayDenied,
+    /// The check could not be completed; the client should retry.
+    Unavailable,
+}
+
+/// One inbound SMTP connection.
+#[derive(Debug)]
+pub struct Session {
+    config: SessionConfig,
+    input: Vec<u8>,
+    events: VecDeque<Event>,
+    state: State,
+    greeted: bool,
+    transaction: Option<Vec<EmailAddress>>,
+}
+
+#[derive(Debug)]
+enum State {
+    Command,
+    AwaitingRecipient(EmailAddress),
+    Data(Data),
+    AwaitingStorage,
+    Closed,
+}
+
+struct Data {
+    receiver: DataReceiver,
+    size: u64,
+    oversized: bool,
+}
+
+impl std::fmt::Debug for Data {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Data")
+            .field("size", &self.size)
+            .field("oversized", &self.oversized)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Session {
+    /// Starts a session that has not yet greeted the client.
+    #[must_use]
+    pub fn new(config: SessionConfig) -> Self {
+        Self {
+            config,
+            input: Vec::new(),
+            events: VecDeque::new(),
+            state: State::Command,
+            greeted: false,
+            transaction: None,
+        }
+    }
+
+    /// Returns the `220` greeting to write when the connection opens.
+    #[must_use]
+    pub fn greeting(&self) -> String {
+        format!("220 {} ESMTP Haku\r\n", self.config.hostname)
+    }
+
+    /// Adds bytes read from the client.
+    pub fn receive(&mut self, bytes: &[u8]) {
+        self.input.extend_from_slice(bytes);
+    }
+
+    /// Returns the next event, or `None` when the session needs more input or an answer.
+    pub fn next_event(&mut self) -> Option<Event> {
+        loop {
+            if let Some(event) = self.events.pop_front() {
+                return Some(event);
+            }
+            let progressed = match &mut self.state {
+                State::Command => self.read_command(),
+                State::Data(_) => self.read_data(),
+                State::AwaitingRecipient(_) | State::AwaitingStorage | State::Closed => false,
+            };
+            if !progressed {
+                return None;
+            }
+        }
+    }
+
+    /// Answers the pending [`Event::CheckRecipient`]; ignored when none is pending.
+    pub fn recipient_checked(&mut self, status: RecipientStatus) {
+        let State::AwaitingRecipient(address) = mem::replace(&mut self.state, State::Command)
+        else {
+            return;
+        };
+        let reply = match status {
+            RecipientStatus::Accepted => {
+                if let Some(recipients) = &mut self.transaction {
+                    recipients.push(address);
+                }
+                "250 2.1.5 Recipient OK"
+            }
+            RecipientStatus::UnknownMailAccount => "550 5.1.1 No such mail account",
+            RecipientStatus::RelayDenied => "550 5.7.1 Relaying denied",
+            RecipientStatus::Unavailable => "451 4.4.3 Recipient check failed, try again later",
+        };
+        self.reply(reply);
+    }
+
+    /// Answers the pending [`Event::MessageEnded`]; ignored when none is pending.
+    ///
+    /// `250` is sent only when the message is durably stored for every recipient.
+    pub fn message_stored(&mut self, stored: bool) {
+        if !matches!(self.state, State::AwaitingStorage) {
+            return;
+        }
+        self.state = State::Command;
+        self.transaction = None;
+        self.reply(if stored {
+            "250 2.0.0 Message stored"
+        } else {
+            "451 4.3.0 Message not stored, try again later"
+        });
+    }
+
+    fn reply(&mut self, text: &str) {
+        self.events
+            .push_back(Event::Reply(format!("{text}\r\n").into_bytes()));
+    }
+
+    fn read_command(&mut self) -> bool {
+        let Some(end) = self.input.iter().position(|&byte| byte == b'\n') else {
+            if self.input.len() > MAX_COMMAND_LINE_LENGTH {
+                self.input.clear();
+                self.reply("500 5.5.2 Line too long");
+                self.close();
+                return true;
+            }
+            return false;
+        };
+        let line: Vec<u8> = self.input.drain(..=end).collect();
+        if line.len() > MAX_COMMAND_LINE_LENGTH {
+            self.reply("500 5.5.2 Line too long");
+        } else if !line.ends_with(b"\r\n") {
+            // A bare LF can end a command in some servers and not others,
+            // which SMTP smuggling exploits.
+            self.reply("500 5.5.2 Command lines must end with CRLF");
+        } else {
+            self.command(&line);
+        }
+        true
+    }
+
+    fn command(&mut self, line: &[u8]) {
+        let request = match Request::parse(&mut line.iter()) {
+            Ok(request) => request,
+            Err(smtp_proto::Error::UnknownCommand) => {
+                return self.reply("500 5.5.1 Unknown command");
+            }
+            Err(
+                smtp_proto::Error::InvalidSenderAddress
+                | smtp_proto::Error::InvalidRecipientAddress,
+            ) => return self.reply("501 5.1.3 Invalid address"),
+            Err(
+                smtp_proto::Error::NeedsMoreData { .. }
+                | smtp_proto::Error::SyntaxError { .. }
+                | smtp_proto::Error::InvalidParameter { .. }
+                | smtp_proto::Error::UnsupportedParameter { .. }
+                | smtp_proto::Error::ResponseTooLong
+                | smtp_proto::Error::InvalidResponse { .. },
+            ) => return self.reply("501 5.5.4 Syntax error"),
+        };
+        match request {
+            Request::Ehlo { .. } => self.ehlo(),
+            Request::Helo { .. } => {
+                self.greeted = true;
+                self.transaction = None;
+                let reply = format!("250 {}", self.config.hostname);
+                self.reply(&reply);
+            }
+            Request::Mail { from } => self.mail(u64::try_from(from.size).unwrap_or(u64::MAX)),
+            Request::Rcpt { to } => self.rcpt(&to.address),
+            Request::Data => self.data(),
+            Request::Rset => {
+                self.transaction = None;
+                self.reply("250 2.0.0 OK");
+            }
+            Request::Noop { .. } => self.reply("250 2.0.0 OK"),
+            Request::Vrfy { .. } => self.reply("252 2.5.0 Cannot verify, send the message"),
+            Request::Quit => {
+                self.reply("221 2.0.0 Bye");
+                self.close();
+            }
+            Request::Lhlo { .. }
+            | Request::Bdat { .. }
+            | Request::Auth { .. }
+            | Request::Expn { .. }
+            | Request::Help { .. }
+            | Request::Etrn { .. }
+            | Request::Atrn { .. }
+            | Request::Burl { .. }
+            | Request::StartTls => self.reply("502 5.5.1 Command not implemented"),
+        }
+    }
+
+    fn ehlo(&mut self) {
+        self.greeted = true;
+        self.transaction = None;
+        let reply = format!(
+            "250-{}\r\n250-SIZE {}\r\n250-8BITMIME\r\n250 ENHANCEDSTATUSCODES",
+            self.config.hostname, self.config.max_message_size
+        );
+        self.reply(&reply);
+    }
+
+    fn mail(&mut self, declared_size: u64) {
+        if !self.greeted {
+            self.reply("503 5.5.1 Send EHLO or HELO first");
+        } else if self.transaction.is_some() {
+            self.reply("503 5.5.1 Sender already given");
+        } else if declared_size > self.config.max_message_size {
+            self.reply("552 5.3.4 Message exceeds the size limit");
+        } else {
+            self.transaction = Some(Vec::new());
+            self.reply("250 2.1.0 Sender OK");
+        }
+    }
+
+    fn rcpt(&mut self, address: &str) {
+        let Some(recipients) = &self.transaction else {
+            return self.reply("503 5.5.1 Send MAIL first");
+        };
+        if recipients.len() >= MAX_RECIPIENTS {
+            return self.reply("452 4.5.3 Too many recipients");
+        }
+        match address.parse::<EmailAddress>() {
+            Ok(address) => {
+                self.events
+                    .push_back(Event::CheckRecipient(address.clone()));
+                self.state = State::AwaitingRecipient(address);
+            }
+            Err(_invalid_address) => self.reply("501 5.1.3 Invalid recipient address"),
+        }
+    }
+
+    fn data(&mut self) {
+        match &self.transaction {
+            None => self.reply("503 5.5.1 Send MAIL first"),
+            Some(recipients) if recipients.is_empty() => {
+                self.reply("554 5.5.1 No valid recipients");
+            }
+            Some(recipients) => {
+                let recipients = recipients.clone();
+                self.reply("354 Start mail input; end with <CRLF>.<CRLF>");
+                self.events.push_back(Event::MessageStarted { recipients });
+                self.state = State::Data(Data {
+                    receiver: DataReceiver::new(),
+                    size: 0,
+                    oversized: false,
+                });
+            }
+        }
+    }
+
+    fn read_data(&mut self) -> bool {
+        let State::Data(data) = &mut self.state else {
+            return false;
+        };
+        if self.input.is_empty() {
+            return false;
+        }
+        let mut chunk = Vec::new();
+        let mut bytes = self.input.iter();
+        let ended = data.receiver.ingest(&mut bytes, &mut chunk);
+        let consumed = self.input.len() - bytes.as_slice().len();
+        self.input.drain(..consumed);
+
+        if !data.oversized {
+            data.size = data
+                .size
+                .saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
+            if data.size > self.config.max_message_size {
+                data.oversized = true;
+                self.events.push_back(Event::MessageAborted);
+            } else if !chunk.is_empty() {
+                self.events.push_back(Event::MessageData(chunk));
+            }
+        }
+        if ended {
+            if data.oversized {
+                self.state = State::Command;
+                self.transaction = None;
+                self.reply("552 5.3.4 Message exceeds the size limit");
+            } else {
+                self.state = State::AwaitingStorage;
+                self.events.push_back(Event::MessageEnded);
+            }
+        }
+        true
+    }
+
+    fn close(&mut self) {
+        self.state = State::Closed;
+        self.events.push_back(Event::Close);
+    }
+}

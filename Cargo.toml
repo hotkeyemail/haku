@@ -6,6 +6,7 @@ members = [
     "crates/storage",
     "crates/contract",
     "crates/auth",
+    "crates/smtp-proto",
     "infra/edge",
     "infra/compute",
 ]
@@ -23,9 +24,16 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 getrandom = "0.4"
 haku-core = { path = "crates/core" }
 haku-contract = { path = "crates/contract" }
+haku-protocol = { path = "crates/protocol" }
 haku-storage = { path = "crates/storage" }
+mail-parser = { version = "1", default-features = false, features = ["full_encoding"] }
+memchr = "2"
+reqwest = { version = "0.13", default-features = false, features = ["stream"] }
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+smtp-proto = { path = "crates/smtp-proto" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio"] }
 subtle = "2"
 tempfile = "3"
