@@ -1,0 +1,255 @@
+//! Storing a received message's metadata in a mail account's INBOX.
+
+use haku_core::{
+    email_address::EmailAddress,
+    message::{MessageId, ThreadId, Uid},
+    thread::base_subject,
+};
+use sqlx::{Connection, SqliteConnection};
+use uuid::Uuid;
+
+use crate::{InstanceDatabases, InstanceId, MessageObjectKey};
+
+/// How many times a delivery rereads and retries after another write moved the change counter.
+///
+/// Each conflict means another write to the same mail account committed, so
+/// this bounds the deliveries one message can lose to during a burst.
+const MAX_DELIVERY_ATTEMPTS: usize = 64;
+
+/// A received message to store for one mail account.
+#[derive(Clone, Debug)]
+pub struct NewMessage {
+    /// The ID the stored message keeps; unique within the instance.
+    pub id: MessageId,
+    /// The message object already stored in the instance's message storage.
+    pub message_object: MessageObjectKey,
+    /// Size of the message object in octets.
+    pub size: u64,
+    /// When the message was received, in seconds since the Unix epoch.
+    pub received_at: i64,
+    /// The decoded `Subject` header.
+    pub subject: Option<String>,
+    /// The `Message-ID` header, with angle brackets.
+    pub header_message_id: Option<String>,
+    /// The Message-IDs from `In-Reply-To` and `References`, with angle brackets.
+    pub references: Vec<String>,
+}
+
+/// Where a delivered message was stored.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StoredMessage {
+    /// The stored message's ID.
+    pub id: MessageId,
+    /// The thread the message joined or started.
+    pub thread_id: ThreadId,
+    /// The message's UID in the INBOX.
+    pub uid: Uid,
+    /// The mail account's change counter after the delivery.
+    pub change: u64,
+}
+
+/// A message could not be stored in the instance database.
+#[derive(Debug, thiserror::Error)]
+#[error("could not store the message")]
+pub struct DeliverMessageError(#[from] sqlx::Error);
+
+/// What a delivery reads before writing, guarded by the change counter.
+struct Snapshot {
+    mail_account_id: String,
+    change_counter: i64,
+    inbox_id: String,
+    uid_next: i64,
+    thread_id: ThreadId,
+}
+
+impl InstanceDatabases {
+    /// Stores the message in the mail account's INBOX, in its thread, with the next UID.
+    ///
+    /// The UID, the message rows and the change log entry are written in one
+    /// atomic batch guarded by the change counter, and the batch is retried
+    /// with fresh reads if another write committed first. Returns `None` when
+    /// the instance has no mail account with this address.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened or written, or if
+    /// the delivery kept conflicting with other writes.
+    pub async fn deliver_message(
+        &self,
+        instance_id: InstanceId,
+        recipient: &EmailAddress,
+        message: &NewMessage,
+    ) -> Result<Option<StoredMessage>, DeliverMessageError> {
+        let mut connection = self.open(instance_id).await?;
+        for _ in 0..MAX_DELIVERY_ATTEMPTS {
+            let Some(snapshot) = read_snapshot(&mut connection, recipient, message).await? else {
+                return Ok(None);
+            };
+            if let Some(stored) = write_batch(&mut connection, &snapshot, message).await? {
+                return Ok(Some(stored));
+            }
+        }
+        Err(sqlx::Error::Protocol("delivery kept conflicting with other writes".into()).into())
+    }
+}
+
+async fn read_snapshot(
+    connection: &mut SqliteConnection,
+    recipient: &EmailAddress,
+    message: &NewMessage,
+) -> Result<Option<Snapshot>, sqlx::Error> {
+    let Some((mail_account_id, change_counter, inbox_id, uid_next)) =
+        sqlx::query_as::<_, (String, i64, String, i64)>(
+            "SELECT a.id, a.change_counter, m.id, m.uid_next
+             FROM mail_accounts a JOIN mailboxes m
+               ON m.mail_account_id = a.id AND m.role = 'inbox'
+             WHERE a.address = ?",
+        )
+        .bind(recipient.as_str())
+        .fetch_optional(&mut *connection)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let thread_id = find_thread(connection, &mail_account_id, message)
+        .await?
+        .unwrap_or_else(|| ThreadId::from(message.id));
+    Ok(Some(Snapshot {
+        mail_account_id,
+        change_counter,
+        inbox_id,
+        uid_next,
+        thread_id,
+    }))
+}
+
+/// Finds the thread of the earliest message that shares a Message-ID and the base subject.
+///
+/// Threads are never merged: a message that matches several threads joins the earliest.
+async fn find_thread(
+    connection: &mut SqliteConnection,
+    mail_account_id: &str,
+    message: &NewMessage,
+) -> Result<Option<ThreadId>, sqlx::Error> {
+    let subject = base_subject(message.subject.as_deref().unwrap_or_default());
+    for key in thread_keys(message) {
+        let thread = sqlx::query_scalar::<_, String>(
+            "SELECT m.thread_id FROM message_thread_keys k
+             JOIN messages m ON m.id = k.message_id
+             WHERE k.mail_account_id = ? AND k.header_message_id = ? AND m.base_subject = ?
+             ORDER BY m.rowid LIMIT 1",
+        )
+        .bind(mail_account_id)
+        .bind(key)
+        .bind(&subject)
+        .fetch_optional(&mut *connection)
+        .await?;
+        if let Some(thread) = thread {
+            let thread =
+                Uuid::parse_str(&thread).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            return Ok(Some(ThreadId::from(thread)));
+        }
+    }
+    Ok(None)
+}
+
+fn thread_keys(message: &NewMessage) -> impl Iterator<Item = &str> {
+    message
+        .header_message_id
+        .iter()
+        .chain(&message.references)
+        .map(String::as_str)
+}
+
+/// Writes the delivery, or returns `None` if the change counter moved since the snapshot.
+async fn write_batch(
+    connection: &mut SqliteConnection,
+    snapshot: &Snapshot,
+    message: &NewMessage,
+) -> Result<Option<StoredMessage>, sqlx::Error> {
+    let change = snapshot.change_counter + 1;
+    let message_id = message.id.to_string();
+    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+    let guard = sqlx::query(
+        "UPDATE mail_accounts SET change_counter = change_counter + 1
+         WHERE id = ? AND change_counter = ?",
+    )
+    .bind(&snapshot.mail_account_id)
+    .bind(snapshot.change_counter)
+    .execute(&mut *transaction)
+    .await?;
+    let uid =
+        sqlx::query("UPDATE mailboxes SET uid_next = uid_next + 1 WHERE id = ? AND uid_next = ?")
+            .bind(&snapshot.inbox_id)
+            .bind(snapshot.uid_next)
+            .execute(&mut *transaction)
+            .await?;
+    if guard.rows_affected() != 1 || uid.rows_affected() != 1 {
+        transaction.rollback().await?;
+        return Ok(None);
+    }
+    let size = i64::try_from(message.size).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    sqlx::query(
+        "INSERT INTO messages (id, mail_account_id, thread_id, message_object, size,
+                               received_at, subject, base_subject, header_message_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&message_id)
+    .bind(&snapshot.mail_account_id)
+    .bind(snapshot.thread_id.to_string())
+    .bind(message.message_object.as_str())
+    .bind(size)
+    .bind(message.received_at)
+    .bind(message.subject.as_deref())
+    .bind(base_subject(message.subject.as_deref().unwrap_or_default()))
+    .bind(message.header_message_id.as_deref())
+    .execute(&mut *transaction)
+    .await?;
+    for key in thread_keys(message) {
+        sqlx::query(
+            "INSERT INTO message_thread_keys (mail_account_id, header_message_id, message_id)
+             VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+        )
+        .bind(&snapshot.mail_account_id)
+        .bind(key)
+        .bind(&message_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO mailbox_messages (mailbox_id, message_id, uid, modseq) VALUES (?, ?, ?, ?)",
+    )
+    .bind(&snapshot.inbox_id)
+    .bind(&message_id)
+    .bind(snapshot.uid_next)
+    .bind(change)
+    .execute(&mut *transaction)
+    .await?;
+    for (data_type, entity_id) in [
+        ("Email", message_id.clone()),
+        ("Thread", snapshot.thread_id.to_string()),
+        ("Mailbox", snapshot.inbox_id.clone()),
+    ] {
+        sqlx::query(
+            "INSERT INTO changes (mail_account_id, change, data_type, entity_id) VALUES (?, ?, ?, ?)",
+        )
+        .bind(&snapshot.mail_account_id)
+        .bind(change)
+        .bind(data_type)
+        .bind(entity_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
+    let uid = u32::try_from(snapshot.uid_next)
+        .ok()
+        .and_then(Uid::new)
+        .ok_or_else(|| sqlx::Error::Protocol("UID outside the IMAP range".into()))?;
+    let change = u64::try_from(change).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+    Ok(Some(StoredMessage {
+        id: message.id,
+        thread_id: snapshot.thread_id,
+        uid,
+        change,
+    }))
+}

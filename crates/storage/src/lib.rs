@@ -1,10 +1,18 @@
 //! Mail persistence and storage adapters.
 
+mod delivery;
+mod message_storage;
+
 use std::{fmt, path::PathBuf, time::Duration};
 
 use haku_core::email_address::EmailAddress;
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
+
+pub use delivery::{DeliverMessageError, NewMessage, StoredMessage};
+pub use message_storage::{
+    InvalidMessageObjectKey, MessageObjectKey, MessageStorage, MessageStorageError,
+};
 
 /// Registry identity used to select a local instance database.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,10 +41,18 @@ pub struct InstanceDatabases {
 #[error("could not write the mail account")]
 pub struct CreateMailAccountError(#[from] sqlx::Error);
 
-/// Migrations in schema-version order, starting at version one.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_mail_accounts.sql")];
+/// A mail account could not be looked up.
+#[derive(Debug, thiserror::Error)]
+#[error("could not read the mail account")]
+pub struct ReadMailAccountError(#[from] sqlx::Error);
 
-/// How long provisioning waits for another writer on the same instance file.
+/// Migrations in schema-version order, starting at version one.
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_mail_accounts.sql"),
+    include_str!("../migrations/0002_messages.sql"),
+];
+
+/// How long a write waits for another writer on the same instance file.
 const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl InstanceDatabases {
@@ -46,7 +62,7 @@ impl InstanceDatabases {
         Self { directory }
     }
 
-    /// Migrates the instance database and inserts a mail account if it is absent.
+    /// Migrates the instance database and inserts a mail account with its INBOX if it is absent.
     ///
     /// An existing mail account retains its credential and returns false.
     ///
@@ -59,13 +75,65 @@ impl InstanceDatabases {
         address: &EmailAddress,
         password_hash: &str,
     ) -> Result<bool, CreateMailAccountError> {
+        let mut connection = self.open(instance_id).await?;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+        let result = sqlx::query(
+            "INSERT INTO mail_accounts (address, password_hash) VALUES (?, ?)
+             ON CONFLICT (address) DO NOTHING",
+        )
+        .bind(address.as_str())
+        .bind(password_hash)
+        .execute(&mut *transaction)
+        .await?;
+        let created = result.rows_affected() == 1;
+        if created {
+            sqlx::query(
+                "INSERT INTO mailboxes (mail_account_id, name, role)
+                 SELECT id, 'INBOX', 'inbox' FROM mail_accounts WHERE address = ?",
+            )
+            .bind(address.as_str())
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(created)
+    }
+
+    /// Returns whether the instance has a mail account with this address.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened, migrated or read.
+    pub async fn mail_account_exists(
+        &self,
+        instance_id: InstanceId,
+        address: &EmailAddress,
+    ) -> Result<bool, ReadMailAccountError> {
+        let mut connection = self.open(instance_id).await?;
+        let exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM mail_accounts WHERE address = ?)",
+        )
+        .bind(address.as_str())
+        .fetch_one(&mut connection)
+        .await?;
+        Ok(exists)
+    }
+
+    /// Opens the instance database, applying pending migrations.
+    async fn open(&self, instance_id: InstanceId) -> Result<SqliteConnection, sqlx::Error> {
         let options = SqliteConnectOptions::new()
             .filename(self.directory.join(format!("{instance_id}.sqlite3")))
             .create_if_missing(true)
             .busy_timeout(SQLITE_BUSY_TIMEOUT);
         let mut connection = SqliteConnection::connect_with(&options).await?;
-        // Reserve the write lock before reading the version so two Compute
-        // processes cannot both try to apply the same migration.
+        let version = sqlx::query_scalar::<_, i32>("PRAGMA user_version")
+            .fetch_one(&mut connection)
+            .await?;
+        if usize::try_from(version).is_ok_and(|version| version == MIGRATIONS.len()) {
+            return Ok(connection);
+        }
+        // Reserve the write lock before reading the version again so two
+        // Compute processes cannot both apply the same migration.
         let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
         let version = sqlx::query_scalar::<_, i32>("PRAGMA user_version")
             .fetch_one(&mut *transaction)
@@ -85,15 +153,7 @@ impl InstanceDatabases {
             .execute(&mut *transaction)
             .await?;
         }
-        let result = sqlx::query(
-            "INSERT INTO mail_accounts (address, password_hash) VALUES (?, ?)
-             ON CONFLICT (address) DO NOTHING",
-        )
-        .bind(address.as_str())
-        .bind(password_hash)
-        .execute(&mut *transaction)
-        .await?;
         transaction.commit().await?;
-        Ok(result.rows_affected() == 1)
+        Ok(connection)
     }
 }

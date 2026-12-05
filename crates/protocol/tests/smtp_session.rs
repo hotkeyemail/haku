@@ -44,9 +44,15 @@ fn address(text: &str) -> EmailAddress {
 /// Runs a session up to an accepted recipient and the DATA command.
 fn open_transaction(session: &mut Session) {
     assert_eq!(code(&session.greeting()), "220");
-    feed(session, "EHLO client.example\r\nMAIL FROM:<sender@outside.example>\r\n");
+    feed(
+        session,
+        "EHLO client.example\r\nMAIL FROM:<sender@outside.example>\r\n",
+    );
     let events = feed(session, "RCPT TO:<mail@example.test>\r\n");
-    assert_eq!(events, [Event::CheckRecipient(address("mail@example.test"))]);
+    assert_eq!(
+        events,
+        [Event::CheckRecipient(address("mail@example.test"))]
+    );
     session.recipient_checked(RecipientStatus::Accepted);
     assert_eq!(code(&replies(&feed(session, ""))[0]), "250");
     let events = feed(session, "DATA\r\n");
@@ -127,7 +133,10 @@ fn commands_after_the_data_wait_for_the_storage_answer() {
     session.message_stored(true);
     let events = feed(&mut session, "");
     let replies = replies(&events);
-    assert_eq!(replies.iter().map(|reply| code(reply)).collect::<Vec<_>>(), ["250", "221"]);
+    assert_eq!(
+        replies.iter().map(|reply| code(reply)).collect::<Vec<_>>(),
+        ["250", "221"]
+    );
     assert_eq!(events.last(), Some(&Event::Close));
 }
 
@@ -164,7 +173,10 @@ fn unknown_and_foreign_recipients_are_rejected() {
         let mut session = session();
         feed(&mut session, "EHLO client.example\r\nMAIL FROM:<>\r\n");
         let events = feed(&mut session, "RCPT TO:<someone@elsewhere.example>\r\n");
-        assert_eq!(events, [Event::CheckRecipient(address("someone@elsewhere.example"))]);
+        assert_eq!(
+            events,
+            [Event::CheckRecipient(address("someone@elsewhere.example"))]
+        );
         session.recipient_checked(status);
         assert_eq!(code(&replies(&feed(&mut session, ""))[0]), expected);
         let events = feed(&mut session, "DATA\r\n");
@@ -184,7 +196,10 @@ fn bare_line_feed_in_a_command_is_rejected() {
 #[test]
 fn recipient_needs_a_transaction() {
     let mut session = session();
-    let events = feed(&mut session, "EHLO client.example\r\nRCPT TO:<mail@example.test>\r\n");
+    let events = feed(
+        &mut session,
+        "EHLO client.example\r\nRCPT TO:<mail@example.test>\r\n",
+    );
     assert_eq!(code(&replies(&events)[1]), "503");
 }
 

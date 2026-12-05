@@ -9,8 +9,10 @@ publish.workspace = true
 
 [dependencies]
 haku-core.workspace = true
+sha2.workspace = true
 sqlx = { workspace = true, features = ["sqlite-bundled"] }
 thiserror.workspace = true
+tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

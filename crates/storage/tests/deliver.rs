@@ -1,0 +1,190 @@
+//! Exercise message delivery against real SQLite files and a real directory.
+
+use std::collections::BTreeSet;
+
+use haku_core::{
+    email_address::EmailAddress,
+    message::{MessageId, ThreadId},
+};
+use haku_storage::{InstanceDatabases, InstanceId, MessageStorage, NewMessage};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+const INSTANCE: u128 = 1;
+
+fn instance(id: u128) -> InstanceId {
+    InstanceId::from(uuid::Uuid::from_u128(id))
+}
+
+fn address() -> EmailAddress {
+    "mail@example.test".parse().expect("test address is valid")
+}
+
+fn message(id: u128, subject: &str, message_id: &str, references: &[&str]) -> NewMessage {
+    NewMessage {
+        id: MessageId::from(uuid::Uuid::from_u128(id)),
+        message_object: "a".repeat(64).parse().expect("test key is valid"),
+        size: 100,
+        received_at: 1_700_000_000,
+        subject: Some(subject.to_owned()),
+        header_message_id: Some(message_id.to_owned()),
+        references: references.iter().map(|&id| id.to_owned()).collect(),
+    }
+}
+
+async fn seeded() -> Result<(tempfile::TempDir, InstanceDatabases), Box<dyn std::error::Error>> {
+    let directory = tempfile::tempdir()?;
+    let databases = InstanceDatabases::new(directory.path().to_owned());
+    databases
+        .create_mail_account(instance(INSTANCE), &address(), "hash")
+        .await?;
+    Ok((directory, databases))
+}
+
+#[tokio::test]
+async fn delivered_message_enters_the_inbox_with_increasing_uids() -> TestResult {
+    let (_directory, databases) = seeded().await?;
+    let first = databases
+        .deliver_message(
+            instance(INSTANCE),
+            &address(),
+            &message(1, "a", "<1@x>", &[]),
+        )
+        .await?
+        .ok_or("mail account exists")?;
+    let second = databases
+        .deliver_message(
+            instance(INSTANCE),
+            &address(),
+            &message(2, "b", "<2@x>", &[]),
+        )
+        .await?
+        .ok_or("mail account exists")?;
+    assert_eq!(first.uid.get(), 1);
+    assert_eq!(second.uid.get(), 2);
+    assert_eq!(first.id, MessageId::from(uuid::Uuid::from_u128(1)));
+    assert_eq!(first.change, 1);
+    assert_eq!(second.change, 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn unknown_mail_account_is_not_delivered() -> TestResult {
+    let (_directory, databases) = seeded().await?;
+    let stranger: EmailAddress = "nobody@example.test".parse()?;
+    assert!(
+        !databases
+            .mail_account_exists(instance(INSTANCE), &stranger)
+            .await?
+    );
+    assert!(
+        databases
+            .mail_account_exists(instance(INSTANCE), &address())
+            .await?
+    );
+    assert!(
+        databases
+            .deliver_message(
+                instance(INSTANCE),
+                &stranger,
+                &message(1, "a", "<1@x>", &[])
+            )
+            .await?
+            .is_none()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn another_instance_does_not_see_the_mail_account() -> TestResult {
+    let (_directory, databases) = seeded().await?;
+    assert!(
+        !databases
+            .mail_account_exists(instance(2), &address())
+            .await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_deliveries_get_distinct_consecutive_uids_and_changes() -> TestResult {
+    const DELIVERIES: u128 = 24;
+    let (_directory, databases) = seeded().await?;
+    let databases = std::sync::Arc::new(databases);
+    let tasks: Vec<_> = (1..=DELIVERIES)
+        .map(|id| {
+            let databases = std::sync::Arc::clone(&databases);
+            tokio::spawn(async move {
+                databases
+                    .deliver_message(
+                        instance(INSTANCE),
+                        &address(),
+                        &message(id, &format!("s{id}"), &format!("<{id}@x>"), &[]),
+                    )
+                    .await
+            })
+        })
+        .collect();
+    let mut uids = BTreeSet::new();
+    let mut changes = BTreeSet::new();
+    for task in tasks {
+        let stored = task.await??.ok_or("mail account exists")?;
+        uids.insert(stored.uid.get());
+        changes.insert(stored.change);
+    }
+    let expected = 1..=u32::try_from(DELIVERIES)?;
+    assert_eq!(uids, expected.clone().collect());
+    assert_eq!(changes, expected.map(u64::from).collect());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_reply_joins_the_thread_of_the_message_it_references() -> TestResult {
+    let (_directory, databases) = seeded().await?;
+    let deliver = |message: NewMessage| {
+        let databases = &databases;
+        async move {
+            databases
+                .deliver_message(instance(INSTANCE), &address(), &message)
+                .await
+                .map(|stored| stored.map(|stored| stored.thread_id))
+        }
+    };
+    let original = deliver(message(1, "Plan", "<1@x>", &[])).await?;
+    assert_eq!(
+        original,
+        Some(ThreadId::from(MessageId::from(uuid::Uuid::from_u128(1))))
+    );
+    let reply = deliver(message(2, "Re: plan", "<2@x>", &["<1@x>"])).await?;
+    let late_reply = deliver(message(3, "RE: Plan", "<3@x>", &["<1@x>", "<2@x>"])).await?;
+    let other_subject = deliver(message(4, "Something else", "<4@x>", &["<1@x>"])).await?;
+    let unrelated = deliver(message(5, "Plan", "<5@x>", &[])).await?;
+    assert_eq!(reply, original);
+    assert_eq!(late_reply, original);
+    assert_ne!(other_subject, original);
+    assert_ne!(unrelated, original);
+    Ok(())
+}
+
+#[tokio::test]
+async fn message_object_is_stored_once_per_content() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let storage = MessageStorage::new(directory.path().to_owned());
+    let first = storage
+        .put(instance(INSTANCE), b"Subject: a\r\n\r\nx\r\n")
+        .await?;
+    let again = storage
+        .put(instance(INSTANCE), b"Subject: a\r\n\r\nx\r\n")
+        .await?;
+    let other = storage
+        .put(instance(INSTANCE), b"Subject: b\r\n\r\nx\r\n")
+        .await?;
+    assert_eq!(first, again);
+    assert_ne!(first, other);
+    assert_eq!(
+        storage.get(instance(INSTANCE), &first).await?,
+        b"Subject: a\r\n\r\nx\r\n"
+    );
+    assert!(storage.get(instance(2), &first).await.is_err());
+    Ok(())
+}
