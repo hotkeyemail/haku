@@ -1,0 +1,224 @@
+//! Edge's operations: checking recipients and storing received messages.
+
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    Json,
+    body::{Body, to_bytes},
+    extract::State,
+    http::{HeaderMap, StatusCode},
+};
+use haku_contract::{
+    CheckRecipientRequest, CheckRecipientResponse, RECIPIENTS_HEADER, RecipientCheck,
+};
+use haku_core::{email_address::EmailAddress, message::MessageId};
+use haku_storage::{InstanceId, MessageObjectKey, NewMessage};
+use mail_parser::MessageParser;
+
+use crate::{Compute, internal_error};
+
+/// Allows one address encoded as JSON.
+pub(crate) const CHECK_RECIPIENT_BODY_LIMIT: usize = 1024;
+
+/// Recipients accepted in one delivery, matching Edge's limit per transaction (RFC 5321 section 4.5.3.1.8).
+const MAX_RECIPIENTS: usize = 100;
+
+pub(crate) async fn check_recipient(
+    State(compute): State<Arc<Compute>>,
+    request: Result<Json<CheckRecipientRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<CheckRecipientResponse>, StatusCode> {
+    let Json(request) = request.map_err(|rejection| rejection.status())?;
+    let Some(instance_id) = compute.route(request.address.domain()).await? else {
+        return Ok(Json(CheckRecipientResponse {
+            recipient: RecipientCheck::NotRouted,
+        }));
+    };
+    let exists = compute
+        .databases
+        .mail_account_exists(instance_id, &request.address)
+        .await
+        .map_err(|_storage_error| internal_error("cannot look up a recipient"))?;
+    Ok(Json(CheckRecipientResponse {
+        recipient: if exists {
+            RecipientCheck::Accepted
+        } else {
+            RecipientCheck::UnknownMailAccount
+        },
+    }))
+}
+
+/// Stores the message for every recipient, answering success only once all are durable.
+pub(crate) async fn deliver_message(
+    State(compute): State<Arc<Compute>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<StatusCode, StatusCode> {
+    let recipients = recipients(&headers).ok_or(StatusCode::BAD_REQUEST)?;
+    let limit = usize::try_from(compute.max_message_size).unwrap_or(usize::MAX);
+    // An aborted upload ends the body with an error, so a partial message is never stored.
+    let message = to_bytes(body, limit)
+        .await
+        .map_err(|_body_error| StatusCode::BAD_REQUEST)?;
+    let received_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
+        .ok_or_else(|| internal_error("system clock is before the Unix epoch"))?;
+    let metadata = ThreadingHeaders::parse(&message);
+    let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
+    for recipient in &recipients {
+        let instance_id = compute
+            .route(recipient.domain())
+            .await?
+            .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+        // Recipients in one instance share one message object.
+        let message_object = if let Some(key) = objects.get(&instance_id) {
+            key.clone()
+        } else {
+            let key = compute
+                .message_storage
+                .put(instance_id, &message)
+                .await
+                .map_err(|_storage_error| internal_error("cannot store a message object"))?;
+            objects.insert(instance_id, key.clone());
+            key
+        };
+        let new_message = NewMessage {
+            id: new_message_id()?,
+            message_object,
+            size: u64::try_from(message.len()).unwrap_or(u64::MAX),
+            received_at,
+            subject: metadata.subject.clone(),
+            header_message_id: metadata.message_id.clone(),
+            references: metadata.references.clone(),
+        };
+        store(&compute, instance_id, recipient, &new_message).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn store(
+    compute: &Compute,
+    instance_id: InstanceId,
+    recipient: &EmailAddress,
+    message: &NewMessage,
+) -> Result<(), StatusCode> {
+    let stored = compute
+        .databases
+        .deliver_message(instance_id, recipient, message)
+        .await
+        .map_err(|_storage_error| internal_error("cannot store message metadata"))?
+        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    tracing::info!(
+        %instance_id,
+        message_id = %stored.id,
+        thread_id = %stored.thread_id,
+        uid = stored.uid.get(),
+        "message stored"
+    );
+    Ok(())
+}
+
+fn new_message_id() -> Result<MessageId, StatusCode> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes)
+        .map_err(|_random_error| internal_error("cannot generate a message ID"))?;
+    Ok(MessageId::from(
+        uuid::Builder::from_random_bytes(bytes).into_uuid(),
+    ))
+}
+
+/// Parses the recipients header: 1 to [`MAX_RECIPIENTS`] addresses separated by commas.
+fn recipients(headers: &HeaderMap) -> Option<Vec<EmailAddress>> {
+    let value = headers.get(RECIPIENTS_HEADER)?.to_str().ok()?;
+    let recipients = value
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<Vec<EmailAddress>, _>>()
+        .ok()?;
+    (1..=MAX_RECIPIENTS)
+        .contains(&recipients.len())
+        .then_some(recipients)
+}
+
+/// The headers that place a message in a thread.
+#[derive(Debug, Default, Eq, PartialEq)]
+struct ThreadingHeaders {
+    subject: Option<String>,
+    message_id: Option<String>,
+    references: Vec<String>,
+}
+
+impl ThreadingHeaders {
+    fn parse(message: &[u8]) -> Self {
+        let Some(parsed) = MessageParser::new().parse_headers(message) else {
+            return Self::default();
+        };
+        let mut references: Vec<String> = Vec::new();
+        for id in parsed
+            .in_reply_to()
+            .iter()
+            .flat_map(mail_parser::TextList::iter)
+            .chain(
+                parsed
+                    .references()
+                    .iter()
+                    .flat_map(mail_parser::TextList::iter),
+            )
+        {
+            if !references.iter().any(|known| known == id) {
+                references.push(id.to_owned());
+            }
+        }
+        Self {
+            subject: parsed.subject().map(str::to_owned),
+            message_id: parsed.message_id().map(str::to_owned),
+            references,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderMap, HeaderValue};
+    use haku_contract::RECIPIENTS_HEADER;
+
+    use super::{ThreadingHeaders, recipients};
+
+    #[test]
+    fn threading_headers_collect_reply_references_once() {
+        let headers = ThreadingHeaders::parse(
+            b"Subject: =?utf-8?q?Re:_caf=C3=A9?=\r\nMessage-ID: <3@example.test>\r\n\
+              In-Reply-To: <2@example.test>\r\n\
+              References: <1@example.test> <2@example.test>\r\n\r\nbody\r\n",
+        );
+        assert_eq!(headers.subject.as_deref(), Some("Re: café"));
+        assert_eq!(headers.message_id.as_deref(), Some("3@example.test"));
+        assert_eq!(headers.references, ["2@example.test", "1@example.test"]);
+    }
+
+    #[test]
+    fn message_without_headers_has_no_threading_keys() {
+        assert_eq!(ThreadingHeaders::parse(b""), ThreadingHeaders::default());
+    }
+
+    #[test]
+    fn recipients_header_needs_valid_addresses() {
+        let mut headers = HeaderMap::new();
+        assert!(recipients(&headers).is_none());
+        headers.insert(
+            RECIPIENTS_HEADER,
+            HeaderValue::from_static("a@example.test,b@example.test"),
+        );
+        assert_eq!(recipients(&headers).map(|list| list.len()), Some(2));
+        headers.insert(
+            RECIPIENTS_HEADER,
+            HeaderValue::from_static("a@example.test,not an address"),
+        );
+        assert!(recipients(&headers).is_none());
+    }
+}

@@ -1,6 +1,7 @@
 //! Compute service for mail operations.
 
 mod config;
+mod delivery;
 
 use std::sync::Arc;
 
@@ -15,17 +16,18 @@ use axum::{
     routing::post,
 };
 use haku_contract::{
-    CREATE_MAIL_ACCOUNT_PATH, CreateMailAccountRequest, CreateMailAccountResponse,
+    CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH, CreateMailAccountRequest,
+    CreateMailAccountResponse, DELIVER_MESSAGE_PATH,
 };
-use haku_storage::{InstanceDatabases, InstanceId};
+use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::postgres::PgPoolOptions;
 use subtle::ConstantTimeEq;
 
 use config::Config;
 
-/// The control plane provisions this token using 32 random bytes encoded in hex.
-const CONTROL_PLANE_SECRET_LENGTH: usize = 64;
+/// Each calling service's token is 32 random bytes encoded in hex.
+const SERVICE_SECRET_LENGTH: usize = 64;
 /// Allows a full address and a password encoded with JSON escapes.
 const CREATE_MAIL_ACCOUNT_BODY_LIMIT: usize = 16 * 1024;
 /// Limit the amount of data fed to the password hasher.
@@ -36,6 +38,8 @@ const MAIL_PASSWORD_SALT_LENGTH: usize = 16;
 struct Compute {
     registry: sqlx::PgPool,
     databases: InstanceDatabases,
+    message_storage: MessageStorage,
+    max_message_size: u64,
 }
 
 #[tokio::main]
@@ -52,18 +56,31 @@ async fn main() -> Result<()> {
         .map_err(|_connection_error| anyhow::anyhow!("cannot connect using HAKU_REGISTRY_URL"))?;
     let compute = Arc::new(Compute {
         registry,
+        message_storage: MessageStorage::new(config.instance_directory.join("messages")),
         databases: InstanceDatabases::new(config.instance_directory),
+        max_message_size: config.max_message_size,
     });
-    let application = Router::new()
+    let control_plane = Router::new()
         .route(
             CREATE_MAIL_ACCOUNT_PATH,
-            post(create_mail_account).route_layer(middleware::from_fn_with_state(
-                config.control_plane_secret,
-                authenticate_control_plane,
-            )),
+            post(create_mail_account).layer(DefaultBodyLimit::max(CREATE_MAIL_ACCOUNT_BODY_LIMIT)),
         )
-        .layer(DefaultBodyLimit::max(CREATE_MAIL_ACCOUNT_BODY_LIMIT))
-        .with_state(compute);
+        .route_layer(middleware::from_fn_with_state(
+            config.control_plane_secret,
+            authenticate_service,
+        ));
+    let edge = Router::new()
+        .route(
+            CHECK_RECIPIENT_PATH,
+            post(delivery::check_recipient)
+                .layer(DefaultBodyLimit::max(delivery::CHECK_RECIPIENT_BODY_LIMIT)),
+        )
+        .route(DELIVER_MESSAGE_PATH, post(delivery::deliver_message))
+        .route_layer(middleware::from_fn_with_state(
+            config.edge_secret,
+            authenticate_service,
+        ));
+    let application = control_plane.merge(edge).with_state(compute);
 
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
@@ -73,7 +90,7 @@ async fn main() -> Result<()> {
         .context("Compute HTTP server failed")
 }
 
-async fn authenticate_control_plane(
+async fn authenticate_service(
     State(secret): State<SecretString>,
     request: Request,
     next: Next,
@@ -92,7 +109,7 @@ fn authorized(headers: &HeaderMap, secret: &SecretString) -> bool {
     else {
         return false;
     };
-    token.len() == CONTROL_PLANE_SECRET_LENGTH
+    token.len() == SERVICE_SECRET_LENGTH
         && bool::from(token.ct_eq(secret.expose_secret().as_bytes()))
 }
 
@@ -106,15 +123,10 @@ async fn create_mail_account(
     if !(1..=MAX_MAIL_PASSWORD_LENGTH).contains(&password_length) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let instance_id = sqlx::query_scalar::<_, uuid::Uuid>(
-        "SELECT instance_id FROM domain_routes WHERE domain = $1",
-    )
-    .bind(request.address.domain())
-    .fetch_optional(&compute.registry)
-    .await
-    .map_err(|_registry_error| internal_error("cannot resolve mail account domain"))?
-    .map(InstanceId::from)
-    .ok_or(StatusCode::NOT_FOUND)?;
+    let instance_id = compute
+        .route(request.address.domain())
+        .await?
+        .ok_or(StatusCode::NOT_FOUND)?;
 
     let mut salt = [0; MAIL_PASSWORD_SALT_LENGTH];
     getrandom::fill(&mut salt)
@@ -135,6 +147,20 @@ async fn create_mail_account(
         StatusCode::OK
     };
     Ok((status, Json(CreateMailAccountResponse { created })))
+}
+
+impl Compute {
+    /// Resolves the instance a domain is routed to in the platform registry.
+    async fn route(&self, domain: &str) -> Result<Option<InstanceId>, StatusCode> {
+        sqlx::query_scalar::<_, uuid::Uuid>(
+            "SELECT instance_id FROM domain_routes WHERE domain = $1",
+        )
+        .bind(domain)
+        .fetch_optional(&self.registry)
+        .await
+        .map(|instance| instance.map(InstanceId::from))
+        .map_err(|_registry_error| internal_error("cannot resolve a domain route"))
+    }
 }
 
 fn hash_password(

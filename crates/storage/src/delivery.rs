@@ -29,9 +29,9 @@ pub struct NewMessage {
     pub received_at: i64,
     /// The decoded `Subject` header.
     pub subject: Option<String>,
-    /// The `Message-ID` header, with angle brackets.
+    /// The `Message-ID` header, without angle brackets.
     pub header_message_id: Option<String>,
-    /// The Message-IDs from `In-Reply-To` and `References`, with angle brackets.
+    /// The Message-IDs from `In-Reply-To` and `References`, without angle brackets.
     pub references: Vec<String>,
 }
 
@@ -217,7 +217,7 @@ async fn write_batch(
         .await?;
     }
     sqlx::query(
-        "INSERT INTO mailbox_messages (mailbox_id, message_id, uid, modseq) VALUES (?, ?, ?, ?)",
+        "INSERT INTO mailbox_messages (mailbox_id, message_id, uid, change) VALUES (?, ?, ?, ?)",
     )
     .bind(&snapshot.inbox_id)
     .bind(&message_id)

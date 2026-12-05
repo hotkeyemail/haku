@@ -17,6 +17,8 @@ Start Compute in another terminal. Its PostgreSQL role needs `SELECT` on
 | `HAKU_COMPUTE_BIND` | Private listener address, for example `127.0.0.1:8081` |
 | `HAKU_INSTANCE_DIRECTORY` | Path to a private, persistent data directory writable by Compute |
 | `HAKU_CONTROL_PLANE_SECRET` | Shared random token, generated with `openssl rand -hex 32` |
+| `HAKU_EDGE_SECRET` | Edge's own random token, generated the same way |
+| `HAKU_MAX_MESSAGE_SIZE` | Optional; largest message in octets, 25 MB by default |
 
 ```sh
 cargo run --bin haku-compute
@@ -43,3 +45,22 @@ instance database on first use. If Compute is unavailable after the registry
 write, rerun with the same instance and address once it is available. The seed
 keeps the original password on retries and rejects domains owned by another
 instance.
+
+## Receive a message
+
+Start Edge in another terminal with the same `HAKU_EDGE_SECRET` as Compute.
+
+| Edge setting | Value |
+| --- | --- |
+| `HAKU_EDGE_SMTP_BIND` | SMTP listener address, for example `127.0.0.1:2525` |
+| `HAKU_EDGE_HOSTNAME` | The name Edge announces, for example `mx.example.test` |
+| `HAKU_COMPUTE_URL` | Private HTTP origin of Compute |
+| `HAKU_EDGE_SECRET` | Same token as Compute |
+| `HAKU_MAX_MESSAGE_SIZE` | Optional; the same limit as Compute |
+
+```sh
+cargo run --bin haku-edge
+```
+
+Mail sent over SMTP to the seed address is stored in its INBOX. Compute keeps
+the message object under `messages/` in `HAKU_INSTANCE_DIRECTORY`.

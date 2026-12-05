@@ -13,7 +13,9 @@ argon2.workspace = true
 axum.workspace = true
 getrandom.workspace = true
 haku-contract.workspace = true
+haku-core.workspace = true
 haku-storage.workspace = true
+mail-parser.workspace = true
 secrecy.workspace = true
 sqlx = { workspace = true, features = ["postgres", "tls-rustls-aws-lc-rs-native-roots", "uuid"] }
 subtle.workspace = true

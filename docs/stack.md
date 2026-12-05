@@ -72,7 +72,7 @@ Constraints:
 | SPF, DKIM and DMARC | `mail-auth`, in `crates/auth` | Direction |
 | Native async runtime | Tokio | Direction |
 | Native HTTP services | Axum | Direction |
-| HTTP client | reqwest, or a target-specific fetch adapter | Candidate |
+| HTTP client | reqwest for Edge's calls to Compute, or a target-specific fetch adapter | Direction |
 | TLS | rustls for Compute’s PostgreSQL connection, tokio-rustls for future protocol services | Direction |
 | Serialization | serde and JSON for the internal Compute API | Direction |
 | Errors | thiserror in libraries, anyhow in services | Direction |

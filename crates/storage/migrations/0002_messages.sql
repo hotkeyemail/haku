@@ -48,7 +48,7 @@ CREATE TABLE mailbox_messages (
     mailbox_id TEXT NOT NULL REFERENCES mailboxes (id),
     message_id TEXT NOT NULL REFERENCES messages (id),
     uid INTEGER NOT NULL CHECK (uid > 0),
-    modseq INTEGER NOT NULL CHECK (modseq > 0),
+    change INTEGER NOT NULL CHECK (change > 0),
     PRIMARY KEY (mailbox_id, uid),
     UNIQUE (mailbox_id, message_id)
 );

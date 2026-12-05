@@ -15,7 +15,7 @@ pub use message_storage::{
 };
 
 /// Registry identity used to select a local instance database.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct InstanceId(Uuid);
 
 impl From<Uuid> for InstanceId {

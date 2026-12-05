@@ -33,8 +33,8 @@ jobs:
       - run: bun run --filter @haku/api lint
       - run: bun run --filter @haku/api typecheck
       - run: rustup toolchain install --no-self-update
-      - run: cargo build --locked --bin haku-compute
-      - name: Apply the registry migrations and provision through Compute
+      - run: cargo build --locked --bin haku-compute --bin haku-edge
+      - name: Provision through Compute and receive a message through Edge
         run: |
           bun run --filter @haku/api db:migrate
           psql "$HAKU_REGISTRY_URL" -v ON_ERROR_STOP=1 \
@@ -48,13 +48,19 @@ jobs:
           export HAKU_SEED_MAIL_ADDRESS=seed-mail@EXAMPLE.test
           export HAKU_CONTROL_PLANE_SECRET
           HAKU_CONTROL_PLANE_SECRET=$(openssl rand -hex 32)
+          export HAKU_EDGE_SECRET
+          HAKU_EDGE_SECRET=$(openssl rand -hex 32)
+          export HAKU_EDGE_SMTP_BIND=127.0.0.1:2525
+          export HAKU_EDGE_HOSTNAME=mx.example.test
           export HAKU_SEED_MAIL_PASSWORD
           HAKU_SEED_MAIL_PASSWORD=$(openssl rand -hex 32)
 
           HAKU_REGISTRY_URL=postgres://compute_reader@127.0.0.1:5432/postgres \
             target/debug/haku-compute &
           compute_pid=$!
-          trap 'kill "$compute_pid"' EXIT
+          target/debug/haku-edge &
+          edge_pid=$!
+          trap 'kill "$compute_pid" "$edge_pid"' EXIT
           status=$(curl --silent --show-error --retry 10 --retry-connrefused \
             --retry-delay 1 --max-time 2 --output /dev/null --write-out '%{http_code}' \
             --request POST "$HAKU_COMPUTE_URL/internal/mail-accounts")
@@ -74,4 +80,40 @@ jobs:
               [(address, digest)] = db.execute("SELECT address, password_hash FROM mail_accounts")
               assert address == "seed-mail@example.test"
               assert digest.startswith("$argon2id$")
+          PYTHON
+          python3 - <<'PYTHON'
+          import os
+          import smtplib
+          import sqlite3
+          import time
+          from pathlib import Path
+
+          for attempt in range(20):
+              try:
+                  smtp = smtplib.SMTP("127.0.0.1", 2525, timeout=10)
+                  break
+              except ConnectionRefusedError:
+                  time.sleep(0.5)
+          else:
+              raise SystemExit("Edge did not start")
+          message = b"From: <sender@outside.example>\r\nSubject: Hello\r\nMessage-ID: <1@outside.example>\r\n\r\nHello\r\n"
+          with smtp:
+              smtp.ehlo("client.example")
+              smtp.mail("sender@outside.example")
+              assert smtp.rcpt("nobody@example.test")[0] == 550
+              assert smtp.rcpt("someone@elsewhere.example")[0] == 550
+              assert smtp.rcpt("seed-mail@example.test")[0] == 250
+              assert smtp.data(message)[0] == 250
+
+          path = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / (os.environ["HAKU_SEED_INSTANCE_ID"] + ".sqlite3")
+          with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+              [(uid, name, key, change)] = db.execute(
+                  "SELECT mm.uid, mb.name, m.message_object, a.change_counter"
+                  " FROM mailbox_messages mm JOIN mailboxes mb ON mb.id = mm.mailbox_id"
+                  " JOIN messages m ON m.id = mm.message_id"
+                  " JOIN mail_accounts a ON a.id = m.mail_account_id"
+              )
+              assert (uid, name, change) == (1, "INBOX", 1)
+          stored = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / os.environ["HAKU_SEED_INSTANCE_ID"] / key
+          assert stored.read_bytes() == message
           PYTHON

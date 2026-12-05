@@ -13,3 +13,6 @@ readme = "README.md"
 
 [dependencies]
 memchr.workspace = true
+
+# Upstream code keeps its own style; only the default lints apply.
+[lints]

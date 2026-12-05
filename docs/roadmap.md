@@ -28,10 +28,11 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 
 Open while building it:
 
-- [ ] UID allocation and the change counter guard under concurrency on SQLite, D1 and Turso, including Turso's transaction behavior and conflict rates during bulk delivery ([ADR 0008](adr/0008-instance-database-is-the-serialization-point.md), [ADR 0011](adr/0011-one-change-counter-per-mail-account.md), [JMAP research](research/jmap.md)).
-- [ ] How a message is assigned to a thread when it is stored. The research suggests a shared Message-ID and the same base subject, and never merging threads ([JMAP research](research/jmap.md)).
+- [ ] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)). Until then Edge asks Compute for every recipient.
+- [ ] Recognising a retried delivery after a partial failure, so a recipient that already has the message does not get a second copy ([architecture](architecture.md#inbound-mail)).
+- [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4), along with the SPF, DKIM and DMARC result header.
+- [ ] `STARTTLS` on inbound SMTP, with the operator's certificate files ([architecture](architecture.md#routing)).
 - [ ] CORS policy on Edge for JMAP clients served from another origin ([JMAP research](research/jmap.md)).
-- [ ] `smtp-proto` dot transparency at the start of the data: a wrapper or an upstream fix, with a test ([library research](research/mail-protocol-libraries.md)).
 - [ ] Memory use of IMAP responses for large messages, since the encoder works on in-memory values ([library research](research/mail-protocol-libraries.md)).
 - [ ] IMAP extensions beyond IMAP4rev1 and IDLE: only those Thunderbird and Apple Mail prove to need ([architecture](architecture.md#imap-access)).
 - [ ] The documented workaround for the clients' outgoing server while Haku cannot send.
@@ -59,6 +60,7 @@ No deployment is offered to real users until these are done.
 
 - [ ] Run the engine in a WebAssembly runtime and on Workers; `crates/core` and `crates/protocol` are only compile-checked ([ADR 0004](adr/0004-portable-mail-engine-core.md)).
 - [ ] Validate the D1 and Turso adapters: per-instance database access, transaction semantics, latency, limits and migrations ([ADR 0002](adr/0002-provider-agnostic-instance-metadata.md)).
+- [ ] UID allocation and the change counter guard under concurrency on D1 and Turso, including Turso's transaction behavior and conflict rates during bulk delivery. Settled for SQLite ([architecture](architecture.md#instance-data), [ADR 0008](adr/0008-instance-database-is-the-serialization-point.md), [ADR 0011](adr/0011-one-change-counter-per-mail-account.md)).
 - [ ] Workers entry points, database access, triggers and PostgreSQL connectivity, chosen through prototypes ([architecture](architecture.md#haku-cloud)).
 - [ ] Deployment topology and operational cost ([architecture](architecture.md#haku-cloud)).
 - [ ] Which DNS resolver Haku Cloud uses, since its operator can see sender domains.

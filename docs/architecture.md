@@ -65,7 +65,7 @@ haku/
 - Edge and Worker call Compute over internal HTTP with typed request and response contracts. Raw message data is streamed, not wrapped in JSON.
 - The contract is defined once, as Rust types in `crates/contract`. The control plane will call it through a TypeScript client generated from an OpenAPI document derived from them ([roadmap](roadmap.md#product)).
 - The control plane changes instance data, such as creating a mail account, through the same internal Compute API.
-- Each calling service authenticates with its own secret, sent over TLS whenever the call leaves a private network. Compute limits each caller to the operations it needs.
+- Each calling service authenticates with its own secret, sent over TLS whenever the call leaves a private network. Compute limits each caller to the operations it needs: the control-plane secret grants mail account creation, and Edge's secret grants recipient checks and message delivery.
 - The instance is resolved from trusted routing and identity context. For mail account creation, Compute looks up the address's canonical domain in the registry's `domain_routes` view. The control-plane credential grants access to the mail account creation operation.
 - Mail account creation hashes the initial password with Argon2id and a fresh random salt. Retrying creation for the same address preserves the existing credential.
 
@@ -89,9 +89,11 @@ Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with
 
 ## Inbound mail
 
-- Edge rejects unknown recipients and never relays mail for outsiders.
-- Edge rejects messages over 25 MB by default. The limit is configurable for each deployment, and must be checked against managed platform limits.
+- Edge rejects unknown recipients and never relays mail for outsiders. For each `RCPT TO`, Edge asks Compute, which resolves the domain in `domain_routes` and looks the mail account up in that instance's database: an unrouted domain gets `550 5.7.1`, an unknown mail account `550 5.1.1`, and a failed check a temporary `451`.
+- Edge rejects messages over 25 MB by default, at `MAIL FROM` when `SIZE` declares more and while the data arrives otherwise. The limit is configurable for each deployment with `HAKU_MAX_MESSAGE_SIZE`, which Edge and Compute both read, and must be checked against managed platform limits.
+- Edge streams the message data to Compute as it arrives, with the recipients in a header. A message that grows over the limit or loses its connection aborts the upload, so Compute stores nothing of it.
 - Edge replies `250 OK` only after Compute has durably stored the message object and its metadata. Otherwise it replies with a temporary `4xx` so the sender retries. Edge keeps no spool ([ADR 0007](adr/0007-accept-mail-only-after-durable-storage.md)).
+- Command lines must end in CRLF; a bare LF gets `500`, which closes one SMTP smuggling path. The data ends only at `CRLF.CRLF`, and dot transparency applies to every line including the first, so `.` alone is an empty message. Haku keeps its own copy of `smtp-proto` with this fix ([stack](stack.md#mail-engine)).
 - If storing succeeds for only some recipients, Edge replies `4xx`. On the retry, Compute recognises recipients that already have the message and does not deliver a second copy. It matches on the recipient and a hash of the message that ignores headers added on each attempt, within a limited time window.
 
 ## Storage
@@ -106,7 +108,7 @@ The platform registry knows where each instance's data lives; the mail engine do
 
 - Every instance database uses the same SQLite-compatible schema and migrations. Storage operations sit behind a small interface of domain operations and atomic writes, limited to what every backend supports ([ADR 0002](adr/0002-provider-agnostic-instance-metadata.md)).
 - A writable SQLite database is never mounted across networked hosts, and object storage is never used as a SQLite filesystem.
-- Raw RFC 5322 messages are stored apart from their metadata, behind one object interface for the filesystem and S3-compatible storage.
+- Raw RFC 5322 messages are stored apart from their metadata, behind one object interface for the filesystem and S3-compatible storage. On the filesystem a message object lives at `messages/<instance>/<SHA-256 of its bytes>` under Compute's data directory, and is flushed with its directory entry before its metadata is committed.
 - Instance-specific keys organize message storage, but isolation is enforced by authorization and scoped access, not by naming.
 
 ## Instance data
@@ -115,7 +117,9 @@ The platform registry knows where each instance's data lives; the mail engine do
 - Files uploaded through JMAP go into the instance's message storage and expire after 24 hours if nothing refers to them. Worker removes them.
 - Recipients of one message in the same instance share one stored message object, never shared across instances. An object is deleted, by Worker, only when no mail account refers to it.
 - Each mail account has one change counter and a change log, written in the same atomic batch as every change, with a guard that fails the batch if the counter moved. JMAP state strings, IMAP modification sequences, IDLE and push all derive from it ([ADR 0011](adr/0011-one-change-counter-per-mail-account.md)).
-- Writes are ordered by the instance database alone, through atomic conditional writes with retries on conflict ([ADR 0008](adr/0008-instance-database-is-the-serialization-point.md)).
+- Writes are ordered by the instance database alone, through atomic conditional writes with retries on conflict ([ADR 0008](adr/0008-instance-database-is-the-serialization-point.md)). Delivery reads the mail account's change counter, the INBOX's next UID and the thread, then writes one batch whose first statements advance the counter and the next UID only if both still hold the values read. If either moved, the batch is rolled back and the delivery rereads and retries. Concurrent-delivery tests cover this on SQLite.
+- A message is placed in a thread when it is stored. It joins the thread of the earliest message of the same mail account that shares one of its Message-IDs (its own, `In-Reply-To` or `References`) and has the same base subject: the subject without leading `Re:`, `Fwd:` or `Fw:`, with whitespace collapsed and case ignored. Otherwise it starts a thread whose ID is its own message ID. Threads are never merged.
+- A new mail account gets an INBOX. Each mailbox has a UID validity, set when it is created, and the next UID to assign.
 - Migrations are plain SQL in `crates/storage`. Compute applies them the first time it touches an out-of-date instance, so they must be safe to run concurrently. Local SQLite reserves its write lock before reading the schema version and commits the schema changes with the new version.
 
 ## Protocols
