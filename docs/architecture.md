@@ -143,6 +143,8 @@ Edge handles HTTPS, login and push connections, and passes each JMAP request who
 - The baseline is IMAP4rev1 with IDLE, plus only the extensions real clients turn out to need.
 - Change numbers (modification sequences) come from the mail account's change counter, so `CONDSTORE` can be added without a schema change.
 - Edge limits failed logins by client address and by mail account. The limits are kept in memory, which is enough while there is a single Edge.
+- Edge checks IMAP credentials through Compute, which names the instance from the registry's route for the address's domain. Edge keeps that mail account for the connection and names it in every later Compute call, so the instance never comes from the client.
+- A selected mailbox is served from a snapshot of its UIDs, sizes and receipt times. Message content is read from Compute one message at a time, and its sections are written as literals borrowed from that one copy, so a `FETCH` holds at most one message, up to `HAKU_MAX_MESSAGE_SIZE`, per connection. A 10 MiB message fetched as `BODY[]`, `BODY[TEXT]` and `BODY[HEADER]` at once allocates fewer than 256 octets of its own ([memory test](../crates/protocol/src/imap/tests.rs)).
 
 ## IMAP IDLE
 

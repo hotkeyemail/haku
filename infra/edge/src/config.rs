@@ -13,6 +13,7 @@ const EDGE_SECRET_LENGTH: usize = 64;
 /// Edge's deployment settings.
 pub(crate) struct Config {
     pub(crate) smtp_bind: SocketAddr,
+    pub(crate) imap_bind: SocketAddr,
     pub(crate) hostname: String,
     pub(crate) compute_url: Url,
     pub(crate) edge_secret: SecretString,
@@ -24,6 +25,9 @@ impl Config {
         let smtp_bind = setting("HAKU_EDGE_SMTP_BIND")?
             .parse()
             .context("HAKU_EDGE_SMTP_BIND must be a socket address")?;
+        let imap_bind = setting("HAKU_EDGE_IMAP_BIND")?
+            .parse()
+            .context("HAKU_EDGE_IMAP_BIND must be a socket address")?;
         let hostname = setting("HAKU_EDGE_HOSTNAME")?;
         ensure!(
             hostname
@@ -53,6 +57,7 @@ impl Config {
         };
         Ok(Self {
             smtp_bind,
+            imap_bind,
             hostname,
             compute_url,
             edge_secret,

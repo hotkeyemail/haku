@@ -53,6 +53,7 @@ Start Edge in another terminal with the same `HAKU_EDGE_SECRET` as Compute.
 | Edge setting | Value |
 | --- | --- |
 | `HAKU_EDGE_SMTP_BIND` | SMTP listener address, for example `127.0.0.1:2525` |
+| `HAKU_EDGE_IMAP_BIND` | IMAP listener address, for example `127.0.0.1:1143` |
 | `HAKU_EDGE_HOSTNAME` | The name Edge announces, for example `mx.example.test` |
 | `HAKU_COMPUTE_URL` | Private HTTP origin of Compute |
 | `HAKU_EDGE_SECRET` | Same token as Compute |
@@ -64,3 +65,12 @@ cargo run --bin haku-edge
 
 Mail sent over SMTP to the seed address is stored in its INBOX. Compute keeps
 the message object under `messages/` in `HAKU_INSTANCE_DIRECTORY`.
+
+## Read it over IMAP
+
+Sign in to `HAKU_EDGE_IMAP_BIND` with the seed address and password. The
+listener has no TLS yet, so keep it on a private address. With Himalaya:
+
+```sh
+HAKU_SEED_MAIL_PASSWORD=... scripts/himalaya-read-inbox.sh 127.0.0.1:1143 seed-mail@example.test Hello Hello
+```

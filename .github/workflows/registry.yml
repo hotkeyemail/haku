@@ -34,7 +34,16 @@ jobs:
       - run: bun run --filter @haku/api typecheck
       - run: rustup toolchain install --no-self-update
       - run: cargo build --locked --bin haku-compute --bin haku-edge
-      - name: Provision through Compute and receive a message through Edge
+      - name: Install Himalaya
+        run: |
+          curl --silent --show-error --fail --location --output "$RUNNER_TEMP/himalaya.tgz" \
+            https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.x86_64-linux.tgz
+          echo "508514408465f03578b36d2c57e7ad5bbcfd023193931d7524a3a36664a2128b  $RUNNER_TEMP/himalaya.tgz" \
+            | sha256sum --check
+          mkdir "$RUNNER_TEMP/himalaya"
+          tar --extract --gzip --file "$RUNNER_TEMP/himalaya.tgz" --directory "$RUNNER_TEMP/himalaya"
+          find "$RUNNER_TEMP/himalaya" -type f -name himalaya -exec dirname {} \; >>"$GITHUB_PATH"
+      - name: Provision through Compute, receive through Edge and read over IMAP
         run: |
           bun run --filter @haku/api db:migrate
           psql "$HAKU_REGISTRY_URL" -v ON_ERROR_STOP=1 \
@@ -51,6 +60,7 @@ jobs:
           export HAKU_EDGE_SECRET
           HAKU_EDGE_SECRET=$(openssl rand -hex 32)
           export HAKU_EDGE_SMTP_BIND=127.0.0.1:2525
+          export HAKU_EDGE_IMAP_BIND=127.0.0.1:1143
           export HAKU_EDGE_HOSTNAME=mx.example.test
           export HAKU_SEED_MAIL_PASSWORD
           HAKU_SEED_MAIL_PASSWORD=$(openssl rand -hex 32)
@@ -117,3 +127,4 @@ jobs:
           stored = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / os.environ["HAKU_SEED_INSTANCE_ID"] / key
           assert stored.read_bytes() == message
           PYTHON
+          scripts/himalaya-read-inbox.sh 127.0.0.1:1143 seed-mail@example.test Hello Hello

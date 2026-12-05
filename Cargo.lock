@@ -664,6 +664,7 @@ dependencies = [
  "haku-protocol",
  "reqwest",
  "secrecy",
+ "serde",
  "tokio",
  "tracing",
  "tracing-subscriber",

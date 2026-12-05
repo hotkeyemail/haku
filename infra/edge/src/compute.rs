@@ -1,16 +1,23 @@
 //! The internal Compute API, as Edge calls it.
 
-use std::io;
+use std::{io, num::NonZeroU32};
 
 use futures_util::stream;
 use haku_contract::{
-    CHECK_RECIPIENT_PATH, CheckRecipientRequest, CheckRecipientResponse, DELIVER_MESSAGE_PATH,
-    RECIPIENTS_HEADER, RecipientCheck,
+    AUTHENTICATE_MAIL_ACCOUNT_PATH, AuthenticateMailAccountRequest,
+    AuthenticateMailAccountResponse, CHECK_RECIPIENT_PATH, CheckRecipientRequest,
+    CheckRecipientResponse, DELIVER_MESSAGE_PATH, LIST_MAILBOXES_PATH, ListMailboxesRequest,
+    ListMailboxesResponse, MailAccountAccess, READ_MAILBOX_PATH, READ_MESSAGE_PATH,
+    RECIPIENTS_HEADER, ReadMailboxRequest, ReadMailboxResponse, ReadMessageRequest, RecipientCheck,
 };
-use haku_core::email_address::EmailAddress;
-use haku_protocol::smtp::RecipientStatus;
+use haku_core::{email_address::EmailAddress, message::Uid};
+use haku_protocol::{
+    imap::{Credentials, MailboxRead, MailboxSnapshot, MessageSummary},
+    smtp::RecipientStatus,
+};
 use reqwest::{Body, Client, Url, header::AUTHORIZATION};
 use secrecy::{ExposeSecret, SecretString};
+use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::mpsc;
 
 /// Message parts queued between the SMTP connection and the upload to Compute.
@@ -101,6 +108,124 @@ impl Compute {
             }
         });
         Upload { parts, response }
+    }
+
+    /// Checks IMAP credentials; `Err` means Compute could not answer.
+    pub(crate) async fn authenticate(
+        &self,
+        credentials: Credentials,
+    ) -> Result<Option<MailAccountAccess>, ()> {
+        let request = AuthenticateMailAccountRequest {
+            username: credentials.username,
+            password: credentials.password,
+        };
+        self.call::<_, AuthenticateMailAccountResponse>(AUTHENTICATE_MAIL_ACCOUNT_PATH, &request)
+            .await
+            .map(|response| response.mail_account)
+    }
+
+    /// Lists the mail account's mailbox names; `None` when Compute could not answer.
+    pub(crate) async fn list_mailboxes(&self, access: &MailAccountAccess) -> Option<Vec<String>> {
+        let request = ListMailboxesRequest {
+            mail_account: access.clone(),
+        };
+        self.call::<_, ListMailboxesResponse>(LIST_MAILBOXES_PATH, &request)
+            .await
+            .ok()
+            .map(|response| response.names)
+    }
+
+    /// Reads a mailbox of the mail account by name.
+    pub(crate) async fn read_mailbox(
+        &self,
+        access: &MailAccountAccess,
+        name: String,
+    ) -> MailboxRead {
+        let request = ReadMailboxRequest {
+            mail_account: access.clone(),
+            name,
+        };
+        let Ok(response) = self
+            .call::<_, ReadMailboxResponse>(READ_MAILBOX_PATH, &request)
+            .await
+        else {
+            return MailboxRead::Unavailable;
+        };
+        let Some(mailbox) = response.mailbox else {
+            return MailboxRead::NotFound;
+        };
+        let messages: Option<Vec<MessageSummary>> = mailbox
+            .messages
+            .iter()
+            .map(|message| {
+                Some(MessageSummary {
+                    uid: Uid::new(message.uid)?,
+                    size: message.size,
+                    received_at: message.received_at,
+                })
+            })
+            .collect();
+        if let (Some(uid_validity), Some(uid_next), Some(messages)) = (
+            NonZeroU32::new(mailbox.uid_validity),
+            NonZeroU32::new(mailbox.uid_next),
+            messages,
+        ) {
+            MailboxRead::Found(MailboxSnapshot {
+                id: mailbox.id,
+                uid_validity,
+                uid_next,
+                messages,
+            })
+        } else {
+            tracing::warn!("Compute returned an invalid mailbox");
+            MailboxRead::Unavailable
+        }
+    }
+
+    /// Reads a stored message; `None` when it is gone or Compute could not answer.
+    pub(crate) async fn read_message(
+        &self,
+        access: &MailAccountAccess,
+        mailbox_id: &str,
+        uid: Uid,
+    ) -> Option<Vec<u8>> {
+        let request = ReadMessageRequest {
+            mail_account: access.clone(),
+            mailbox_id: mailbox_id.to_owned(),
+            uid: uid.get(),
+        };
+        let response = self.post(READ_MESSAGE_PATH, &request).await.ok()?;
+        match response.bytes().await {
+            Ok(bytes) => Some(bytes.into()),
+            Err(error) => {
+                tracing::warn!(error = %error.without_url(), "message read failed");
+                None
+            }
+        }
+    }
+
+    async fn call<Q: Serialize, R: DeserializeOwned>(
+        &self,
+        path: &str,
+        request: &Q,
+    ) -> Result<R, ()> {
+        let response = self.post(path, request).await?;
+        response.json::<R>().await.map_err(|error| {
+            tracing::warn!(error = %error.without_url(), path, "Compute answer is invalid");
+        })
+    }
+
+    async fn post<Q: Serialize>(&self, path: &str, request: &Q) -> Result<reqwest::Response, ()> {
+        self.client
+            .post(self.endpoint(path))
+            .header(AUTHORIZATION, self.authorization())
+            .json(request)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| {
+                tracing::warn!(error = %error.without_url(), path, "Compute call failed");
+            })
     }
 
     fn endpoint(&self, path: &str) -> Url {
