@@ -53,12 +53,25 @@ Work happens on a branch named `<type>/<short-kebab-description>`, using the com
 
 Enforced by: the pre-commit hook and the `conventions` workflow, and branch protection on `main` once the GitHub repository exists.
 
+## Checks
+
+CI runs on every pull request. Besides the conventions in this document, it runs these checks as each workspace is added:
+
+- `rustfmt`, Clippy and Cargo tests.
+- The `wasm32-unknown-unknown` build of `crates/core` and `crates/protocol`.
+- oxfmt, oxlint and the TypeScript type check.
+- The Drizzle migrations, with the Rust services' PostgreSQL queries checked against the migrated schema.
+- Dependency licenses against an allowlist.
+- End-to-end tests against Docker Compose, once the services exist.
+
+A failing check blocks the merge. The rules behind the lints are in the [coding standards](CODING_STANDARDS.md).
+
 ## Pull requests
 
 ### What a pull request contains
 
 - **One concern.** A pull request that does two unrelated things is two pull requests.
-- **Its documentation.** A change that alters a decision updates the ADR, architecture or stack document in the same pull request. A new term used in code is added to the [glossary](GLOSSARY.md) in the same pull request.
+- **Its documentation.** A change that alters a decision updates the ADR, architecture or stack document in the same pull request. A new term used in code is added to the [glossary](GLOSSARY.md) in the same pull request. Work or a decision left for later is added to the [roadmap](docs/roadmap.md), and one the change settles is removed from it.
 - **A size someone can review in one sitting.** There is no line limit, but a change too large to hold in your head is split into pull requests that each leave `main` working.
 
 Enforced by: review.
@@ -79,10 +92,6 @@ Enforced by: the `conventions` workflow for the title, and review for the descri
   - the `Signed-off-by` line of everyone who committed to the pull request.
 
 Enforced by: branch protection once the GitHub repository exists, and the merger for the squash message.
-
-## Not decided yet
-
-Release tooling, version numbers, changelogs, issue templates and labels will be decided before the first release. The commit format above keeps every option open.
 
 ---
 

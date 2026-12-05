@@ -1,5 +1,7 @@
 # Mail protocol libraries for the Rust mail engine
 
+> Point-in-time evidence, not a decision. What Haku decided is in the [ADRs](../adr/), the [architecture](../architecture.md) and the [stack](../stack.md); what is still open is in the [roadmap](../roadmap.md).
+
 Research date: 2026-12-04. Scope: IMAP server protocol, SMTP server protocol, MIME / RFC 5322, SPF/DKIM/DMARC. Constraint: `crates/core` and `crates/protocol` have no Tokio, sockets or direct I/O and build for `wasm32-unknown-unknown` ([ADR 0004](../adr/0004-portable-mail-engine-core.md)).
 
 ## Summary

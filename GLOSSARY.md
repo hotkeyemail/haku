@@ -16,13 +16,29 @@ _Avoid_: Member, account
 An independent email environment owned by an **Organization**, with its own **Domains**, **Mail Accounts**, settings and isolated data.
 _Avoid_: Server, tenant, environment
 
+**Control Plane**:
+The console, management API, CLI and SDK, through which **Users** manage **Organizations**, **Instances**, **Domains** and **Mail Accounts**.
+_Avoid_: Product layer, management layer, dashboard
+
+**Platform Registry**:
+The PostgreSQL database that holds **Organizations**, **Instances**, their routing and the job queue.
+_Avoid_: Platform metadata, control database
+
+**Haku Cloud**:
+The managed deployment of Haku, operated by the Haku project.
+_Avoid_: SaaS, hosted Haku
+
+**Self-hosted Haku**:
+A deployment of Haku run by an operator on their own infrastructure, with the same **Mail Engine** as **Haku Cloud**.
+_Avoid_: On-premise, native deployment
+
 ## Mail
 
 **Domain**:
 An internet domain connected to and verified for one **Instance**, under which **Mail Accounts** have addresses.
 
 **Mail Account**:
-An email address with credentials that a mail client or application uses to send and receive over IMAP and SMTP, belonging to one **Instance**.
+An email address with credentials that a mail client or application uses to send and receive over JMAP, IMAP and SMTP, belonging to one **Instance**.
 _Avoid_: Account, user, mailbox
 
 **Message**:
@@ -35,3 +51,49 @@ _Avoid_: Conversation
 **Mailbox**:
 A named collection of **Messages** inside a **Mail Account**, such as INBOX or Sent.
 _Avoid_: Folder, inbox (except for INBOX itself)
+
+## Infrastructure
+
+**Mail Engine**:
+The shared Rust code in `crates/` that **Edge**, **Compute** and **Worker** are built from.
+_Avoid_: Mail server, backend
+
+**Edge**:
+The always-running service that holds protocol connections and routes each request to its **Instance**.
+_Avoid_: Gateway, ingress, proxy
+
+**Compute**:
+The service that runs mail operations on demand and is the only one that opens **Instance Databases**.
+_Avoid_: Engine, backend, API server
+
+**Worker**:
+The service that runs **Jobs**: outgoing delivery, retries and maintenance.
+_Avoid_: Queue runner, background service
+
+**Instance Database**:
+The SQLite-compatible database that holds one **Instance**'s **Mail Accounts**, **Mailboxes**, **Message** metadata and change history.
+_Avoid_: Mail metadata store, tenant database
+
+**Message Storage**:
+Where an **Instance** keeps its **Message Objects**: a filesystem or S3-compatible bucket.
+_Avoid_: Blob store, object store
+
+**Message Object**:
+The raw stored bytes of one email, shared by the **Mail Accounts** of one **Instance** that received it.
+_Avoid_: Blob (except in JMAP), raw message file
+
+**Change Counter**:
+The number in each **Mail Account** that every change increments, from which JMAP states, IMAP modification sequences and push notifications derive.
+_Avoid_: Version, revision, modseq (except in IMAP)
+
+**Job**:
+A unit of background work held in the queue in the **Platform Registry**, referring to data without containing it.
+_Avoid_: Task, event
+
+**Outbox**:
+The table in an **Instance Database** that records the **Jobs** a change needs, written in the same atomic write as the change.
+_Avoid_: Pending jobs, event log
+
+**Relay Pool**:
+The hosts that make the final outbound SMTP connections for **Worker**.
+_Avoid_: Mail transfer agent, smart host

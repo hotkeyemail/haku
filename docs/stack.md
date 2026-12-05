@@ -15,22 +15,26 @@ Haku should be built on a small, dependable set of technologies. The stack shoul
 - Introduce new services only when a clear need exists.
 - Prefer boring infrastructure and excellent developer experience.
 
-This document describes the intended stack, not a locked dependency manifest. **Direction** means an established architectural preference; **Candidate** means a suggested implementation to evaluate; **Open** means intentionally undecided.
+This document lists the technologies Haku uses and how settled each choice is. It is not a locked dependency manifest. How the system behaves is in the [architecture](architecture.md), and open decisions are in the [roadmap](roadmap.md).
+
+- **Decided** means recorded in an ADR, and changed only by a new ADR.
+- **Direction** means an established preference that has not needed an ADR.
+- **Candidate** means a suggested implementation, reviewed before adoption.
 
 ## At a glance
 
 | Layer | Technology | Status |
 | --- | --- | --- |
-| Mail engine | Rust | Direction |
-| Product applications | TypeScript | Candidate |
+| Mail engine | Rust, with a portable core | Decided ([ADR 0004](adr/0004-portable-mail-engine-core.md)) |
+| Control plane | TypeScript with Effect | Decided ([ADR 0001](adr/0001-effect-for-the-control-plane.md)) |
 | Console | React, TanStack Start | Candidate |
-| Management API | Effect HttpApi | Candidate |
+| Management API | Effect HttpApi | Decided ([ADR 0001](adr/0001-effect-for-the-control-plane.md)) |
 | Platform authentication | Better Auth | Direction |
-| Platform database | PostgreSQL | Direction |
-| Mail metadata | SQLite-compatible SQL | Direction |
-| Managed mail metadata | Cloudflare D1 and Turso, provider-agnostic | Candidate |
-| Message objects | Filesystem / S3-compatible storage | Direction |
-| Managed message objects | Cloudflare R2 | Preferred direction |
+| Platform database and job queue | PostgreSQL | Decided ([ADR 0009](adr/0009-postgresql-job-queue-with-instance-outbox.md)) |
+| Instance databases | SQLite-compatible SQL | Decided ([ADR 0002](adr/0002-provider-agnostic-instance-metadata.md)) |
+| Managed instance databases | Cloudflare D1 and Turso, provider-agnostic | Decided ([ADR 0002](adr/0002-provider-agnostic-instance-metadata.md)), not yet validated |
+| Message storage | Filesystem / S3-compatible storage | Direction |
+| Managed message storage | Cloudflare R2 | Direction |
 | Native execution | Tokio, containers | Candidate |
 | Managed execution | Cloudflare Workers | Candidate |
 | Persistent ingress | Native Rust service | Direction |
@@ -71,13 +75,11 @@ haku/
 └── compose.yaml
 ```
 
-`apps` contains product-facing applications. `packages` contains shared TypeScript libraries. `infra` contains independently deployable Haku services. `crates` contains reusable Rust libraries, not additional services. `deploy` contains deployment targets. The CLI language and exact application workspace layout remain flexible.
+`apps` contains the control plane's applications. `packages` contains shared TypeScript libraries. `infra` contains independently deployable Haku services. `crates` contains reusable Rust libraries, not additional services. `deploy` contains deployment targets. The exact application workspace layout remains flexible.
 
-## Product layer
+## Control plane
 
 The control plane manages organizations, instances, domains, mail accounts, access and usage. It does not process raw mail traffic.
-
-A domain is verified by at most one instance across the whole platform. Verification is proven through DNS, and when another instance proves ownership of an already verified domain, the domain moves to that instance and the previous one loses it.
 
 | Concern | Proposed technology |
 | --- | --- |
@@ -96,13 +98,13 @@ A domain is verified by at most one instance across the whole platform. Verifica
 | Formatting | oxfmt |
 | Linting | oxlint with type-aware rules, and `@effect/tsgo` for Effect-specific checks |
 
-These are candidates rather than requirements. Effect 4 merged the former platform, CLI and SQL packages into `effect`; its HttpApi and SQL modules are still marked unstable, and Drizzle's Effect 4 client ships with Drizzle 1.0, which is a release candidate, so these versions are pinned exactly. A lightweight workspace is enough initially; add Turborepo only if build orchestration becomes useful.
+TypeScript, Effect and Effect HttpApi are decided in [ADR 0001](adr/0001-effect-for-the-control-plane.md); the rest are candidates. Effect 4 merged the former platform, CLI and SQL packages into `effect`; its HttpApi and SQL modules are still marked unstable, and Drizzle's Effect 4 client ships with Drizzle 1.0, which is a release candidate, so these versions are pinned exactly. A plain bun workspace is enough for now.
 
 The console, CLI and public API should expose the same resource model. The API is declared once with Effect HttpApi; the server, the typed client in `packages/sdk` and the OpenAPI document are all derived from that declaration. Better Auth is mounted as a plain request handler alongside it. Platform identities and mailbox credentials are separate security domains. Better Auth manages platform users and organizations, not IMAP or SMTP authentication.
 
 The CLI is TypeScript so it shares the generated SDK with the console instead of maintaining a second API client; `bun build --compile` produces standalone binaries for distribution. Better Auth uses its Drizzle adapter against the same PostgreSQL schema.
 
-Drizzle owns the PostgreSQL schema and migrations, including the job queue, from the first milestone. Rust services only query it, and CI checks their queries against the migrated schema.
+Drizzle owns the PostgreSQL schema and migrations ([architecture](architecture.md#instance-data)).
 
 ## Mail infrastructure
 
@@ -146,7 +148,7 @@ Other library selections are provisional. Review maintenance, licenses, protocol
 - SPF, DKIM and DMARC for mail authentication and policy.
 - JMAP for mailbox access, supported from the start and served by Edge.
 
-Prefer mature parsers and protocol libraries where they meet Haku's needs. Implement the Haku-specific session and mailbox behavior around them. The exact supported extensions and interoperability requirements belong in a separate protocol RFC.
+Prefer mature parsers and protocol libraries where they meet Haku's needs. Implement the Haku-specific session and mailbox behavior around them. The supported extensions and interoperability requirements will be written in one protocol document ([roadmap](roadmap.md#project-and-tooling)).
 
 ## Storage
 
@@ -158,7 +160,7 @@ Every instance owns an independent mail database and a scoped message namespace.
 | --- | --- | --- |
 | Organizations, instances, routing, provisioning | PostgreSQL | PostgreSQL |
 | Mail accounts, mailbox state, message metadata | SQLite per instance | Cloudflare D1 or Turso |
-| Raw messages and attachments | Local filesystem | S3 Compatible providers |
+| Raw messages and attachments | Local filesystem or S3-compatible storage | Cloudflare R2 |
 | Change history | Instance database | Instance database |
 | Shared scheduling and notification references | PostgreSQL | PostgreSQL |
 
@@ -166,7 +168,7 @@ Every instance owns an independent mail database and a scoped message namespace.
 
 Use a common SQLite-compatible mail schema and shared migrations. Keep storage operations behind a small interface based on domain operations and atomic writes. Avoid building a general-purpose database framework.
 
-The storage layer is provider-agnostic: Cloudflare D1 and Turso are both supported managed targets behind the same interface, and neither is preferred. Each adapter still needs validation of dynamic database access, transaction semantics, latency, limits and migration workflows. Local SQLite should not depend on any managed provider. Do not mount writable SQLite databases across networked hosts or treat object storage as a writable SQLite filesystem.
+The storage layer is provider-agnostic: Cloudflare D1 and Turso are both supported managed targets behind the same interface, and neither is preferred. Each adapter still needs validation ([roadmap](roadmap.md#haku-cloud)). Local SQLite should not depend on any managed provider. Do not mount writable SQLite databases across networked hosts or treat object storage as a writable SQLite filesystem.
 
 Migrations are plain SQL in `crates/storage`. How they are applied and how writes are ordered is described in the [architecture](architecture.md#instance-data).
 
@@ -212,24 +214,13 @@ Mail clients → Persistent Edge → Compute (Workers) → D1 or Turso + R2
 Console / API → PostgreSQL (registry and coordination)
 ```
 
-Cloudflare is the preferred execution provider for Haku Cloud, not a requirement for self-hosting. The metadata database stays provider-agnostic. The exact Workers entry points, database access mechanism, triggers and PostgreSQL connectivity will be selected through prototypes. A native Compute or Worker deployment remains a fallback.
+Cloudflare is the preferred execution provider for Haku Cloud, not a requirement for self-hosting. The metadata database stays provider-agnostic. How Compute and Worker run on Workers is still open ([roadmap](roadmap.md#haku-cloud)). A native Compute or Worker deployment remains a fallback.
 
 Scale-to-zero refers to the absence of dedicated idle instance compute. Shared ingress, coordination and storage may still consume resources and incur costs.
 
 ### Outbound delivery
 
-Use a delivery adapter so the mail engine is independent of the final SMTP transport. Worker owns the delivery queue, retries and sending controls. The final SMTP connection is made by a relay pool on hosts that allow outbound port 25 and reverse DNS (see ADR 0005).
-
-In Haku Cloud, Worker applies these controls before mail reaches the relay:
-
-- **IP pools:** probation for new instances, with low daily limits on separate IPs; standard after a clean sending history; dedicated IPs as a paid tier.
-- **Verified domains only:** an instance sends only from domains it has verified, with DKIM signing required.
-- **Rate limits** for each instance and each mail account.
-- **Reputation tracking** for each instance: bounces, feedback loops, Google Postmaster Tools and Microsoft SNDS.
-- **Automatic pause** of outbound mail when bounce or complaint rates cross a threshold. Receiving and IMAP keep working.
-- **Suppression lists** for each instance, and outbound spam scoring before relay.
-
-Instance owners see their sending status, rates and any pause reason in the console, and are notified by email and an API event when they approach a threshold or are paused. Bulk and marketing mail is out of scope at launch.
+Use a delivery adapter so the mail engine is independent of the final SMTP transport. The final SMTP connection is made by a relay pool ([ADR 0005](adr/0005-relay-pool-with-sending-controls.md)); the sending controls Worker applies are in the [architecture](architecture.md#outbound-mail).
 
 ## Security and operations
 
@@ -238,7 +229,7 @@ Instance owners see their sending status, rates and any pause reason in the cons
 | Mail credentials | Argon2id password hashing; scoped application credentials |
 | Transport security | TLS; automated certificate lifecycle, ACME where appropriate |
 | Internal service access | Authenticated requests and least privilege |
-| Tenant isolation | Independent databases, authorized object namespaces |
+| Instance isolation | Independent databases, authorized object namespaces |
 | Secrets | Deployment secret store; no credentials in repository |
 | Observability | OpenTelemetry, structured tracing, Prometheus-compatible metrics where useful |
 | Backups | Consistent instance snapshots, message manifests and restore tests |
@@ -246,30 +237,18 @@ Instance owners see their sending status, rates and any pause reason in the cons
 | Packaging | OCI images, multi-stage builds |
 | Dependency maintenance | Dependabot or Renovate |
 
-Logs and telemetry should avoid message bodies, credentials, raw authorization headers and unnecessary personal data. Operational access to customer data should be restricted and audited. Independent databases do not by themselves guarantee zero-access privacy.
+What logs may contain is set by the [coding standards](../CODING_STANDARDS.md#secrets-and-mail-content-never-reach-logs). Operational access to customer data should be restricted and audited. Independent databases do not by themselves guarantee zero-access privacy.
 
 ## Development workflow
 
 - Cargo workspace for Rust services and libraries; bun workspace for TypeScript applications.
-- CI stays simple, clear and easy to extend. From the first commit it runs `rustfmt`, Clippy and Cargo tests, the `wasm32-unknown-unknown` build of `crates/core` and `crates/protocol`, oxfmt, oxlint and the TypeScript type check, Drizzle migrations with the Rust queries checked against them, and dependency licenses against an allowlist. End-to-end tests are added once the services exist. Code standards are in [CODING_STANDARDS.md](../CODING_STANDARDS.md); commit and pull request conventions are defined separately.
 - Docker Compose for local integration environments.
-- Test real SMTP and IMAP client interoperability, concurrent mailbox writes, tenant isolation, retry behavior and restore workflows.
-- Use synthetic email fixtures instead of real customer mail.
-- Keep shared configuration and protocol contracts small and explicit.
+- GitHub Actions for CI. What it checks is in [CONTRIBUTING.md](../CONTRIBUTING.md#checks); how code is written and tested is in [CODING_STANDARDS.md](../CODING_STANDARDS.md).
+- Integration tests cover real SMTP, IMAP and JMAP client interoperability, concurrent mailbox writes, instance isolation, retry behavior and restore workflows.
 
 ## What we are not building
 
-No custom actor system, dedicated tenant containers, mandatory Kubernetes, custom database replication, storage microservice or general-purpose event platform. These are non-goals for the initial architecture, not permanent restrictions.
-
-## To triage later
-
-- [ ] Run the engine in a WebAssembly runtime and on Workers; the libraries are only compile-checked.
-- [ ] Relay hosting provider and exact bounce and complaint thresholds.
-- [ ] Public API contracts and CLI distribution.
-- [ ] Full-text search, backups and restore guarantees.
-- [ ] Cloud deployment topology and operational cost.
-
-Keep these decisions in focused RFCs as the project matures. The stack should evolve in service of the vision, not the other way around.
+No custom actor system, dedicated containers for each instance, mandatory Kubernetes, custom database replication, storage microservice or general-purpose event platform. These are non-goals for the initial architecture, not permanent restrictions.
 
 ---
 

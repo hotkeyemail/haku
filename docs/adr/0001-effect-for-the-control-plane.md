@@ -1,6 +1,6 @@
 # Effect as the foundation of the TypeScript control plane
 
-The control plane (console, API, CLI if TypeScript, SDK) is written with Effect, and Effect Schema is the only validation library in Haku's own code. We chose Effect for typed errors, dependency injection and resource safety across the whole product layer, rather than adopting Zod for validation alone.
+The control plane (console, API, CLI, SDK) is written with Effect, and Effect Schema is the only validation library in Haku's own code. We chose Effect for typed errors, dependency injection and resource safety across the whole control plane, rather than adopting Zod for validation alone.
 
 ## Considered Options
 
