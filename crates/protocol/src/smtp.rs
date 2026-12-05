@@ -5,6 +5,8 @@
 //! are written to the client; recipient checks and stored messages are
 //! answered with [`Session::recipient_checked`] and [`Session::message_stored`],
 //! and the session waits for those answers before reading further input.
+//! After [`Event::StartTls`] the host negotiates TLS and calls
+//! [`Session::tls_started`] before passing on any decrypted bytes.
 
 use std::{collections::VecDeque, mem};
 
@@ -47,6 +49,8 @@ pub enum Event {
     MessageEnded,
     /// The message grew over the size limit and must not be stored.
     MessageAborted,
+    /// The host negotiates TLS after writing earlier replies, then calls [`Session::tls_started`].
+    StartTls,
     /// The host closes the connection after writing earlier replies.
     Close,
 }
@@ -72,6 +76,7 @@ pub struct Session {
     events: VecDeque<Event>,
     state: State,
     greeted: bool,
+    secured: bool,
     transaction: Option<Vec<EmailAddress>>,
 }
 
@@ -81,6 +86,7 @@ enum State {
     AwaitingRecipient(EmailAddress),
     Data(Data),
     AwaitingStorage,
+    AwaitingTls,
     Closed,
 }
 
@@ -110,6 +116,7 @@ impl Session {
             events: VecDeque::new(),
             state: State::Command,
             greeted: false,
+            secured: false,
             transaction: None,
         }
     }
@@ -134,7 +141,10 @@ impl Session {
             let progressed = match &mut self.state {
                 State::Command => self.read_command(),
                 State::Data(_) => self.read_data(),
-                State::AwaitingRecipient(_) | State::AwaitingStorage | State::Closed => false,
+                State::AwaitingRecipient(_)
+                | State::AwaitingStorage
+                | State::AwaitingTls
+                | State::Closed => false,
             };
             if !progressed {
                 return None;
@@ -160,6 +170,21 @@ impl Session {
             RecipientStatus::Unavailable => "451 4.4.3 Recipient check failed, try again later",
         };
         self.reply(reply);
+    }
+
+    /// Resets the session once TLS is in place after [`Event::StartTls`]; ignored otherwise.
+    ///
+    /// The client must greet again (RFC 3207 section 4.2), and plaintext sent
+    /// after `STARTTLS` is discarded so it cannot be injected into the TLS session.
+    pub fn tls_started(&mut self) {
+        if !matches!(self.state, State::AwaitingTls) {
+            return;
+        }
+        self.state = State::Command;
+        self.input.clear();
+        self.greeted = false;
+        self.secured = true;
+        self.transaction = None;
     }
 
     /// Answers the pending [`Event::MessageEnded`]; ignored when none is pending.
@@ -253,19 +278,32 @@ impl Session {
             | Request::Help { .. }
             | Request::Etrn { .. }
             | Request::Atrn { .. }
-            | Request::Burl { .. }
-            | Request::StartTls => self.reply("502 5.5.1 Command not implemented"),
+            | Request::Burl { .. } => self.reply("502 5.5.1 Command not implemented"),
+            Request::StartTls => self.start_tls(),
         }
     }
 
     fn ehlo(&mut self) {
         self.greeted = true;
         self.transaction = None;
+        let starttls = if self.secured { "" } else { "250-STARTTLS\r\n" };
         let reply = format!(
-            "250-{}\r\n250-SIZE {}\r\n250-8BITMIME\r\n250 ENHANCEDSTATUSCODES",
+            "250-{}\r\n250-SIZE {}\r\n250-8BITMIME\r\n{starttls}250 ENHANCEDSTATUSCODES",
             self.config.hostname, self.config.max_message_size
         );
         self.reply(&reply);
+    }
+
+    fn start_tls(&mut self) {
+        if self.secured {
+            self.reply("503 5.5.1 TLS already started");
+        } else if !self.greeted {
+            self.reply("503 5.5.1 Send EHLO first");
+        } else {
+            self.reply("220 2.0.0 Ready to start TLS");
+            self.state = State::AwaitingTls;
+            self.events.push_back(Event::StartTls);
+        }
     }
 
     fn mail(&mut self, declared_size: u64) {

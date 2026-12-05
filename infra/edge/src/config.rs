@@ -7,6 +7,8 @@ use haku_contract::DEFAULT_MAX_MESSAGE_SIZE;
 use reqwest::Url;
 use secrecy::{ExposeSecret, SecretString};
 
+use crate::tls::CertificateFiles;
+
 /// Edge's token for Compute is 32 random bytes encoded in hex.
 const EDGE_SECRET_LENGTH: usize = 64;
 
@@ -20,6 +22,7 @@ pub(crate) struct Config {
     pub(crate) compute_url: Url,
     pub(crate) edge_secret: SecretString,
     pub(crate) max_message_size: u64,
+    pub(crate) certificate_files: CertificateFiles,
 }
 
 impl Config {
@@ -58,6 +61,10 @@ impl Config {
                 .context("HAKU_MAX_MESSAGE_SIZE must be a number of octets")?,
             None => DEFAULT_MAX_MESSAGE_SIZE,
         };
+        let certificate_files = CertificateFiles {
+            chain: setting("HAKU_TLS_CERTIFICATE")?.into(),
+            key: setting("HAKU_TLS_KEY")?.into(),
+        };
         Ok(Self {
             smtp_bind,
             jmap_bind,
@@ -66,6 +73,7 @@ impl Config {
             compute_url,
             edge_secret,
             max_message_size,
+            certificate_files,
         })
     }
 }

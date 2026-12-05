@@ -3,7 +3,9 @@
 use anyhow::{Context, Result};
 use haku_core::{email_address::EmailAddress, message::MessageId};
 use haku_protocol::jmap::{Limits, request::parse_request};
-use haku_storage::{InstanceDatabases, InstanceId, MailAccountId, MessageStorage, NewMessage};
+use haku_storage::{
+    DeliveryFingerprint, InstanceDatabases, InstanceId, MailAccountId, MessageStorage, NewMessage,
+};
 use serde_json::{Value, json};
 
 use super::{Reader, execute};
@@ -63,6 +65,7 @@ impl Fixture {
                 &NewMessage {
                     id: MessageId::from(uuid::Uuid::from_u128(id)),
                     message_object: key,
+                    fingerprint: DeliveryFingerprint::of(bytes.as_bytes()),
                     size: u64::try_from(bytes.len())?,
                     received_at,
                     subject: Some(subject.to_owned()),

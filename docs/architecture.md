@@ -85,7 +85,7 @@ A domain is verified by at most one instance across the whole platform. Verifica
 
 Edge keeps a local cache of which domains and addresses belong to which instance, so it keeps accepting mail and IMAP logins during a short PostgreSQL outage. Routing changes, such as a domain moving to another instance, refresh the cache explicitly, and entries expire after a short time as a fallback. While PostgreSQL is unreachable, Edge uses expired entries for up to one hour and then answers with temporary errors.
 
-Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with one certificate set. Edge loads certificate files provided by the operator and reloads them when they change. Custom hostnames for each domain and built-in ACME are on the [roadmap](roadmap.md#mail-access).
+Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with one certificate set. Edge loads the certificate chain and key files named by `HAKU_TLS_CERTIFICATE` and `HAKU_TLS_KEY`, refuses to start without a matching pair, and reads them again every minute. Changed files are used for new handshakes, while connections already in TLS keep theirs; files that fail to load are logged and the loaded pair stays in use. SMTP offers `STARTTLS`, and discards any plaintext the client pipelined after it. Custom hostnames for each domain and built-in ACME are on the [roadmap](roadmap.md#mail-access).
 
 ## Inbound mail
 
@@ -94,7 +94,7 @@ Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with
 - Edge streams the message data to Compute as it arrives, with the recipients in a header. A message that grows over the limit or loses its connection aborts the upload, so Compute stores nothing of it.
 - Edge replies `250 OK` only after Compute has durably stored the message object and its metadata. Otherwise it replies with a temporary `4xx` so the sender retries. Edge keeps no spool ([ADR 0007](adr/0007-accept-mail-only-after-durable-storage.md)).
 - Command lines must end in CRLF; a bare LF gets `500`, which closes one SMTP smuggling path. The data ends only at `CRLF.CRLF`, and dot transparency applies to every line including the first, so `.` alone is an empty message. Haku keeps its own copy of `smtp-proto` with this fix ([stack](stack.md#mail-engine)).
-- If storing succeeds for only some recipients, Edge replies `4xx`. On the retry, Compute recognises recipients that already have the message and does not deliver a second copy. It matches on the recipient and a hash of the message that ignores headers added on each attempt, within a limited time window.
+- If storing succeeds for only some recipients, Edge replies `4xx`. On the retry, Compute recognises recipients that already have the message and does not deliver a second copy. It matches on the recipient and the message's **Delivery Fingerprint**, a SHA-256 hash that skips the `Received` and `Return-Path` fields, within 5 days of the earlier copy, the longest senders keep retrying (RFC 5321 section 4.5.4.1).
 
 ## Storage
 
@@ -131,14 +131,15 @@ The platform registry knows where each instance's data lives; the mail engine do
 
 ## JMAP access
 
-Edge handles HTTPS, login and push connections, and passes each JMAP request whole to Compute, which executes it. JMAP parsing lives in the portable `crates/protocol`; the JMAP layer is built in this repository.
+Edge passes each HTTP JMAP request whole to Compute, which authenticates it and executes it. A reverse proxy terminates HTTPS until Edge serves JMAP over TLS. JMAP parsing lives in the portable `crates/protocol`.
 
 - Clients sign in with HTTP Basic, using the same mail account credentials as IMAP and SMTP. Other sign-in methods are on the [roadmap](roadmap.md#mail-access). Edge passes the client's `Authorization` value to Compute in its own header, and Compute checks it against the mail account in the instance its address routes to; every call reads only that mail account, and any other `accountId` gets `accountNotFound`. An address without a mail account takes as long to refuse as a wrong password.
 - Clients discover the server through `/.well-known/jmap` on the deployment's shared hostname, which serves the session itself rather than redirecting. Edge listens on `HAKU_EDGE_JMAP_BIND` and names `HAKU_EDGE_JMAP_ORIGIN` as the origin of the session's URLs. The session advertises only the Core and Mail capabilities.
 - Every JMAP response allows any origin, without credentials, and API requests must be `application/json` ([ADR 0012](adr/0012-jmap-cors-allows-any-origin.md)).
+- Mailbox and Email support `/get`, `/changes` and `/query`. Thread supports `/get` and `/changes`, as defined in RFC 8621 section 3. Clients can discover threads with `Email/query` using `collapseThreads` and read their IDs with `Email/get`.
 - Every state string, for every data type and query, is the mail account's change counter. `/changes` pages cut only between counter values, so each `newState` is a state the client could have been handed. The change log records whether an entry created an object, updated it or changed only its counts, so `Mailbox/changes` returns `updatedProperties` when a delivery changed only counts.
 - A message's blob ID is its message object key; a body part's is that key, `_` and the part number. A download checks that the mail account has a message stored in that object.
-- Push uses EventSource, held by Edge. Push subscriptions, where the server calls a URL the client registered, are not supported until sending ships ([roadmap](roadmap.md#milestone-2-sending)), so until then Haku does not fully comply with RFC 8621, and this is documented.
+- The planned EventSource listener lives at Edge. Push subscriptions, where the server calls a URL the client registered, are not supported until sending ships ([roadmap](roadmap.md#milestone-2-sending)), so until then Haku does not fully comply with RFC 8621, and this is documented.
 
 ## IMAP access
 

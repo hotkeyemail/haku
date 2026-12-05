@@ -6,7 +6,9 @@ use haku_core::{
     email_address::EmailAddress,
     message::{MessageId, ThreadId},
 };
-use haku_storage::{InstanceDatabases, InstanceId, MessageStorage, NewMessage};
+use haku_storage::{
+    DeliveryFingerprint, InstanceDatabases, InstanceId, MessageStorage, NewMessage,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -24,6 +26,7 @@ fn message(id: u128, subject: &str, message_id: &str, references: &[&str]) -> Ne
     NewMessage {
         id: MessageId::from(uuid::Uuid::from_u128(id)),
         message_object: "a".repeat(64).parse().expect("test key is valid"),
+        fingerprint: DeliveryFingerprint::of(message_id.as_bytes()),
         size: 100,
         received_at: 1_700_000_000,
         subject: Some(subject.to_owned()),
@@ -186,5 +189,79 @@ async fn message_object_is_stored_once_per_content() -> TestResult {
         b"Subject: a\r\n\r\nx\r\n"
     );
     assert!(storage.get(instance(2), &first).await.is_err());
+    Ok(())
+}
+
+/// One day longer than any sender keeps retrying.
+const AFTER_RETRY_WINDOW: i64 = 6 * 24 * 60 * 60;
+
+fn attempt(id: u128, received_at: i64) -> NewMessage {
+    NewMessage {
+        received_at,
+        ..message(id, "Plan", "<retried@x>", &[])
+    }
+}
+
+#[tokio::test]
+async fn retried_delivery_stores_one_copy_per_recipient() -> TestResult {
+    let (_directory, databases) = seeded().await?;
+    let other: EmailAddress = "other@example.test".parse()?;
+    let first = attempt(1, 1_700_000_000);
+    let stored = databases
+        .deliver_message(instance(INSTANCE), &address(), &first)
+        .await?
+        .ok_or("mail account exists")?;
+    // Storing fails for the second recipient, so the sender retries both.
+    assert!(
+        databases
+            .deliver_message(instance(INSTANCE), &other, &first)
+            .await?
+            .is_none()
+    );
+    databases
+        .create_mail_account(instance(INSTANCE), &other, "hash")
+        .await?;
+    let retry = attempt(2, 1_700_000_600);
+    let again = databases
+        .deliver_message(instance(INSTANCE), &address(), &retry)
+        .await?
+        .ok_or("mail account exists")?;
+    let other_stored = databases
+        .deliver_message(instance(INSTANCE), &other, &retry)
+        .await?
+        .ok_or("mail account exists")?;
+    assert_eq!(again, stored);
+    assert_eq!(other_stored.uid.get(), 1);
+    assert_eq!(other_stored.id, retry.id);
+    let next = databases
+        .deliver_message(
+            instance(INSTANCE),
+            &address(),
+            &message(3, "b", "<3@x>", &[]),
+        )
+        .await?
+        .ok_or("mail account exists")?;
+    assert_eq!(next.uid.get(), 2);
+    assert_eq!(next.change, 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn same_message_after_the_retry_window_is_a_new_copy() -> TestResult {
+    let (_directory, databases) = seeded().await?;
+    let first = databases
+        .deliver_message(instance(INSTANCE), &address(), &attempt(1, 1_700_000_000))
+        .await?
+        .ok_or("mail account exists")?;
+    let later = databases
+        .deliver_message(
+            instance(INSTANCE),
+            &address(),
+            &attempt(2, 1_700_000_000 + AFTER_RETRY_WINDOW),
+        )
+        .await?
+        .ok_or("mail account exists")?;
+    assert_eq!(first.uid.get(), 1);
+    assert_eq!(later.uid.get(), 2);
     Ok(())
 }

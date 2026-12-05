@@ -1,6 +1,7 @@
 //! Mail persistence and storage adapters.
 
 mod delivery;
+mod fingerprint;
 mod message_storage;
 mod read;
 
@@ -11,6 +12,7 @@ use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
 pub use delivery::{DeliverMessageError, NewMessage, StoredMessage};
+pub use fingerprint::DeliveryFingerprint;
 pub use message_storage::{
     InvalidMessageObjectKey, MessageObjectKey, MessageStorage, MessageStorageError,
 };
@@ -56,7 +58,8 @@ pub struct ReadMailAccountError(#[from] sqlx::Error);
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_mail_accounts.sql"),
     include_str!("../migrations/0002_messages.sql"),
-    include_str!("../migrations/0003_change_kinds.sql"),
+    include_str!("../migrations/0003_delivery_fingerprints.sql"),
+    include_str!("../migrations/0004_change_kinds.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.

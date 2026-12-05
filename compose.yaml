@@ -1,0 +1,120 @@
+# The default self-hosted Haku. Settings and secrets come from the environment
+# or an .env file next to this one; see deploy/docker/README.md.
+name: haku
+
+x-registry-admin: &registry-admin
+  HAKU_REGISTRY_URL: postgres://haku:${HAKU_POSTGRES_PASSWORD:?set HAKU_POSTGRES_PASSWORD}@postgres:5432/haku
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: haku
+      POSTGRES_DB: haku
+      POSTGRES_PASSWORD: ${HAKU_POSTGRES_PASSWORD:?set HAKU_POSTGRES_PASSWORD}
+    volumes:
+      - registry-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=haku", "--dbname=haku"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: deploy/docker/api.Dockerfile
+    image: haku-api
+    command: ["bun", "src/migrate.ts"]
+    environment: *registry-admin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  registry-roles:
+    image: postgres:18
+    command:
+      - psql
+      - --no-psqlrc
+      - --set=ON_ERROR_STOP=1
+      - --set=compute_password=${HAKU_COMPUTE_REGISTRY_PASSWORD:?set HAKU_COMPUTE_REGISTRY_PASSWORD}
+      - --file=/registry-roles.sql
+    environment:
+      PGHOST: postgres
+      PGUSER: haku
+      PGDATABASE: haku
+      PGPASSWORD: ${HAKU_POSTGRES_PASSWORD:?set HAKU_POSTGRES_PASSWORD}
+    volumes:
+      - ./deploy/docker/registry-roles.sql:/registry-roles.sql:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  compute:
+    build:
+      context: .
+      dockerfile: deploy/docker/services.Dockerfile
+      target: compute
+    image: haku-compute
+    environment:
+      HAKU_COMPUTE_BIND: 0.0.0.0:8081
+      HAKU_REGISTRY_URL: postgres://compute_reader:${HAKU_COMPUTE_REGISTRY_PASSWORD:?set HAKU_COMPUTE_REGISTRY_PASSWORD}@postgres:5432/haku
+      HAKU_INSTANCE_DIRECTORY: /var/lib/haku/instances
+      HAKU_CONTROL_PLANE_SECRET: ${HAKU_CONTROL_PLANE_SECRET:?set HAKU_CONTROL_PLANE_SECRET}
+      HAKU_EDGE_SECRET: ${HAKU_EDGE_SECRET:?set HAKU_EDGE_SECRET}
+      HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
+    volumes:
+      - compute-data:/var/lib/haku/instances
+    depends_on:
+      registry-roles:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  seed:
+    image: haku-api
+    command: ["bun", "src/seed.ts"]
+    environment:
+      <<: *registry-admin
+      HAKU_COMPUTE_URL: http://compute:8081
+      HAKU_CONTROL_PLANE_SECRET: ${HAKU_CONTROL_PLANE_SECRET:?set HAKU_CONTROL_PLANE_SECRET}
+      HAKU_SEED_INSTANCE_ID: ${HAKU_SEED_INSTANCE_ID:?set HAKU_SEED_INSTANCE_ID}
+      HAKU_SEED_MAIL_ADDRESS: ${HAKU_SEED_MAIL_ADDRESS:?set HAKU_SEED_MAIL_ADDRESS}
+      HAKU_SEED_MAIL_PASSWORD: ${HAKU_SEED_MAIL_PASSWORD:?set HAKU_SEED_MAIL_PASSWORD}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      compute:
+        condition: service_started
+    # Compute may still be starting on the first attempt; the seed is safe to retry.
+    restart: on-failure:10
+
+  edge:
+    build:
+      context: .
+      dockerfile: deploy/docker/services.Dockerfile
+      target: edge
+    image: haku-edge
+    environment:
+      HAKU_EDGE_SMTP_BIND: 0.0.0.0:2525
+      HAKU_EDGE_JMAP_BIND: 0.0.0.0:8080
+      HAKU_EDGE_JMAP_ORIGIN: ${HAKU_EDGE_JMAP_ORIGIN:?set HAKU_EDGE_JMAP_ORIGIN}
+      HAKU_TLS_CERTIFICATE: /var/lib/haku/tls/chain.pem
+      HAKU_TLS_KEY: /var/lib/haku/tls/key.pem
+      HAKU_EDGE_HOSTNAME: ${HAKU_EDGE_HOSTNAME:?set HAKU_EDGE_HOSTNAME}
+      HAKU_COMPUTE_URL: http://compute:8081
+      HAKU_EDGE_SECRET: ${HAKU_EDGE_SECRET:?set HAKU_EDGE_SECRET}
+      HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
+    ports:
+      - ${HAKU_SMTP_PORT:-25}:2525
+      - 127.0.0.1:${HAKU_JMAP_PORT:-8080}:8080
+    volumes:
+      - ${HAKU_TLS_DIRECTORY:?set HAKU_TLS_DIRECTORY}:/var/lib/haku/tls:ro
+    depends_on:
+      compute:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  registry-data:
+  compute-data:

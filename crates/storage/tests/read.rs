@@ -5,8 +5,8 @@ use haku_core::{
     message::{MessageId, ThreadId},
 };
 use haku_storage::{
-    DataType, EmailFilter, EmailQuery, EmailSort, EmailSortProperty, InstanceDatabases, InstanceId,
-    MailAccountId, NewMessage,
+    DataType, DeliveryFingerprint, EmailFilter, EmailQuery, EmailSort, EmailSortProperty,
+    InstanceDatabases, InstanceId, MailAccountId, NewMessage,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -27,6 +27,7 @@ fn message(value: u128, subject: &str, received_at: i64, references: &[&str]) ->
     NewMessage {
         id: id(value),
         message_object: format!("{value:064x}").parse().expect("test key is valid"),
+        fingerprint: DeliveryFingerprint::of(&value.to_be_bytes()),
         size: u64::try_from(value).expect("small test ID") * 100,
         received_at,
         subject: Some(subject.to_owned()),

@@ -29,11 +29,10 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 Open while building it:
 
 - [ ] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)). Until then Edge asks Compute for every recipient.
-- [ ] Recognising a retried delivery after a partial failure, so a recipient that already has the message does not get a second copy ([architecture](architecture.md#inbound-mail)).
-- [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4), along with the SPF, DKIM and DMARC result header.
-- [ ] `STARTTLS` on inbound SMTP, with the operator's certificate files ([architecture](architecture.md#routing)).
+- [ ] Health checks for Edge and Compute in Docker Compose, so the seed waits for a ready Compute instead of retrying, and published images so self-hosters need not build them ([Compose setup](../deploy/docker/README.md)).
+- [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4), along with the SPF, DKIM and DMARC result header. Once each attempt carries its own trace header, a retry stores a new message object for the recipients it adds, so the delivery fingerprint should then also pick the earlier attempt's object.
+- [ ] TLS on the IMAP and JMAP listeners through Edge's shared certificate set, and refusing IMAP sign-in before TLS (`LOGINDISABLED`), once those listeners exist ([architecture](architecture.md#routing)).
 - [x] CORS policy on Edge for JMAP clients served from another origin ([ADR 0012](adr/0012-jmap-cors-allows-any-origin.md)).
-- [ ] TLS on Edge's JMAP listener, with the operator's certificate files. Until then Edge serves plain HTTP and needs a TLS-terminating proxy in front, since RFC 8620 section 8.1 requires TLS ([architecture](architecture.md#jmap-access)).
 - [ ] Keywords on messages. Until they are stored, every Email has no keywords and Mailbox unread counts equal the totals.
 - [ ] JMAP reads beyond the first slice: the Email `headers` and `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
 - [ ] Enforcing `maxConcurrentRequests` and `maxConcurrentUpload`, which the session advertises.
