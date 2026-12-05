@@ -51,7 +51,7 @@ Enforced by: commitlint, configured in [`.commitlintrc.json`](.commitlintrc.json
 
 Work happens on a branch named `<type>/<short-kebab-description>`, using the commit types, such as `feat/imap-idle` or `docs/coding-standards`. Nothing is committed to `main` directly.
 
-Enforced by: the pre-commit hook and the `conventions` workflow, and branch protection on `main` once the GitHub repository exists.
+Enforced by: the pre-commit hook and the `conventions` workflow. While the repository is private, GitHub does not protect `main`, so nothing on GitHub stops a direct push ([roadmap](docs/roadmap.md#before-real-users)).
 
 ## Checks
 
@@ -90,12 +90,12 @@ Enforced by: the `conventions` workflow for the title, and review for the descri
 
 - Every change reaches `main` through a pull request whose checks pass.
 - While Haku has one maintainer, the maintainer may merge their own pull requests. Once there is a second, every pull request needs an approval from someone other than its author, and a `CODEOWNERS` file assigns reviewers.
-- Pull requests are squash-merged, so `main` has one commit per pull request and a linear history. The squash commit is written by whoever merges:
+- Pull requests are squash-merged, the only merge method the repository allows, so `main` has one commit per pull request and a linear history. The squash commit is written by whoever merges:
   - the pull request's title as its subject,
   - a short body saying why, taken from the Summary,
   - the `Signed-off-by` line of everyone who committed to the pull request.
 
-Enforced by: branch protection once the GitHub repository exists, and the merger for the squash message.
+Enforced by: the repository's merge settings for squash merging, the merger for the squash message, and, once the repository is public, branch protection for passing checks.
 
 ## Documentation
 

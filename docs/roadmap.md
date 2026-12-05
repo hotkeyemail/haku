@@ -44,6 +44,7 @@ No deployment is offered to real users until these are done.
 - [ ] Backup and restore of an instance, its database and message objects, with a tested restore ([stack](stack.md#operations)).
 - [ ] Acting on SPF, DKIM and DMARC results: rejection and spam filtering.
 - [ ] Release tooling, version numbers, changelogs and issue templates.
+- [ ] Make `hotkeyemail/haku` public once Milestone 1 works end to end, then protect `main`: changes only through pull requests with passing checks ([contributing](../CONTRIBUTING.md#branches)). Until then the repository is private, and the free plan gives private repositories no branch protection.
 
 ## Milestone 2: sending
 
@@ -93,7 +94,7 @@ Not tied to a milestone. Each one starts when a user, a client or a measurement 
 ### Project and tooling
 
 - [ ] Supported protocol extensions and interoperability requirements, in one protocol document ([architecture](architecture.md#protocols)).
-- [ ] Branch protection once the GitHub repository exists; required approvals and `CODEOWNERS` once there is a second maintainer ([contributing](../CONTRIBUTING.md)).
+- [ ] Required approvals and `CODEOWNERS` once there is a second maintainer ([contributing](../CONTRIBUTING.md#review-and-merging)).
 - [ ] Exact pins on Effect's HttpApi and SQL modules and Drizzle 1.0, relaxed once they are stable ([stack](stack.md#control-plane)).
 - [ ] Turborepo, only if build orchestration becomes useful.
 - [ ] Dependabot or Renovate ([stack](stack.md#operations)).
