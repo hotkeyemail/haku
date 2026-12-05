@@ -32,7 +32,13 @@ Open while building it:
 - [ ] Recognising a retried delivery after a partial failure, so a recipient that already has the message does not get a second copy ([architecture](architecture.md#inbound-mail)).
 - [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4), along with the SPF, DKIM and DMARC result header.
 - [ ] `STARTTLS` on inbound SMTP, with the operator's certificate files ([architecture](architecture.md#routing)).
-- [ ] CORS policy on Edge for JMAP clients served from another origin ([JMAP research](research/jmap.md)).
+- [x] CORS policy on Edge for JMAP clients served from another origin ([ADR 0012](adr/0012-jmap-cors-allows-any-origin.md)).
+- [ ] TLS on Edge's JMAP listener, with the operator's certificate files. Until then Edge serves plain HTTP and needs a TLS-terminating proxy in front, since RFC 8620 section 8.1 requires TLS ([architecture](architecture.md#jmap-access)).
+- [ ] Keywords on messages. Until they are stored, every Email has no keywords and Mailbox unread counts equal the totals.
+- [ ] JMAP reads beyond the first slice: the Email `headers` and `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
+- [ ] Enforcing `maxConcurrentRequests` and `maxConcurrentUpload`, which the session advertises.
+- [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time; and failed-login limits for JMAP like those for IMAP ([architecture](architecture.md#imap-access)).
+- [ ] Serving the upload and EventSource URLs the session already advertises.
 - [ ] Memory use of IMAP responses for large messages, since the encoder works on in-memory values ([library research](research/mail-protocol-libraries.md)).
 - [ ] IMAP extensions beyond IMAP4rev1 and IDLE: only those Thunderbird and Apple Mail prove to need ([architecture](architecture.md#imap-access)).
 - [ ] The documented workaround for the clients' outgoing server while Haku cannot send.

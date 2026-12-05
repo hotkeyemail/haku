@@ -52,6 +52,8 @@ jobs:
           HAKU_EDGE_SECRET=$(openssl rand -hex 32)
           export HAKU_EDGE_SMTP_BIND=127.0.0.1:2525
           export HAKU_EDGE_HOSTNAME=mx.example.test
+          export HAKU_EDGE_JMAP_BIND=127.0.0.1:8080
+          export HAKU_EDGE_JMAP_ORIGIN=http://127.0.0.1:8080
           export HAKU_SEED_MAIL_PASSWORD
           HAKU_SEED_MAIL_PASSWORD=$(openssl rand -hex 32)
 
@@ -116,4 +118,51 @@ jobs:
               assert (uid, name, change) == (1, "INBOX", 1)
           stored = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / os.environ["HAKU_SEED_INSTANCE_ID"] / key
           assert stored.read_bytes() == message
+          PYTHON
+          python3 - <<'PYTHON'
+          import base64
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+          credentials = "seed-mail@example.test:" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
+          authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
+
+          def call(url, body=None, authorization=authorization):
+              request = urllib.request.Request(url, data=body, method="POST" if body else "GET")
+              request.add_header("Authorization", authorization)
+              if body:
+                  request.add_header("Content-Type", "application/json")
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return response.read()
+
+          try:
+              call(origin + "/.well-known/jmap", authorization="Basic " + base64.b64encode(b"seed-mail@example.test:wrong").decode())
+              raise SystemExit("a wrong password was accepted")
+          except urllib.error.HTTPError as error:
+              assert error.code == 401
+
+          session = json.loads(call(origin + "/.well-known/jmap"))
+          account = session["primaryAccounts"]["urn:ietf:params:jmap:mail"]
+          assert sorted(session["capabilities"]) == ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"]
+          request = {
+              "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+              "methodCalls": [
+                  ["Mailbox/get", {"accountId": account}, "m"],
+                  ["Email/query", {"accountId": account}, "q"],
+                  ["Email/get", {"accountId": account, "properties": ["subject", "blobId", "mailboxIds"],
+                                 "#ids": {"resultOf": "q", "name": "Email/query", "path": "/ids"}}, "g"],
+              ],
+          }
+          responses = json.loads(call(session["apiUrl"], json.dumps(request).encode()))["methodResponses"]
+          [inbox] = responses[0][1]["list"]
+          assert (inbox["role"], inbox["totalEmails"]) == ("inbox", 1)
+          [email] = responses[2][1]["list"]
+          assert email["subject"] == "Hello"
+          assert email["mailboxIds"] == {inbox["id"]: True}
+          download = session["downloadUrl"].replace("{accountId}", account).replace("{blobId}", email["blobId"]) \
+              .replace("{name}", "message.eml").replace("{type}", "message/rfc822")
+          assert call(download).startswith(b"From: <sender@outside.example>")
           PYTHON

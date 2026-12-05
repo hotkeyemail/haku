@@ -5,11 +5,14 @@ use std::io;
 use futures_util::stream;
 use haku_contract::{
     CHECK_RECIPIENT_PATH, CheckRecipientRequest, CheckRecipientResponse, DELIVER_MESSAGE_PATH,
-    RECIPIENTS_HEADER, RecipientCheck,
+    JMAP_ORIGIN_HEADER, MAIL_AUTHORIZATION_HEADER, RECIPIENTS_HEADER, RecipientCheck,
 };
 use haku_core::email_address::EmailAddress;
 use haku_protocol::smtp::RecipientStatus;
-use reqwest::{Body, Client, Url, header::AUTHORIZATION};
+use reqwest::{
+    Body, Client, Method, Url,
+    header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
+};
 use secrecy::{ExposeSecret, SecretString};
 use tokio::sync::mpsc;
 
@@ -101,6 +104,40 @@ impl Compute {
             }
         });
         Upload { parts, response }
+    }
+
+    /// Passes a client's JMAP request to Compute at `path`, which may carry a query.
+    ///
+    /// The client's `Authorization` travels in [`MAIL_AUTHORIZATION_HEADER`],
+    /// and `origin`, when given, in [`JMAP_ORIGIN_HEADER`].
+    pub(crate) async fn jmap(
+        &self,
+        method: Method,
+        path: &str,
+        client_headers: &HeaderMap,
+        origin: Option<&HeaderValue>,
+        body: axum::body::Bytes,
+    ) -> Result<reqwest::Response, reqwest::Error> {
+        let (path, query) = path
+            .split_once('?')
+            .map_or((path, None), |(path, query)| (path, Some(query)));
+        let mut url = self.endpoint(path);
+        url.set_query(query);
+        let mut request = self
+            .client
+            .request(method, url)
+            .header(AUTHORIZATION, self.authorization())
+            .body(body);
+        if let Some(authorization) = client_headers.get(AUTHORIZATION) {
+            request = request.header(MAIL_AUTHORIZATION_HEADER, authorization);
+        }
+        if let Some(content_type) = client_headers.get(CONTENT_TYPE) {
+            request = request.header(CONTENT_TYPE, content_type);
+        }
+        if let Some(origin) = origin {
+            request = request.header(JMAP_ORIGIN_HEADER, origin);
+        }
+        request.send().await
     }
 
     fn endpoint(&self, path: &str) -> Url {

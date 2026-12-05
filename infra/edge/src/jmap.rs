@@ -1,0 +1,307 @@
+//! JMAP over HTTP: Edge passes each request whole to Compute and relays the answer.
+//!
+//! Edge does not read credentials or request bodies; Compute signs the
+//! client in and executes the request. Edge adds the CORS headers that let
+//! a web client on another origin call the API ([ADR 0012]).
+//!
+//! [ADR 0012]: ../../../docs/adr/0012-jmap-cors-allows-any-origin.md
+
+use axum::{
+    Router,
+    body::{Body, Bytes},
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use haku_contract::{JMAP_API_PATH, JMAP_DOWNLOAD_PATH, JMAP_SESSION_PATH};
+use haku_protocol::jmap::{
+    Limits,
+    session::{API_PATH, DOWNLOAD_PATH, WELL_KNOWN_PATH},
+};
+
+use crate::compute::Compute;
+
+/// Response headers relayed from Compute to the client.
+const RELAYED_HEADERS: [HeaderName; 4] = [
+    header::CONTENT_TYPE,
+    header::CONTENT_DISPOSITION,
+    header::CACHE_CONTROL,
+    header::WWW_AUTHENTICATE,
+];
+
+/// How long a browser may reuse a preflight answer, in seconds.
+const PREFLIGHT_MAX_AGE: &str = "600";
+
+/// The state each JMAP route needs.
+#[derive(Clone, Debug)]
+struct Jmap {
+    compute: Compute,
+    origin: HeaderValue,
+}
+
+/// The JMAP routes, calling Compute and naming `origin` as the public origin in sessions.
+pub(crate) fn router(compute: Compute, origin: HeaderValue) -> Router {
+    let request_limit = usize::try_from(Limits::DEFAULT.max_size_request).unwrap_or(usize::MAX);
+    Router::new()
+        .route(WELL_KNOWN_PATH, get(session))
+        .route(
+            API_PATH,
+            post(api).layer(DefaultBodyLimit::max(request_limit)),
+        )
+        .route(&format!("{DOWNLOAD_PATH}/{{*blob}}"), get(download))
+        .with_state(Jmap { compute, origin })
+        .layer(middleware::from_fn(cors))
+}
+
+async fn session(State(jmap): State<Jmap>, headers: HeaderMap) -> Response {
+    relay(
+        jmap.compute
+            .jmap(
+                Method::GET,
+                JMAP_SESSION_PATH,
+                &headers,
+                Some(&jmap.origin),
+                Bytes::new(),
+            )
+            .await,
+    )
+}
+
+async fn api(State(jmap): State<Jmap>, headers: HeaderMap, body: Bytes) -> Response {
+    relay(
+        jmap.compute
+            .jmap(Method::POST, JMAP_API_PATH, &headers, None, body)
+            .await,
+    )
+}
+
+async fn download(State(jmap): State<Jmap>, uri: Uri, headers: HeaderMap) -> Response {
+    let Some(rest) = uri.path().strip_prefix(DOWNLOAD_PATH) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let path = match uri.query() {
+        Some(query) => format!("{JMAP_DOWNLOAD_PATH}{rest}?{query}"),
+        None => format!("{JMAP_DOWNLOAD_PATH}{rest}"),
+    };
+    relay(
+        jmap.compute
+            .jmap(Method::GET, &path, &headers, None, Bytes::new())
+            .await,
+    )
+}
+
+/// Turns Compute's answer into the client's, or 502 if Compute could not be reached.
+fn relay(response: Result<reqwest::Response, reqwest::Error>) -> Response {
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => {
+            tracing::warn!(error = %error.without_url(), "JMAP request to Compute failed");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    let mut relayed = Response::builder().status(response.status().as_u16());
+    for name in RELAYED_HEADERS {
+        if let Some(value) = response.headers().get(name.as_str())
+            && let Ok(value) = HeaderValue::from_bytes(value.as_bytes())
+        {
+            relayed = relayed.header(name, value);
+        }
+    }
+    relayed
+        .body(Body::from_stream(response.bytes_stream()))
+        .unwrap_or_else(|_invalid_response| StatusCode::BAD_GATEWAY.into_response())
+}
+
+/// Answers preflight requests and lets any origin read responses.
+///
+/// Clients authenticate with an `Authorization` header they set themselves,
+/// never with cookies, so responses do not allow credentials.
+async fn cors(request: Request, next: Next) -> Response {
+    let mut response = if request.method() == Method::OPTIONS {
+        let mut preflight = StatusCode::NO_CONTENT.into_response();
+        let headers = preflight.headers_mut();
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            HeaderValue::from_static("GET, POST"),
+        );
+        // A wildcard does not cover Authorization (Fetch standard, CORS protocol).
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("Authorization, Content-Type, Accept"),
+        );
+        headers.insert(
+            header::ACCESS_CONTROL_MAX_AGE,
+            HeaderValue::from_static(PREFLIGHT_MAX_AGE),
+        );
+        preflight
+    } else {
+        next.run(request).await
+    };
+    response.headers_mut().insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use axum::{
+        Router,
+        body::Bytes,
+        http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
+        routing::{get, post},
+    };
+    use haku_contract::{
+        JMAP_API_PATH, JMAP_ORIGIN_HEADER, JMAP_SESSION_PATH, MAIL_AUTHORIZATION_HEADER,
+    };
+    use secrecy::SecretString;
+
+    use crate::compute::Compute;
+
+    type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
+
+    /// Starts a fake Compute that records each call and Edge in front of it.
+    async fn edge() -> anyhow::Result<(String, Seen)> {
+        let seen: Seen = Arc::default();
+        let record = |seen: Seen| {
+            move |uri: Uri, headers: HeaderMap, body: Bytes| async move {
+                let header = |name: &str| {
+                    headers
+                        .get(name)
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                seen.lock().expect("test lock is not poisoned").push((
+                    uri.to_string(),
+                    format!(
+                        "{}|{}",
+                        header(MAIL_AUTHORIZATION_HEADER),
+                        header(JMAP_ORIGIN_HEADER)
+                    ),
+                    String::from_utf8_lossy(&body).into_owned(),
+                ));
+                if header(MAIL_AUTHORIZATION_HEADER).is_empty() {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        [(header::WWW_AUTHENTICATE, "Basic realm=\"Haku\"")],
+                        "",
+                    );
+                }
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    "{}",
+                )
+            }
+        };
+        let compute_application = Router::new()
+            .route(JMAP_SESSION_PATH, get(record(Arc::clone(&seen))))
+            .route(JMAP_API_PATH, post(record(Arc::clone(&seen))))
+            .route(
+                "/internal/jmap/download/{*rest}",
+                get(record(Arc::clone(&seen))),
+            );
+        let compute_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let compute_url = format!("http://{}", compute_listener.local_addr()?).parse()?;
+        tokio::spawn(async move { axum::serve(compute_listener, compute_application).await });
+        let compute = Compute::new(compute_url, SecretString::from("0".repeat(64)));
+        let application = super::router(
+            compute,
+            HeaderValue::from_static("https://mail.example.test"),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?);
+        tokio::spawn(async move { axum::serve(listener, application).await });
+        Ok((url, seen))
+    }
+
+    #[tokio::test]
+    async fn session_is_fetched_from_compute_with_the_client_credentials() -> anyhow::Result<()> {
+        let (edge, seen) = edge().await?;
+        let response = reqwest::Client::new()
+            .get(format!("{edge}/.well-known/jmap"))
+            .header(header::AUTHORIZATION, "Basic abc")
+            .send()
+            .await?;
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert_eq!(response.text().await?, "{}");
+        let seen = seen.lock().expect("test lock is not poisoned");
+        assert_eq!(seen[0].0, JMAP_SESSION_PATH);
+        assert_eq!(seen[0].1, "Basic abc|https://mail.example.test");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn api_and_download_requests_are_passed_whole() -> anyhow::Result<()> {
+        let (edge, seen) = edge().await?;
+        let client = reqwest::Client::new();
+        client
+            .post(format!("{edge}/jmap/api"))
+            .header(header::AUTHORIZATION, "Basic abc")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(r#"{"using":[]}"#)
+            .send()
+            .await?
+            .error_for_status()?;
+        client
+            .get(format!(
+                "{edge}/jmap/download/a1/b2/notes.txt?type=text/plain"
+            ))
+            .header(header::AUTHORIZATION, "Basic abc")
+            .send()
+            .await?
+            .error_for_status()?;
+        let seen = seen.lock().expect("test lock is not poisoned");
+        assert_eq!(seen[0].2, r#"{"using":[]}"#);
+        assert_eq!(
+            seen[1].0,
+            "/internal/jmap/download/a1/b2/notes.txt?type=text/plain"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sign_in_challenge_reaches_the_client() -> anyhow::Result<()> {
+        let (edge, _seen) = edge().await?;
+        let response = reqwest::get(format!("{edge}/.well-known/jmap")).await?;
+        assert_eq!(response.status(), 401);
+        assert_eq!(
+            response.headers()[header::WWW_AUTHENTICATE],
+            "Basic realm=\"Haku\""
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn preflight_allows_the_authorization_header() -> anyhow::Result<()> {
+        let (edge, seen) = edge().await?;
+        let response = reqwest::Client::new()
+            .request(reqwest::Method::OPTIONS, format!("{edge}/jmap/api"))
+            .header(header::ORIGIN, "https://webmail.example")
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .send()
+            .await?;
+        assert_eq!(response.status(), 204);
+        let headers = response.headers();
+        assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert!(
+            headers[header::ACCESS_CONTROL_ALLOW_HEADERS]
+                .to_str()?
+                .contains("Authorization")
+        );
+        assert!(
+            headers
+                .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+                .is_none()
+        );
+        assert!(seen.lock().expect("test lock is not poisoned").is_empty());
+        Ok(())
+    }
+}
