@@ -100,7 +100,7 @@ Enforced by: review.
 
 ### Tests check behavior through the public interface
 
-A test exercises a module the way its callers do, so the implementation can change completely without breaking tests unless behavior changed. Mock only at system boundaries: external services, time and randomness, and a database or filesystem only when a real one is impractical. Never mock Haku's own modules; when something is hard to test without that, change its interface. Integration tests run against real services, such as PostgreSQL, SQLite and real SMTP and IMAP sessions.
+A test exercises a module the way its callers do, so the implementation can change completely without breaking tests unless behavior changed. Mock only at system boundaries: external services, time and randomness, and a database or filesystem only when a real one is impractical. Never mock Haku's own modules; when something is hard to test without that, change its interface. Integration tests run against real services, such as PostgreSQL, SQLite and real SMTP, IMAP and JMAP sessions, and cover client interoperability, concurrent mailbox writes, instance isolation, retries and restore.
 
 Enforced by: review.
 

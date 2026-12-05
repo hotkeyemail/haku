@@ -27,7 +27,6 @@ coverage
 
 # AI
 .claude/
-.agents/
 
 # Editors
 .vscode

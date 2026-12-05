@@ -51,21 +51,38 @@ Enforced by: commitlint, configured in [`.commitlintrc.json`](.commitlintrc.json
 
 Work happens on a branch named `<type>/<short-kebab-description>`, using the commit types, such as `feat/imap-idle` or `docs/coding-standards`. Nothing is committed to `main` directly.
 
-Enforced by: the pre-commit hook and the `conventions` workflow, and branch protection on `main` once the GitHub repository exists.
+Enforced by: the pre-commit hook and the `conventions` workflow. While the repository is private, GitHub does not protect `main`, so nothing on GitHub stops a direct push ([roadmap](docs/roadmap.md#before-real-users)).
+
+## Checks
+
+CI runs on every pull request. Besides the conventions in this document, it runs these checks as each workspace is added:
+
+- `rustfmt`, Clippy and Cargo tests.
+- The `wasm32-unknown-unknown` build of `crates/core` and `crates/protocol`.
+- oxfmt, oxlint and the TypeScript type check.
+- The Drizzle migrations, with the Rust services' PostgreSQL queries checked against the migrated schema.
+- Dependency licenses against an allowlist.
+- End-to-end tests against Docker Compose, once the services exist.
+
+A failing check blocks the merge. The rules behind the lints are in the [coding standards](CODING_STANDARDS.md).
+
+## Issues
+
+Bugs, feature requests and specs are GitHub issues on `hotkeyemail/haku`. Each triaged issue carries one category label and one state label, listed with their meanings in [triage labels](docs/agents/triage-labels.md). A pull request that resolves an issue links it with `Closes #<number>`.
 
 ## Pull requests
 
 ### What a pull request contains
 
 - **One concern.** A pull request that does two unrelated things is two pull requests.
-- **Its documentation.** A change that alters a decision updates the ADR, architecture or stack document in the same pull request. A new term used in code is added to the [glossary](GLOSSARY.md) in the same pull request.
+- **Its documentation**, updated as [Documentation](#documentation) describes.
 - **A size someone can review in one sitting.** There is no line limit, but a change too large to hold in your head is split into pull requests that each leave `main` working.
 
 Enforced by: review.
 
 ### Title and description
 
-The title is a Conventional Commit subject, such as `fix(compute): keep UIDs increasing after expunge`, because it becomes the squash commit's subject. The description follows the [template](.github/pull_request_template.md): a Summary that shows the change in the smallest useful view, Evidence that it works, and its Merge Danger. A pull request that resolves an issue links it with `Closes #<number>`.
+The title is a Conventional Commit subject, such as `fix(compute): keep UIDs increasing after expunge`, because it becomes the squash commit's subject. The description follows the [template](.github/pull_request_template.md): a Summary that shows the change in the smallest useful view, Evidence that it works, and its Merge Danger.
 
 Enforced by: the `conventions` workflow for the title, and review for the description.
 
@@ -73,16 +90,43 @@ Enforced by: the `conventions` workflow for the title, and review for the descri
 
 - Every change reaches `main` through a pull request whose checks pass.
 - While Haku has one maintainer, the maintainer may merge their own pull requests. Once there is a second, every pull request needs an approval from someone other than its author, and a `CODEOWNERS` file assigns reviewers.
-- Pull requests are squash-merged, so `main` has one commit per pull request and a linear history. The squash commit is written by whoever merges:
+- Pull requests are squash-merged, the only merge method the repository allows, so `main` has one commit per pull request and a linear history. The squash commit is written by whoever merges:
   - the pull request's title as its subject,
   - a short body saying why, taken from the Summary,
   - the `Signed-off-by` line of everyone who committed to the pull request.
 
-Enforced by: branch protection once the GitHub repository exists, and the merger for the squash message.
+Enforced by: the repository's merge settings for squash merging, the merger for the squash message, and, once the repository is public, branch protection for passing checks.
 
-## Not decided yet
+## Documentation
 
-Release tooling, version numbers, changelogs, issue templates and labels will be decided before the first release. The commit format above keeps every option open.
+Each document answers one question, and each fact lives in the one document that owns it. Other documents link to that fact instead of restating it.
+
+| Document | Answers |
+| --- | --- |
+| [README](README.md) | What Haku is, and why |
+| [AGENTS.md](AGENTS.md) | What an agent needs beyond this document |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How a change gets into `main` |
+| [Coding standards](CODING_STANDARDS.md), with [TypeScript](docs/typescript.md) and [Rust](docs/rust.md) | How code is written |
+| [Glossary](GLOSSARY.md) | Which words to use |
+| [Architecture](docs/architecture.md) | How Haku is shaped and how it behaves |
+| [Stack](docs/stack.md) | Which technologies, and how settled each choice is |
+| [ADRs](docs/adr/) | Why a hard-to-reverse decision was made |
+| [Roadmap](docs/roadmap.md) | What comes next, and every decision left for later |
+| [Research](docs/research/) | Dated evidence behind a decision. The documents above override it |
+| [Agent configuration](docs/agents/) | How the agent skills use the issue tracker and its labels |
+
+A pull request updates the document that owns what it changes:
+
+- A change to how Haku behaves, stores data or deploys updates the architecture.
+- A hard-to-reverse decision, made or reversed, gets an ADR.
+- A dependency added, replaced or changing status updates the stack.
+- A new term used in code is added to the glossary.
+- Work or a decision left for later is added to the roadmap. One the change settles is removed from it and recorded in the document that owns it.
+- A new or renamed label updates the [triage labels](docs/agents/triage-labels.md) and the labels on GitHub together.
+
+`docs/agents/` holds only the configuration the agent skills need: [issue-tracker.md](docs/agents/issue-tracker.md) and [triage-labels.md](docs/agents/triage-labels.md). Both started from the `setup-matt-pocock-skills` skill and are edited by hand since; running that skill again rewrites them and the `## Agent skills` section of AGENTS.md, so review its diff. Anything else about the project goes in the document above that owns it, not in `docs/agents/`.
+
+Enforced by: review.
 
 ---
 
