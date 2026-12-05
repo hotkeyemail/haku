@@ -1,6 +1,7 @@
 //! Mail persistence and storage adapters.
 
 mod delivery;
+mod mailboxes;
 mod message_storage;
 
 use std::{fmt, path::PathBuf, time::Duration};
@@ -10,6 +11,9 @@ use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
 pub use delivery::{DeliverMessageError, NewMessage, StoredMessage};
+pub use mailboxes::{
+    MailAccountCredential, MailAccountId, MailboxContents, MailboxEntry, ReadMailboxError,
+};
 pub use message_storage::{
     InvalidMessageObjectKey, MessageObjectKey, MessageStorage, MessageStorageError,
 };
