@@ -458,23 +458,41 @@ impl Compute {
             tracing::warn!("cannot encode append metadata");
             return AppendResult::Unavailable;
         };
+        match self.post_append(&header_json, request.message).await {
+            Some(outcome) => map_append_outcome(outcome),
+            None => AppendResult::Unavailable,
+        }
+    }
+
+    async fn post_append(&self, header_json: &[u8], message: Vec<u8>) -> Option<AppendOutcome> {
         let response = self
             .client
             .post(self.endpoint(APPEND_MESSAGE_PATH))
             .header(AUTHORIZATION, self.authorization())
             .header(APPEND_REQUEST_HEADER, STANDARD.encode(header_json))
-            .body(request.message)
+            .body(message)
             .send()
             .await
-            .and_then(reqwest::Response::error_for_status);
-        let outcome = match response {
-            Ok(response) => response.json::<AppendOutcome>().await,
-            Err(error) => Err(error),
-        };
-        let Ok(outcome) = outcome else {
-            return AppendResult::Unavailable;
-        };
-        map_append_outcome(outcome)
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| {
+                tracing::warn!(
+                    error = %error.without_url(),
+                    path = APPEND_MESSAGE_PATH,
+                    "Compute call failed"
+                );
+            })
+            .ok()?;
+        response
+            .json::<AppendOutcome>()
+            .await
+            .map_err(|error| {
+                tracing::warn!(
+                    error = %error.without_url(),
+                    path = APPEND_MESSAGE_PATH,
+                    "Compute answer is invalid"
+                );
+            })
+            .ok()
     }
 
     /// Searches a mailbox using metadata and headers.

@@ -219,8 +219,6 @@ pub(crate) struct MessageMetadata {
     pub(crate) sent_date: Option<String>,
 }
 
-pub(crate) type ThreadingHeaders = MessageMetadata;
-
 impl MessageMetadata {
     pub(crate) fn parse(message: &[u8]) -> Self {
         let Some(parsed) = MessageParser::new().parse_headers(message) else {

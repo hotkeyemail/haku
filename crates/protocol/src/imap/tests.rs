@@ -111,7 +111,7 @@ fn fetch(session: &mut Session, command: &str) -> (FetchRequest, String) {
         let response = session.fetch_response(target, content);
         text.push_str(&String::from_utf8_lossy(&response.to_vec()));
     }
-    session.fetch_finished(true);
+    session.fetch_finished(true, None);
     text.push_str(&drain(session));
     (request, text)
 }
@@ -481,7 +481,7 @@ fn fetch_failure_is_reported_after_partial_responses() {
     let Event::Fetch(_) = next(&mut session, "a FETCH 1:2 BODY[]\r\n") else {
         panic!("expected a fetch");
     };
-    session.fetch_finished(false);
+    session.fetch_finished(false, None);
     assert!(drain(&mut session).starts_with("a NO [UNAVAILABLE]"));
     assert!(
         matches!(next(&mut session, "b NOOP\r\n"), Event::RefreshMailbox(name) if name == "INBOX")
@@ -810,4 +810,78 @@ fn noop_refresh_emits_expunge_flag_updates_and_exists() {
         drain(&mut session),
         "* 1 EXPUNGE\r\n* 1 FETCH (FLAGS (\\Seen))\r\n* 2 EXISTS\r\na OK Completed\r\n"
     );
+}
+
+#[test]
+fn copy_and_move_into_selected_mailbox_keep_snapshot_and_noop_consistent() {
+    let mut session = selected();
+    let Event::CopyMessages(_) = next(&mut session, "a COPY 1 INBOX\r\n") else {
+        panic!("expected copy");
+    };
+    session.messages_copied(TransferResult::Completed {
+        destination_uid_validity: NonZeroU32::new(1_700_000_000).expect("uidvalidity"),
+        source_uids: vec![Uid::new(2).expect("uid")],
+        destination_uids: vec![Uid::new(5).expect("uid")],
+        change_counter: 1,
+    });
+    assert_eq!(
+        drain(&mut session),
+        "* 3 EXISTS\r\na OK [COPYUID 1700000000 2 5] COPY completed\r\n"
+    );
+
+    let (req, _) = fetch(&mut session, "b FETCH 3 (UID)\r\n");
+    assert_eq!(req.messages[0].message.uid, Uid::new(5).expect("uid"));
+
+    next(&mut session, "c NOOP\r\n");
+    let mut after_copy = snapshot();
+    after_copy.change_counter = 1;
+    after_copy.uid_next = NonZeroU32::new(6).expect("uidnext");
+    after_copy.messages.push(summary(5, PLAIN.len()));
+    session.mailbox_refreshed(MailboxRead::Found(after_copy));
+    assert_eq!(drain(&mut session), "c OK Completed\r\n");
+
+    let Event::MoveMessages(_) = next(&mut session, "d UID MOVE 2 INBOX\r\n") else {
+        panic!("expected move");
+    };
+    session.messages_moved(TransferResult::Completed {
+        destination_uid_validity: NonZeroU32::new(1_700_000_000).expect("uidvalidity"),
+        source_uids: vec![Uid::new(2).expect("uid")],
+        destination_uids: vec![Uid::new(6).expect("uid")],
+        change_counter: 2,
+    });
+    assert_eq!(
+        drain(&mut session),
+        "* OK [COPYUID 1700000000 2 6] Moved\r\n* 1 EXPUNGE\r\n* 3 EXISTS\r\nd OK MOVE completed\r\n"
+    );
+
+    let (req, _) = fetch(&mut session, "e FETCH 3 (UID)\r\n");
+    assert_eq!(req.messages[0].message.uid, Uid::new(6).expect("uid"));
+
+    next(&mut session, "f NOOP\r\n");
+    let after_move = MailboxSnapshot {
+        id: "inbox-id".to_owned(),
+        uid_validity: NonZeroU32::new(1_700_000_000).expect("uidvalidity"),
+        uid_next: NonZeroU32::new(7).expect("uidnext"),
+        change_counter: 2,
+        messages: vec![
+            summary(4, MULTIPART.len()),
+            summary(5, PLAIN.len()),
+            summary(6, PLAIN.len()),
+        ],
+    };
+    session.mailbox_refreshed(MailboxRead::Found(after_move));
+    assert_eq!(drain(&mut session), "f OK Completed\r\n");
+}
+
+#[test]
+fn non_peek_fetch_updates_selected_change_counter() {
+    let mut session = selected();
+    let Event::Fetch(request) = next(&mut session, "a FETCH 1 BODY[]\r\n") else {
+        panic!("expected fetch");
+    };
+    assert_eq!(request.mark_seen_uids, [Uid::new(2).expect("uid")]);
+    session.fetch_finished(true, Some(9));
+    drain(&mut session);
+    replies(&mut session, "b IDLE\r\n");
+    assert_eq!(session.idle_mailbox(), Some(("INBOX", 9)));
 }

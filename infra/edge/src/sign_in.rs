@@ -9,9 +9,16 @@ use std::{
 
 use haku_core::email_address::EmailAddress;
 
+/// Sliding window length for failed IMAP and JMAP sign-in limits (`docs/architecture.md#imap-access`).
 const WINDOW: Duration = Duration::from_secs(60);
+
+/// Maximum failed sign-in attempts allowed per client IP address inside [`WINDOW`].
 const CLIENT_ATTEMPTS: u8 = 20;
+
+/// Maximum failed sign-in attempts allowed per canonical mail account address inside [`WINDOW`].
 const MAIL_ACCOUNT_ATTEMPTS: u8 = 5;
+
+/// Cap on tracked rate-limit buckets so a flood of distinct peers or addresses cannot exhaust Edge memory.
 const MAX_BUCKETS: usize = 16_384;
 
 #[derive(Clone, Debug, Default)]

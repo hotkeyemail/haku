@@ -21,6 +21,9 @@ const READ_TIMEOUT: Duration = Duration::from_mins(30);
 /// Size of each read from the connection.
 const READ_BUFFER_SIZE: usize = 16 * 1024;
 
+/// Pause before reopening a failed IDLE mailbox watch so Edge does not hammer Compute.
+const WATCH_RETRY_DELAY: Duration = Duration::from_secs(2);
+
 /// Serves one IMAP connection until the client logs out, disconnects or times out.
 ///
 /// # Errors
@@ -93,7 +96,7 @@ async fn watch(
 ) -> MailboxRead {
     let read = compute.read_mailbox(access, name, Some(after)).await;
     if !matches!(read, MailboxRead::Found(_)) {
-        sleep(Duration::from_secs(2)).await;
+        sleep(WATCH_RETRY_DELAY).await;
     }
     read
 }
@@ -214,10 +217,10 @@ where
     };
     stream.flush().await?;
     match event {
-        Event::Fetch(request) => {
-            let complete = fetch(&request, stream, session, access, compute).await?;
-            session.fetch_finished(complete);
-        }
+        Event::Fetch(request) => match fetch(&request, stream, session, access, compute).await? {
+            Some(change_counter) => session.fetch_finished(true, change_counter),
+            None => session.fetch_finished(false, None),
+        },
         Event::StoreFlags(request) => {
             session.flags_stored(compute.store_flags(access, &request).await);
         }
@@ -257,7 +260,7 @@ fn reject_without_access(event: &Event, session: &mut Session) {
         Event::ListSubscribedMailboxes => session.subscribed_mailboxes_listed(None),
         Event::ReadMailbox(_) => session.mailbox_read(MailboxRead::Unavailable),
         Event::RefreshMailbox(_) => session.mailbox_refreshed(MailboxRead::Unavailable),
-        Event::Fetch(_) => session.fetch_finished(false),
+        Event::Fetch(_) => session.fetch_finished(false, None),
         Event::CreateMailbox(_)
         | Event::DeleteMailbox(_)
         | Event::RenameMailbox { .. }
@@ -305,14 +308,15 @@ async fn sign_in(
 
 /// Writes one response per message, holding at most one message in memory.
 ///
-/// Returns false when a message could not be read.
+/// Returns `None` when a message could not be read or `\Seen` flags could not be stored,
+/// and `Some(change_counter)` on success (with `Some(counter)` when `\Seen` was updated).
 async fn fetch<S>(
     request: &FetchRequest,
     stream: &mut S,
     session: &Session,
     access: &MailAccountAccess,
     compute: &Compute,
-) -> std::io::Result<bool>
+) -> std::io::Result<Option<Option<u64>>>
 where
     S: AsyncWrite + Unpin,
 {
@@ -323,7 +327,7 @@ where
                 .read_message(access, &request.mailbox_id, target.message.uid)
                 .await
             else {
-                return Ok(false);
+                return Ok(None);
             };
             Some(content)
         } else {
@@ -334,22 +338,20 @@ where
             stream.write_all(chunk.as_bytes()).await?;
         }
     }
-    if !request.mark_seen_uids.is_empty() {
-        let store = StoreRequest {
-            mailbox_id: request.mailbox_id.clone(),
-            uids: request.mark_seen_uids.clone(),
-            mode: FlagUpdateMode::Add,
-            deleted: false,
-            keywords: vec![String::from("$seen")],
-        };
-        if !matches!(
-            compute.store_flags(access, &store).await,
-            StoreResult::Completed { .. }
-        ) {
-            return Ok(false);
-        }
+    if request.mark_seen_uids.is_empty() {
+        return Ok(Some(None));
     }
-    Ok(true)
+    let store = StoreRequest {
+        mailbox_id: request.mailbox_id.clone(),
+        uids: request.mark_seen_uids.clone(),
+        mode: FlagUpdateMode::Add,
+        deleted: false,
+        keywords: vec![String::from("$seen")],
+    };
+    match compute.store_flags(access, &store).await {
+        StoreResult::Completed { change_counter, .. } => Ok(Some(Some(change_counter))),
+        StoreResult::NotFound | StoreResult::Unavailable => Ok(None),
+    }
 }
 
 #[cfg(test)]

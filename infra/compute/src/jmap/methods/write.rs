@@ -356,7 +356,7 @@ impl Reader<'_> {
             )));
         }
 
-        let headers = crate::delivery::ThreadingHeaders::parse(&raw_bytes);
+        let metadata = crate::delivery::MessageMetadata::parse(&raw_bytes);
         let assigned_id =
             MessageId::from(crate::delivery::new_uuid().map_err(|_status| {
                 ImportPrepError::Method(server_fail("cannot assign message ID"))
@@ -372,9 +372,11 @@ impl Reader<'_> {
             keywords: parsed.keywords,
             size,
             received_at,
-            subject: headers.subject,
-            header_message_id: headers.message_id,
-            references: headers.references,
+            subject: metadata.subject,
+            header_message_id: metadata.message_id,
+            references: metadata.references,
+            headers: metadata.headers,
+            sent_date: metadata.sent_date,
         };
         Ok((input, blob_id))
     }

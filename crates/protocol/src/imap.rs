@@ -369,6 +369,70 @@ struct Selected {
     read_only: bool,
 }
 
+impl Selected {
+    fn copy_entries(&self, source_uids: &[Uid], destination_uids: &[Uid]) -> Vec<MessageSummary> {
+        source_uids
+            .iter()
+            .zip(destination_uids)
+            .filter_map(|(source_uid, dest_uid)| {
+                let mut copied = self
+                    .snapshot
+                    .messages
+                    .iter()
+                    .find(|entry| entry.uid == *source_uid)?
+                    .clone();
+                copied.uid = *dest_uid;
+                Some(copied)
+            })
+            .collect()
+    }
+
+    fn append_transferred(
+        &mut self,
+        entries: Vec<MessageSummary>,
+        destination_uids: &[Uid],
+    ) -> String {
+        self.snapshot.messages.extend(entries);
+        if let Some(last_uid) = destination_uids.last() {
+            self.snapshot.uid_next =
+                NonZeroU32::new(last_uid.get().saturating_add(1)).unwrap_or(self.snapshot.uid_next);
+        }
+        format!("* {} EXISTS", self.snapshot.messages.len())
+    }
+
+    fn apply_move(
+        &mut self,
+        destination_name: &str,
+        source_uids: &[Uid],
+        destination_uids: &[Uid],
+        change_counter: u64,
+    ) -> Vec<String> {
+        self.snapshot.change_counter = change_counter;
+        let same_mailbox = self.name == destination_name;
+        let moved_entries = if same_mailbox {
+            self.copy_entries(source_uids, destination_uids)
+        } else {
+            Vec::new()
+        };
+        let mut lines = Vec::new();
+        for uid in source_uids {
+            if let Some(index) = self
+                .snapshot
+                .messages
+                .iter()
+                .position(|entry| entry.uid == *uid)
+            {
+                self.snapshot.messages.remove(index);
+                lines.push(format!("* {} EXPUNGE", index + 1));
+            }
+        }
+        if same_mailbox && !moved_entries.is_empty() {
+            lines.push(self.append_transferred(moved_entries, destination_uids));
+        }
+        lines
+    }
+}
+
 #[derive(Debug)]
 enum State {
     Command,
@@ -722,13 +786,12 @@ impl Session {
                 change_counter,
             } => {
                 let exists_line = self.selected.as_mut().and_then(|selected| {
+                    if selected.name != destination_name || destination_uids.is_empty() {
+                        return None;
+                    }
                     selected.snapshot.change_counter = change_counter;
-                    (selected.name == destination_name && !destination_uids.is_empty()).then(|| {
-                        format!(
-                            "* {} EXISTS",
-                            selected.snapshot.messages.len() + destination_uids.len()
-                        )
-                    })
+                    let entries = selected.copy_entries(&source_uids, &destination_uids);
+                    Some(selected.append_transferred(entries, &destination_uids))
                 });
                 if let Some(line) = exists_line {
                     self.reply(line);
@@ -775,28 +838,14 @@ impl Session {
                         search::format_uid_set(&source_uids),
                         search::format_uid_set(&destination_uids),
                     ));
-                    let mut lines = Vec::new();
-                    if let Some(selected) = &mut self.selected {
-                        selected.snapshot.change_counter = change_counter;
-                        let same_mailbox = selected.name == destination_name;
-                        for uid in &source_uids {
-                            if let Some(index) = selected
-                                .snapshot
-                                .messages
-                                .iter()
-                                .position(|entry| entry.uid == *uid)
-                            {
-                                selected.snapshot.messages.remove(index);
-                                lines.push(format!("* {} EXPUNGE", index + 1));
-                            }
-                        }
-                        if same_mailbox {
-                            lines.push(format!(
-                                "* {} EXISTS",
-                                selected.snapshot.messages.len() + destination_uids.len()
-                            ));
-                        }
-                    }
+                    let lines = self.selected.as_mut().map_or_default(|selected| {
+                        selected.apply_move(
+                            &destination_name,
+                            &source_uids,
+                            &destination_uids,
+                            change_counter,
+                        )
+                    });
                     for line in lines {
                         self.reply(line);
                     }
@@ -1042,7 +1091,10 @@ impl Session {
     }
 
     /// Completes the pending [`Event::Fetch`]; `false` when a message could not be read.
-    pub fn fetch_finished(&mut self, complete: bool) {
+    ///
+    /// Pass `change_counter` when the fetch updated `\Seen` flags on Compute so the
+    /// selected snapshot's counter stays in sync with the database.
+    pub fn fetch_finished(&mut self, complete: bool, change_counter: Option<u64>) {
         let State::AwaitingFetch {
             tag,
             mark_seen_uids,
@@ -1053,6 +1105,9 @@ impl Session {
         };
         if complete {
             if let Some(selected) = &mut self.selected {
+                if let Some(change_counter) = change_counter {
+                    selected.snapshot.change_counter = change_counter;
+                }
                 for uid in mark_seen_uids {
                     if let Some(entry) = selected
                         .snapshot

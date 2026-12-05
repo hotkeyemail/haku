@@ -519,6 +519,8 @@ async fn uploads_expire_after_24_hours_and_email_import_threads() -> TestResult 
                     subject: Some("Imported".into()),
                     header_message_id: Some("101@import".into()),
                     references: Vec::new(),
+                    headers: Vec::new(),
+                    sent_date: None,
                 },
                 ImportEmailInput {
                     creation_id: "e2".into(),
@@ -531,6 +533,8 @@ async fn uploads_expire_after_24_hours_and_email_import_threads() -> TestResult 
                     subject: Some("Re: Imported".into()),
                     header_message_id: Some("102@import".into()),
                     references: vec!["101@import".into()],
+                    headers: Vec::new(),
+                    sent_date: None,
                 },
             ],
         )

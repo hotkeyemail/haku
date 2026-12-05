@@ -322,6 +322,59 @@ async fn seed_upload(fixture: &Fixture, raw: &[u8]) -> Result<String> {
     Ok(blob_key.as_str().to_owned())
 }
 
+async fn assert_imported_searchable(fixture: &Fixture, mailbox_id: &str) -> Result<()> {
+    for criteria in [
+        haku_storage::MailboxSearch::Header {
+            name: "From".into(),
+            value: "ada@outside.test".into(),
+        },
+        haku_storage::MailboxSearch::Header {
+            name: "Subject".into(),
+            value: "Imported thread".into(),
+        },
+        haku_storage::MailboxSearch::SentOn("2026-12-05".into()),
+    ] {
+        let found = fixture
+            .databases
+            .search_mailbox(instance(), &fixture.mail_account_id, mailbox_id, &criteria)
+            .await?;
+        assert_eq!(found.uids.len(), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn email_import_indexes_headers_and_sent_date_for_imap_search() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    let account = fixture.account();
+    let blob_key = seed_upload(
+        &fixture,
+        b"From: Ada <ada@outside.test>\r\n\
+          Subject: Imported thread\r\n\
+          Date: Sat, 5 Dec 2026 10:00:00 +0000\r\n\
+          Message-ID: <imp-search@outside.test>\r\n\r\nHello import\r\n",
+    )
+    .await?;
+    let responses = fixture
+        .request(json!([
+            ["Mailbox/set", {
+                "accountId": account,
+                "create": { "arch": {"name": "Archive", "role": "archive"} }
+            }, "m1"],
+            ["Email/import", {
+                "accountId": account,
+                "emails": {
+                    "e1": { "blobId": blob_key, "mailboxIds": { "#arch": true } }
+                }
+            }, "i1"]
+        ]))
+        .await?;
+    let archive_id = responses[0][1]["created"]["arch"]["id"]
+        .as_str()
+        .context("archive id")?;
+    assert_imported_searchable(&fixture, archive_id).await
+}
+
 #[tokio::test]
 async fn blob_upload_email_import_and_email_set_update_and_destroy() -> Result<()> {
     let fixture = Fixture::new().await?;
