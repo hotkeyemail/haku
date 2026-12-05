@@ -22,7 +22,8 @@ HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem"; rmdir "$HAKU_TLS_DIRECTORY"' EXIT
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-  -subj /CN=mx.example.test -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
+  -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test \
+  -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
   -out "$HAKU_TLS_DIRECTORY/chain.pem"
 # The test key is ephemeral and Edge runs as a non-root container user.
 chmod 755 "$HAKU_TLS_DIRECTORY"
