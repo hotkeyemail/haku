@@ -82,20 +82,21 @@ A domain is verified by at most one instance across the whole platform. Verifica
 | Concern | Proposed technology |
 | --- | --- |
 | Language | TypeScript |
-| Effects, errors and validation | Effect, including Effect Schema |
+| Effects, errors and validation | Effect 4, including Effect Schema |
 | UI | React |
 | Routing and application framework | TanStack Start |
 | Server state | TanStack Query |
 | UI primitives | Base UI |
 | Styling | Tailwind CSS |
-| Management API | Effect HttpApi (`@effect/platform`) |
+| Management API | Effect HttpApi (`effect/http-api`) |
 | Authentication | Better Auth |
-| Database access | Drizzle ORM through `@effect/sql-drizzle` (schema and migrations in Drizzle, queries in Effect) |
-| CLI | Effect CLI (`@effect/cli`) on `packages/sdk`, compiled with `bun build --compile` |
+| Database access | Drizzle ORM's own Effect client (schema and migrations in Drizzle, queries in Effect) |
+| CLI | Effect CLI (`effect/cli`) on `packages/sdk`, compiled with `bun build --compile` |
 | Package management | bun with workspaces |
-| Formatting and linting | Biome |
+| Formatting | oxfmt |
+| Linting | oxlint with type-aware rules, and `@effect/tsgo` for Effect-specific checks |
 
-These are candidates rather than requirements. A lightweight workspace is enough initially; add Turborepo only if build orchestration becomes useful.
+These are candidates rather than requirements. Effect 4 merged the former platform, CLI and SQL packages into `effect`; its HttpApi and SQL modules are still marked unstable, and Drizzle's Effect 4 client ships with Drizzle 1.0, which is a release candidate, so these versions are pinned exactly. A lightweight workspace is enough initially; add Turborepo only if build orchestration becomes useful.
 
 The console, CLI and public API should expose the same resource model. The API is declared once with Effect HttpApi; the server, the typed client in `packages/sdk` and the OpenAPI document are all derived from that declaration. Better Auth is mounted as a plain request handler alongside it. Platform identities and mailbox credentials are separate security domains. Better Auth manages platform users and organizations, not IMAP or SMTP authentication.
 
@@ -250,7 +251,7 @@ Logs and telemetry should avoid message bodies, credentials, raw authorization h
 ## Development workflow
 
 - Cargo workspace for Rust services and libraries; bun workspace for TypeScript applications.
-- CI stays simple, clear and easy to extend. From the first commit it runs `rustfmt`, Clippy and Cargo tests, the `wasm32-unknown-unknown` build of `crates/core` and `crates/protocol`, Biome, Drizzle migrations with the Rust queries checked against them, and dependency licenses against an allowlist. End-to-end tests are added once the services exist. Code, commit and pull request conventions are defined separately.
+- CI stays simple, clear and easy to extend. From the first commit it runs `rustfmt`, Clippy and Cargo tests, the `wasm32-unknown-unknown` build of `crates/core` and `crates/protocol`, oxfmt, oxlint and the TypeScript type check, Drizzle migrations with the Rust queries checked against them, and dependency licenses against an allowlist. End-to-end tests are added once the services exist. Code standards are in [CODING_STANDARDS.md](../CODING_STANDARDS.md); commit and pull request conventions are defined separately.
 - Docker Compose for local integration environments.
 - Test real SMTP and IMAP client interoperability, concurrent mailbox writes, tenant isolation, retry behavior and restore workflows.
 - Use synthetic email fixtures instead of real customer mail.
