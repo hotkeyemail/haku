@@ -1,0 +1,19 @@
+[graph]
+all-features = true
+
+[bans]
+# Check the portable packages as graph roots, including native-only dependencies
+# and dependencies that can compile for Wasm with some features disabled.
+deny = [
+    { name = "tokio" },
+    { name = "mio" },
+    { name = "socket2" },
+    { name = "native-tls" },
+    { name = "openssl" },
+    { name = "rustls" },
+    { name = "sqlx" },
+    { name = "rusqlite" },
+    { name = "libsql" },
+    { name = "postgres" },
+    { name = "tokio-postgres" },
+]

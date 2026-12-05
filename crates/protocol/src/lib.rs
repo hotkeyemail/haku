@@ -1,0 +1,1 @@
+//! Portable email protocol implementations.

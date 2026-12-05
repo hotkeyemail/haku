@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/protocol",
+    "crates/storage",
+    "crates/contract",
+    "crates/auth",
+    "infra/edge",
+    "infra/compute",
+]
+
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-only"
+repository = "https://github.com/hotkeyemail/haku"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+missing_debug_implementations = "deny"
+unused_lifetimes = "deny"
+redundant_lifetimes = "deny"
+trivial_numeric_casts = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+unwrap_used = "deny"
+wildcard_enum_match_arm = "deny"
+cognitive_complexity = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+dbg_macro = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"
+let_underscore_must_use = "deny"
+clone_on_ref_ptr = "deny"
+if_then_some_else_none = "deny"

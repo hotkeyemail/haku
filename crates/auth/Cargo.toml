@@ -1,0 +1,11 @@
+[package]
+name = "haku-auth"
+version = "0.1.0"
+description = "SPF, DKIM and DMARC checks"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

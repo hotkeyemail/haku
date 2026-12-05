@@ -1,0 +1,1 @@
+//! Internal Compute API contract.

@@ -1,0 +1,11 @@
+[package]
+name = "haku-storage"
+version = "0.1.0"
+description = "Mail persistence and storage adapters"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

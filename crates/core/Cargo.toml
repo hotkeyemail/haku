@@ -1,0 +1,11 @@
+[package]
+name = "haku-core"
+version = "0.1.0"
+description = "Domain model and mail engine"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
