@@ -30,7 +30,6 @@ Open while building it:
 
 - [ ] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)). Until then Edge asks Compute for every recipient.
 - [ ] Health checks for Edge and Compute in Docker Compose, so the seed waits for a ready Compute instead of retrying, and published images so self-hosters need not build them ([Compose setup](../deploy/docker/README.md)).
-- [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4), along with the SPF, DKIM and DMARC result header. Once each attempt carries its own trace header, a retry stores a new message object for the recipients it adds, so the delivery fingerprint should then also pick the earlier attempt's object.
 - [ ] TLS on the JMAP listener through Edge's shared certificate set once the listener exists ([architecture](architecture.md#routing)).
 - [ ] TLS on the IMAP listener, implicit and `STARTTLS`, with `LOGINDISABLED` until a connection is protected. Until then Edge serves IMAP in plain text and must listen on a private address ([architecture](architecture.md#imap-access)).
 - [ ] Message flags, so `\Seen` and the other system flags are stored and `STORE` works. Until then every message is reported unseen and `PERMANENTFLAGS` is empty.
@@ -44,6 +43,11 @@ Open while building it:
 - [ ] Enforcing `maxConcurrentRequests` and `maxConcurrentUpload`, which the session advertises.
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time; and failed-login limits for JMAP like those for IMAP ([architecture](architecture.md#imap-access)).
 - [ ] Serving the upload and EventSource URLs the session already advertises.
+- [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4).
+- [ ] A retry whose `Authentication-Results` header differs from the earlier attempt's stores a new message object for the recipients it adds. The delivery fingerprint covers the message as received, so it should then also pick the earlier attempt's object; the same holds once each attempt carries its own trace header.
+- [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.
+- [ ] Removing `Authentication-Results` headers a sender forged with Haku's own `authserv-id` (RFC 8601 section 5).
+- [ ] ARC verification and the `iprev` check, if filtering or forwarding needs them.
 - [ ] Memory use of IMAP responses for large messages, since the encoder works on in-memory values ([library research](research/mail-protocol-libraries.md)).
 - [ ] IMAP extensions beyond IMAP4rev1 and IDLE: only those Thunderbird and Apple Mail prove to need ([architecture](architecture.md#imap-access)).
 - [ ] The documented workaround for the clients' outgoing server while Haku cannot send.

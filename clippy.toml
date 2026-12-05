@@ -2,9 +2,9 @@ cognitive-complexity-threshold = 15
 
 # tracing-attributes still builds on syn 2 while other proc macros use syn 3.
 # Cargo also resolves the disabled rustls ring provider's getrandom and
-# windows-sys. imap-types uses base64 0.23 while sqlx and hyper-util still use 0.22.
-# cargo-deny still rejects other duplicates in the active graph.
-allowed-duplicate-crates = ["base64", "getrandom", "syn", "windows-sys"]
+# windows-sys. IMAP and mail authentication require duplicate versions of
+# base64 and untrusted respectively.
+allowed-duplicate-crates = ["base64", "getrandom", "syn", "untrusted", "windows-sys"]
 
 # These restriction lints are enabled by the portable crates.
 disallowed-types = [

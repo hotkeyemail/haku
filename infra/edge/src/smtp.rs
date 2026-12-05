@@ -1,6 +1,6 @@
 //! Inbound SMTP connections, driven by the portable session.
 
-use std::time::Duration;
+use std::{net::IpAddr, time::Duration};
 
 use haku_protocol::smtp::{Event, Session, SessionConfig};
 use tokio::{
@@ -9,7 +9,7 @@ use tokio::{
 };
 use tokio_rustls::TlsAcceptor;
 
-use crate::compute::{Compute, Upload};
+use crate::compute::{Compute, Envelope, Upload};
 
 /// How long Edge waits for the client between reads; RFC 5321 section 4.5.3.2.7 suggests 5 minutes.
 const READ_TIMEOUT: Duration = Duration::from_mins(5);
@@ -32,6 +32,7 @@ enum Next {
 /// the TLS handshake the client asked for fails.
 pub(crate) async fn serve<S>(
     mut stream: S,
+    client_ip: IpAddr,
     config: SessionConfig,
     compute: &Compute,
     tls: &TlsAcceptor,
@@ -39,17 +40,23 @@ pub(crate) async fn serve<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let received_by = config.hostname.clone();
+    let connection = Connection {
+        client_ip,
+        received_by: &received_by,
+        compute,
+    };
     let mut session = Session::new(config);
     stream.write_all(session.greeting().as_bytes()).await?;
     stream.flush().await?;
     if matches!(
-        converse(&mut stream, &mut session, compute).await?,
+        converse(&mut stream, &mut session, &connection).await?,
         Next::StartTls
     ) {
         let mut stream = tls.accept(stream).await?;
         session.tls_started();
         // The session never asks for TLS twice.
-        converse(&mut stream, &mut session, compute).await?;
+        converse(&mut stream, &mut session, &connection).await?;
     }
     Ok(())
 }
@@ -58,7 +65,7 @@ where
 async fn converse<S>(
     stream: &mut S,
     session: &mut Session,
-    compute: &Compute,
+    connection: &Connection<'_>,
 ) -> std::io::Result<Next>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -67,7 +74,7 @@ where
     let mut buffer = vec![0; READ_BUFFER_SIZE];
     loop {
         while let Some(event) = session.next_event() {
-            match handle(event, stream, session, &mut upload, compute).await? {
+            match handle(event, stream, session, &mut upload, connection).await? {
                 Next::Continue => {}
                 next @ (Next::Close | Next::StartTls) => {
                     stream.flush().await?;
@@ -96,13 +103,20 @@ where
     }
 }
 
+/// What a connection knows beyond its session.
+struct Connection<'a> {
+    client_ip: IpAddr,
+    received_by: &'a str,
+    compute: &'a Compute,
+}
+
 /// Acts on one session event.
 async fn handle<S>(
     event: Event,
     stream: &mut S,
     session: &mut Session,
     upload: &mut Option<Upload>,
-    compute: &Compute,
+    connection: &Connection<'_>,
 ) -> std::io::Result<Next>
 where
     S: AsyncWrite + Unpin,
@@ -111,11 +125,21 @@ where
         Event::Reply(reply) => stream.write_all(&reply).await?,
         Event::CheckRecipient(address) => {
             stream.flush().await?;
-            session.recipient_checked(compute.check_recipient(&address).await);
+            session.recipient_checked(connection.compute.check_recipient(&address).await);
         }
-        Event::MessageStarted { recipients } => {
+        Event::MessageStarted {
+            helo,
+            mail_from,
+            recipients,
+        } => {
             stream.flush().await?;
-            *upload = Some(compute.upload(&recipients));
+            *upload = Some(connection.compute.upload(&Envelope {
+                client_ip: connection.client_ip,
+                received_by: connection.received_by,
+                helo: &helo,
+                mail_from: &mail_from,
+                recipients: &recipients,
+            }));
         }
         Event::MessageData(part) => {
             if let Some(upload) = upload {
@@ -142,7 +166,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::{
+        net::Ipv4Addr,
+        sync::{Arc, Mutex},
+    };
 
     use axum::{
         Json, Router,
@@ -151,8 +178,9 @@ mod tests {
         routing::post,
     };
     use haku_contract::{
-        CHECK_RECIPIENT_PATH, CheckRecipientRequest, CheckRecipientResponse, DELIVER_MESSAGE_PATH,
-        RECIPIENTS_HEADER, RecipientCheck,
+        CHECK_RECIPIENT_PATH, CLIENT_IP_HEADER, CheckRecipientRequest, CheckRecipientResponse,
+        DELIVER_MESSAGE_PATH, HELO_HEADER, MAIL_FROM_HEADER, RECEIVED_BY_HEADER, RECIPIENTS_HEADER,
+        RecipientCheck,
     };
     use haku_protocol::smtp::SessionConfig;
     use secrecy::SecretString;
@@ -167,7 +195,16 @@ mod tests {
         },
     };
 
-    type Deliveries = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+    /// Each delivery's SMTP details, in the order the headers are listed, and its body.
+    type Deliveries = Arc<Mutex<Vec<(Vec<String>, Vec<u8>)>>>;
+
+    const DETAIL_HEADERS: [&str; 5] = [
+        RECIPIENTS_HEADER,
+        CLIENT_IP_HEADER,
+        RECEIVED_BY_HEADER,
+        HELO_HEADER,
+        MAIL_FROM_HEADER,
+    ];
 
     const LIMIT: u64 = 1024;
 
@@ -192,15 +229,20 @@ mod tests {
             .route(
                 DELIVER_MESSAGE_PATH,
                 post(move |headers: HeaderMap, body: Bytes| async move {
-                    let recipients = headers
-                        .get(RECIPIENTS_HEADER)
-                        .and_then(|value| value.to_str().ok())
-                        .unwrap_or_default()
-                        .to_owned();
+                    let details = DETAIL_HEADERS
+                        .iter()
+                        .map(|name| {
+                            headers
+                                .get(*name)
+                                .and_then(|value| value.to_str().ok())
+                                .unwrap_or("(missing)")
+                                .to_owned()
+                        })
+                        .collect();
                     recorded
                         .lock()
                         .expect("test lock is not poisoned")
-                        .push((recipients, body.to_vec()));
+                        .push((details, body.to_vec()));
                     store_status
                 }),
             );
@@ -227,7 +269,16 @@ mod tests {
         let acceptor = Certificates::load(TestCertificate::generate()?.write(directory.path())?)?
             .acceptor()?;
         let compute = compute.clone();
-        let edge = tokio::spawn(async move { serve(server, config(), &compute, &acceptor).await });
+        let edge = tokio::spawn(async move {
+            serve(
+                server,
+                Ipv4Addr::new(192, 0, 2, 1).into(),
+                config(),
+                &compute,
+                &acceptor,
+            )
+            .await
+        });
         let (reader, mut writer) = tokio::io::split(client);
         let mut lines = BufReader::new(reader).lines();
         let mut codes = Vec::new();
@@ -269,7 +320,13 @@ mod tests {
         assert_eq!(
             *deliveries,
             [(
-                "mail@example.test".to_owned(),
+                vec![
+                    "mail@example.test".to_owned(),
+                    "192.0.2.1".to_owned(),
+                    "mx.example.test".to_owned(),
+                    "client.example".to_owned(),
+                    "sender@outside.example".to_owned(),
+                ],
                 b"Subject: hi\r\n\r\n.dot\r\n".to_vec()
             )]
         );

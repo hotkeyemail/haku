@@ -45,14 +45,18 @@ async fn main() -> Result<()> {
     let origin = HeaderValue::from_str(&config.jmap_origin)
         .context("HAKU_EDGE_JMAP_ORIGIN must be a valid header value")?;
     let smtp_compute = compute.clone();
-    tokio::spawn(accept(smtp, "SMTP", move |stream| {
-        let compute = smtp_compute.clone();
-        let session = session.clone();
-        let tls = tls.clone();
-        async move { smtp::serve(stream, session, &compute, &tls).await }
-    }));
+    tokio::spawn(accept(
+        smtp,
+        "SMTP",
+        move |stream, peer: std::net::SocketAddr| {
+            let compute = smtp_compute.clone();
+            let session = session.clone();
+            let tls = tls.clone();
+            async move { smtp::serve(stream, peer.ip().to_canonical(), session, &compute, &tls).await }
+        },
+    ));
     let jmap = axum::serve(jmap_listener, jmap::router(compute.clone(), origin));
-    tokio::spawn(accept(imap, "IMAP", move |stream| {
+    tokio::spawn(accept(imap, "IMAP", move |stream, _peer| {
         let compute = compute.clone();
         async move { imap::serve(stream, &compute).await }
     }));
@@ -63,18 +67,18 @@ async fn main() -> Result<()> {
 /// Accepts connections forever, serving each in its own task.
 async fn accept<F, S>(listener: TcpListener, protocol: &'static str, serve: S)
 where
-    S: Fn(TcpStream) -> F,
+    S: Fn(TcpStream, std::net::SocketAddr) -> F,
     F: Future<Output = std::io::Result<()>> + Send + 'static,
 {
     loop {
-        let (stream, _peer) = match listener.accept().await {
+        let (stream, peer) = match listener.accept().await {
             Ok(connection) => connection,
             Err(error) => {
                 tracing::warn!(%error, protocol, "cannot accept a connection");
                 continue;
             }
         };
-        let connection = serve(stream);
+        let connection = serve(stream, peer);
         tokio::spawn(async move {
             if let Err(error) = connection.await {
                 tracing::debug!(%error, protocol, "connection ended with an error");

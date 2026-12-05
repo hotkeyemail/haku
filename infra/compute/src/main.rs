@@ -46,6 +46,7 @@ struct Compute {
     max_message_size: u64,
     /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
     stand_in_password_hash: String,
+    authenticator: haku_auth::Authenticator,
 }
 
 #[tokio::main]
@@ -67,6 +68,8 @@ async fn main() -> Result<()> {
         databases: InstanceDatabases::new(config.instance_directory),
         max_message_size: config.max_message_size,
         stand_in_password_hash,
+        authenticator: haku_auth::Authenticator::from_system()
+            .context("cannot read the system DNS configuration")?,
     });
     let control_plane = Router::new()
         .route(
