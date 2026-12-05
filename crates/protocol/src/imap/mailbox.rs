@@ -26,6 +26,8 @@ pub struct MailboxSnapshot {
     pub uid_validity: NonZeroU32,
     /// The UID the next message will get.
     pub uid_next: NonZeroU32,
+    /// The persisted change counter of the mail account at this snapshot.
+    pub change_counter: u64,
     /// The mailbox's messages in ascending UID order.
     pub messages: Vec<MessageSummary>,
 }

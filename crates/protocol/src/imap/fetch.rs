@@ -378,40 +378,68 @@ impl SectionPath {
 
     fn extract<'m>(&self, content: &'m [u8], parsed: Option<&Message<'_>>) -> Chunk<'m> {
         if self.part.is_empty() {
-            let (header, text) = split_header(content);
-            return match &self.kind {
-                SectionKind::Full => Chunk::Borrowed(content),
-                SectionKind::Header => Chunk::Borrowed(header),
-                SectionKind::Text => Chunk::Borrowed(text),
-                SectionKind::HeaderFields { names, not } => {
-                    Chunk::Owned(header_fields(header, names, *not))
-                }
-                // MIME needs a part number, so the parser rejects it here.
-                SectionKind::Mime => Chunk::Owned(Vec::new()),
-            };
+            self.extract_root(content)
+        } else {
+            self.extract_part(content, parsed)
         }
+    }
+
+    fn extract_root<'m>(&self, content: &'m [u8]) -> Chunk<'m> {
+        let (header, text) = split_header(content);
+        match &self.kind {
+            SectionKind::Full => Chunk::Borrowed(content),
+            SectionKind::Header => Chunk::Borrowed(header),
+            SectionKind::Text => Chunk::Borrowed(text),
+            SectionKind::HeaderFields { names, not } => {
+                Chunk::Owned(header_fields(header, names, *not))
+            }
+            // MIME needs a part number, so the parser rejects it here.
+            SectionKind::Mime => Chunk::Owned(Vec::new()),
+        }
+    }
+
+    fn extract_part<'m>(&self, content: &'m [u8], parsed: Option<&Message<'_>>) -> Chunk<'m> {
         let Some(part) = parsed.and_then(|message| find_part(&message.root(), &self.part)) else {
             return Chunk::Owned(Vec::new());
         };
-        let bytes = match &self.kind {
-            SectionKind::Full => part.raw_body(),
-            SectionKind::Mime => part.raw_headers(),
-            SectionKind::Header | SectionKind::Text | SectionKind::HeaderFields { .. } => {
-                let Some(nested) = part.nested() else {
-                    return Chunk::Owned(Vec::new());
-                };
-                let root = nested.root_part();
-                match &self.kind {
-                    SectionKind::Header => root.raw_headers(),
-                    SectionKind::Text => root.raw_body(),
-                    SectionKind::HeaderFields { names, not } => {
-                        return Chunk::Owned(header_fields(root.raw_headers(), names, *not));
-                    }
-                    SectionKind::Full | SectionKind::Mime => &[],
-                }
+        match &self.kind {
+            SectionKind::Full => rebase(content, part.raw_body()),
+            SectionKind::Mime => rebase(content, part.raw_headers()),
+            SectionKind::Header => Self::extract_header(content, &part),
+            SectionKind::Text => Self::extract_text(content, &part),
+            SectionKind::HeaderFields { names, not } => {
+                Self::extract_header_fields(content, &part, names, *not)
             }
+        }
+    }
+
+    fn extract_header<'m>(content: &'m [u8], part: &MessagePart<'_>) -> Chunk<'m> {
+        let Some(nested) = part.nested() else {
+            return Chunk::Owned(Vec::new());
         };
-        rebase(content, bytes)
+        let root = nested.root_part();
+        rebase(content, root.raw_headers())
+    }
+
+    fn extract_text<'m>(content: &'m [u8], part: &MessagePart<'_>) -> Chunk<'m> {
+        let Some(nested) = part.nested() else {
+            return Chunk::Owned(Vec::new());
+        };
+        let root = nested.root_part();
+        rebase(content, root.raw_body())
+    }
+
+    fn extract_header_fields<'m>(
+        _content: &'m [u8],
+        part: &MessagePart<'_>,
+        names: &[Vec<u8>],
+        not: bool,
+    ) -> Chunk<'m> {
+        let Some(nested) = part.nested() else {
+            return Chunk::Owned(Vec::new());
+        };
+        let root = nested.root_part();
+        Chunk::Owned(header_fields(root.raw_headers(), names, not))
     }
 }
 
@@ -526,38 +554,8 @@ fn encoded_item(response: &mut FetchResponse<'_>, sequence: NonZeroU32, item: Me
 }
 
 /// Formats seconds since the Unix epoch as an IMAP `date-time` in UTC.
-fn internal_date(seconds: i64) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let days = seconds.div_euclid(86_400);
-    let time = seconds.rem_euclid(86_400);
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    let month_name = usize::try_from(month - 1)
-        .ok()
-        .and_then(|index| MONTHS.get(index))
-        .copied()
-        .unwrap_or("Jan");
-    format!(
-        "{day:02}-{month_name}-{year:04} {:02}:{:02}:{:02} +0000",
-        time / 3600,
-        time % 3600 / 60,
-        time % 60
-    )
+pub(super) fn internal_date(seconds: i64) -> String {
+    crate::imap::date::internal_date(seconds)
 }
 
 #[cfg(test)]

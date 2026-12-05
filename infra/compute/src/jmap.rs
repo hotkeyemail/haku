@@ -5,11 +5,13 @@
 //! HTTP Basic and the mail account's credentials, then executes the request
 //! against that mail account's instance only.
 
+mod events;
 mod methods;
 
-use std::sync::{Arc, LazyLock};
+pub(crate) use events::event_source;
 
-use argon2::{Argon2, PasswordHash, PasswordVerifier};
+use std::sync::Arc;
+
 use axum::{
     Json,
     body::Bytes,
@@ -18,7 +20,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::Engine;
-use haku_contract::{JMAP_ORIGIN_HEADER, MAIL_AUTHORIZATION_HEADER};
+use haku_contract::{JMAP_BASIC_CHALLENGE, JMAP_ORIGIN_HEADER, MAIL_AUTHORIZATION_HEADER};
 use haku_core::email_address::EmailAddress;
 use haku_protocol::jmap::{
     Limits,
@@ -30,23 +32,10 @@ use haku_storage::{InstanceId, MailAccountId, MessageObjectKey};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
-use crate::{Compute, MAIL_PASSWORD_SALT_LENGTH, hash_password, internal_error};
-
-/// The challenge sent with 401, naming the charset RFC 7617 section 2.1 allows.
-const BASIC_CHALLENGE: &str = r#"Basic realm="Haku", charset="UTF-8""#;
+use crate::{Compute, MAX_MAIL_PASSWORD_LENGTH, access::verify_password, internal_error};
 
 /// The limits Compute enforces and the session advertises.
 pub(crate) const LIMITS: Limits = Limits::DEFAULT;
-
-/// A hash checked when the address has no mail account, so a failed sign-in
-/// takes as long whether or not the mail account exists.
-static UNKNOWN_MAIL_ACCOUNT_HASH: LazyLock<Option<String>> = LazyLock::new(|| {
-    hash_password(
-        &SecretString::from("no mail account"),
-        &[0; MAIL_PASSWORD_SALT_LENGTH],
-    )
-    .ok()
-});
 
 /// The mail account a request signed in as.
 #[derive(Debug)]
@@ -216,7 +205,7 @@ fn unauthorized() -> Response {
     let mut response = StatusCode::UNAUTHORIZED.into_response();
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
-        HeaderValue::from_static(BASIC_CHALLENGE),
+        HeaderValue::from_static(JMAP_BASIC_CHALLENGE),
     );
     response
 }
@@ -224,6 +213,9 @@ fn unauthorized() -> Response {
 /// Signs the client in with the Basic credentials Edge passed along.
 async fn sign_in(compute: &Compute, headers: &HeaderMap) -> Result<SignedIn, Response> {
     let (address, password) = basic_credentials(headers).ok_or_else(unauthorized)?;
+    if !(1..=MAX_MAIL_PASSWORD_LENGTH).contains(&password.expose_secret().len()) {
+        return Err(unauthorized());
+    }
     let instance_id = compute
         .route(address.domain())
         .await
@@ -240,14 +232,12 @@ async fn sign_in(compute: &Compute, headers: &HeaderMap) -> Result<SignedIn, Res
         None => None,
     };
     let hash = credential.as_ref().map_or_else(
-        || UNKNOWN_MAIL_ACCOUNT_HASH.clone(),
-        |(_, credential)| Some(credential.password_hash.clone()),
+        || compute.stand_in_password_hash.clone(),
+        |(_, credential)| credential.password_hash.clone(),
     );
-    let verified = tokio::task::spawn_blocking(move || {
-        hash.is_some_and(|hash| verify_password(&password, &hash))
-    })
-    .await
-    .map_err(|_join_error| internal_error("mail credential check failed").into_response())?;
+    let verified = tokio::task::spawn_blocking(move || verify_password(&password, &hash))
+        .await
+        .map_err(|_join_error| internal_error("mail credential check failed").into_response())?;
     match credential {
         Some((instance_id, credential)) if verified => Ok(SignedIn {
             instance_id,
@@ -259,14 +249,6 @@ async fn sign_in(compute: &Compute, headers: &HeaderMap) -> Result<SignedIn, Res
             Err(unauthorized())
         }
     }
-}
-
-fn verify_password(password: &SecretString, hash: &str) -> bool {
-    PasswordHash::new(hash).is_ok_and(|hash| {
-        Argon2::default()
-            .verify_password(password.expose_secret().as_bytes(), &hash)
-            .is_ok()
-    })
 }
 
 /// Reads `Basic` credentials (RFC 7617): a mail account address and its password.

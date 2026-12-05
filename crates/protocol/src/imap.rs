@@ -11,6 +11,7 @@
 //!
 //! Commands are parsed with `imap-codec`, whose types stay inside this module.
 
+pub mod date;
 mod fetch;
 mod mailbox;
 mod structure;
@@ -18,7 +19,7 @@ mod structure;
 use std::{collections::VecDeque, fmt, mem, num::NonZeroU32};
 
 use imap_codec::{
-    AuthenticateDataCodec, CommandCodec,
+    AuthenticateDataCodec, CommandCodec, IdleDoneCodec,
     decode::Decoder,
     fragmentizer::{FragmentInfo, Fragmentizer, LiteralAnnouncement},
 };
@@ -44,7 +45,7 @@ pub use mailbox::{MailboxRead, MailboxSnapshot, MessageSummary};
 pub const MAX_COMMAND_SIZE: u32 = 64 * 1024;
 
 /// The capabilities advertised before and after authentication.
-const CAPABILITIES: &str = "IMAP4rev1 AUTH=PLAIN";
+const CAPABILITIES: &str = "IMAP4rev1 AUTH=PLAIN IDLE";
 
 /// The flags a mailbox announces; none of them are stored yet.
 const FLAGS: &str = r"(\Answered \Flagged \Deleted \Seen \Draft)";
@@ -107,6 +108,8 @@ pub enum Event {
     ListMailboxes,
     /// The session waits for [`Session::mailbox_read`] about this mailbox name.
     ReadMailbox(String),
+    /// Refreshes the selected mailbox before completing NOOP.
+    RefreshMailbox(String),
     /// The session waits for [`Session::fetch_response`] per message, then [`Session::fetch_finished`].
     Fetch(FetchRequest),
     /// The host closes the connection after writing earlier replies.
@@ -126,6 +129,7 @@ pub struct Session {
 #[derive(Debug)]
 struct Selected {
     snapshot: MailboxSnapshot,
+    name: String,
 }
 
 #[derive(Debug)]
@@ -134,8 +138,10 @@ enum State {
     AuthenticatePlain(String),
     AwaitingAuthentication(String),
     AwaitingMailboxes(String, mailbox::ListPattern),
-    AwaitingMailbox(String, MailboxPurpose),
+    AwaitingMailbox(String, String, MailboxPurpose),
     AwaitingFetch(String, FetchItems),
+    AwaitingRefresh(String),
+    Idle(String),
     Closed,
 }
 
@@ -190,11 +196,14 @@ impl Session {
                 return Some(event);
             }
             let progressed = match self.state {
-                State::Command | State::AuthenticatePlain(_) => self.read_message(),
+                State::Command | State::AuthenticatePlain(_) | State::Idle(_) => {
+                    self.read_message()
+                }
                 State::AwaitingAuthentication(_)
                 | State::AwaitingMailboxes(..)
                 | State::AwaitingMailbox(..)
                 | State::AwaitingFetch(..)
+                | State::AwaitingRefresh(_)
                 | State::Closed => false,
             };
             if !progressed {
@@ -248,7 +257,8 @@ impl Session {
 
     /// Answers the pending [`Event::ReadMailbox`]; ignored when none is pending.
     pub fn mailbox_read(&mut self, read: MailboxRead) {
-        let State::AwaitingMailbox(tag, purpose) = mem::replace(&mut self.state, State::Command)
+        let State::AwaitingMailbox(tag, name, purpose) =
+            mem::replace(&mut self.state, State::Command)
         else {
             return;
         };
@@ -264,12 +274,45 @@ impl Session {
             }
         };
         match purpose {
-            MailboxPurpose::Select { read_only } => self.select(&tag, snapshot, read_only),
+            MailboxPurpose::Select { read_only } => self.select(&tag, name, snapshot, read_only),
             MailboxPurpose::Status(name, items) => {
                 self.events.push_back(Event::Reply(mailbox::status_response(
                     &name, &snapshot, &items,
                 )));
                 self.reply(format!("{tag} OK STATUS completed"));
+            }
+        }
+    }
+
+    /// The mailbox and persisted change counter to watch while the client idles.
+    #[must_use]
+    pub fn idle_mailbox(&self) -> Option<(&str, u64)> {
+        let selected = self.selected.as_ref()?;
+        matches!(self.state, State::Idle(_))
+            .then_some((selected.name.as_str(), selected.snapshot.change_counter))
+    }
+
+    /// Applies a current mailbox snapshot to a selected session.
+    pub fn mailbox_refreshed(&mut self, read: MailboxRead) {
+        let found = matches!(&read, MailboxRead::Found(_));
+        if let (MailboxRead::Found(snapshot), Some(selected)) = (read, &mut self.selected)
+            && snapshot.id == selected.snapshot.id
+            && snapshot.uid_validity == selected.snapshot.uid_validity
+        {
+            let exists = snapshot.messages.len();
+            let changed = exists != selected.snapshot.messages.len();
+            selected.snapshot = snapshot;
+            if changed {
+                self.reply(format!("* {exists} EXISTS"));
+            }
+        }
+        if matches!(self.state, State::AwaitingRefresh(_))
+            && let State::AwaitingRefresh(tag) = mem::replace(&mut self.state, State::Command)
+        {
+            if found {
+                self.reply(format!("{tag} OK Completed"));
+            } else {
+                self.unavailable(&tag);
             }
         }
     }
@@ -293,6 +336,8 @@ impl Session {
             | State::AwaitingAuthentication(_)
             | State::AwaitingMailboxes(..)
             | State::AwaitingMailbox(..)
+            | State::AwaitingRefresh(_)
+            | State::Idle(_)
             | State::Closed => FetchResponse::default(),
         }
     }
@@ -341,12 +386,21 @@ impl Session {
         }
         if self.fragmentizer.is_message_complete() {
             match mem::replace(&mut self.state, State::Command) {
-                State::AuthenticatePlain(tag) => self.read_authenticate_data(tag),
+                State::AuthenticatePlain(tag) => self.read_authenticate_data(&tag),
+                State::Idle(tag) => {
+                    let result = self.fragmentizer.decode_message(&IdleDoneCodec::default());
+                    if result.is_ok() {
+                        self.reply(format!("{tag} OK IDLE completed"));
+                    } else {
+                        self.reply(format!("{tag} BAD Expected DONE"));
+                    }
+                }
                 State::Command
                 | State::AwaitingAuthentication(_)
                 | State::AwaitingMailboxes(..)
                 | State::AwaitingMailbox(..)
                 | State::AwaitingFetch(..)
+                | State::AwaitingRefresh(_)
                 | State::Closed => self.read_command(),
             }
         }
@@ -374,7 +428,7 @@ impl Session {
         }
     }
 
-    fn read_authenticate_data(&mut self, tag: String) {
+    fn read_authenticate_data(&mut self, tag: &str) {
         let data = match self
             .fragmentizer
             .decode_message(&AuthenticateDataCodec::default())
@@ -404,7 +458,7 @@ impl Session {
         match decoded {
             Ok(command) => {
                 let tag = command.tag.inner().to_owned();
-                self.execute(tag, command);
+                self.execute(&tag, command);
             }
             Err(text) => {
                 let tag = self
@@ -416,32 +470,40 @@ impl Session {
         }
     }
 
-    fn execute(&mut self, tag: String, command: Command<'_>) {
+    fn noop(&mut self, tag: &str) {
+        if let Some(selected) = &self.selected {
+            self.events
+                .push_back(Event::RefreshMailbox(selected.name.clone()));
+            self.state = State::AwaitingRefresh(tag.to_owned());
+        } else {
+            self.reply(format!("{tag} OK Completed"));
+        }
+    }
+
+    fn idle(&mut self, tag: &str) {
+        if self.require(tag, Access::Authenticated) {
+            self.reply("+ idling".to_owned());
+            self.state = State::Idle(tag.to_owned());
+        }
+    }
+
+    fn execute(&mut self, tag: &str, command: Command<'_>) {
         match command.body {
-            CommandBody::Capability => {
-                self.reply(format!("* CAPABILITY {CAPABILITIES}"));
-                self.reply(format!("{tag} OK CAPABILITY completed"));
-            }
-            CommandBody::Noop => self.reply(format!("{tag} OK Completed")),
-            CommandBody::Logout => {
-                self.reply("* BYE Logging out".to_owned());
-                self.reply(format!("{tag} OK LOGOUT completed"));
-                self.close();
-            }
+            CommandBody::Capability => self.execute_capability(tag),
+            CommandBody::Noop => self.noop(tag),
+            CommandBody::Idle => self.idle(tag),
+            CommandBody::Logout => self.execute_logout(tag),
             CommandBody::Login { username, password } => {
-                if self.require(&tag, Access::NotAuthenticated) {
-                    self.login(tag, &username, password.declassify());
-                }
+                self.execute_login(tag, &username, password.declassify());
             }
             CommandBody::Authenticate {
                 mechanism,
                 initial_response,
-            } => {
-                if self.require(&tag, Access::NotAuthenticated) {
-                    let initial_response = initial_response.map(|data| data.declassify().to_vec());
-                    self.start_authenticate(tag, &mechanism, initial_response);
-                }
-            }
+            } => self.execute_authenticate(
+                tag,
+                &mechanism,
+                initial_response.map(|data| data.declassify().to_vec()),
+            ),
             CommandBody::Select { mailbox, .. } => {
                 self.mailbox_command(tag, &mailbox, MailboxPurpose::Select { read_only: false });
             }
@@ -464,26 +526,15 @@ impl Session {
                 reference,
                 mailbox_wildcard,
             } => self.list(tag, "LSUB", &reference, &mailbox_wildcard),
-            CommandBody::Check => {
-                if self.require(&tag, Access::Selected) {
-                    self.reply(format!("{tag} OK CHECK completed"));
-                }
-            }
-            CommandBody::Close => {
-                if self.require(&tag, Access::Selected) {
-                    self.selected = None;
-                    self.reply(format!("{tag} OK CLOSE completed"));
-                }
-            }
+            CommandBody::Check => self.execute_check(tag),
+            CommandBody::Close => self.execute_close(tag),
             CommandBody::Fetch {
                 sequence_set,
                 macro_or_item_names,
                 uid,
                 ..
             } => {
-                if self.require(&tag, Access::Selected) {
-                    self.fetch(tag, &sequence_set, macro_or_item_names, uid);
-                }
+                self.execute_fetch(tag, &sequence_set, macro_or_item_names, uid);
             }
             CommandBody::Unselect
             | CommandBody::Create { .. }
@@ -499,17 +550,73 @@ impl Session {
             | CommandBody::Thread { .. }
             | CommandBody::Store { .. }
             | CommandBody::Copy { .. }
-            | CommandBody::Idle
             | CommandBody::Enable { .. }
             | CommandBody::Compress { .. }
             | CommandBody::GetQuota { .. }
             | CommandBody::GetQuotaRoot { .. }
             | CommandBody::SetQuota { .. }
             | CommandBody::Move { .. } => {
-                if self.require(&tag, Access::Authenticated) {
-                    self.reply(format!("{tag} BAD Command not supported"));
-                }
+                self.execute_unsupported(tag);
             }
+        }
+    }
+
+    fn execute_capability(&mut self, tag: &str) {
+        self.reply(format!("* CAPABILITY {CAPABILITIES}"));
+        self.reply(format!("{tag} OK CAPABILITY completed"));
+    }
+
+    fn execute_logout(&mut self, tag: &str) {
+        self.reply("* BYE Logging out".to_owned());
+        self.reply(format!("{tag} OK LOGOUT completed"));
+        self.close();
+    }
+
+    fn execute_login(&mut self, tag: &str, username: &AString<'_>, password: &AString<'_>) {
+        if self.require(tag, Access::NotAuthenticated) {
+            self.login(tag, username, password);
+        }
+    }
+
+    fn execute_authenticate(
+        &mut self,
+        tag: &str,
+        mechanism: &AuthMechanism<'_>,
+        initial_response: Option<Vec<u8>>,
+    ) {
+        if self.require(tag, Access::NotAuthenticated) {
+            self.start_authenticate(tag, mechanism, initial_response);
+        }
+    }
+
+    fn execute_check(&mut self, tag: &str) {
+        if self.require(tag, Access::Selected) {
+            self.reply(format!("{tag} OK CHECK completed"));
+        }
+    }
+
+    fn execute_close(&mut self, tag: &str) {
+        if self.require(tag, Access::Selected) {
+            self.selected = None;
+            self.reply(format!("{tag} OK CLOSE completed"));
+        }
+    }
+
+    fn execute_fetch(
+        &mut self,
+        tag: &str,
+        sequence_set: &SequenceSet,
+        names: MacroOrMessageDataItemNames<'_>,
+        uid: bool,
+    ) {
+        if self.require(tag, Access::Selected) {
+            self.fetch(tag, sequence_set, names, uid);
+        }
+    }
+
+    fn execute_unsupported(&mut self, tag: &str) {
+        if self.require(tag, Access::Authenticated) {
+            self.reply(format!("{tag} BAD Command not supported"));
         }
     }
 
@@ -531,7 +638,7 @@ impl Session {
         refusal.is_none()
     }
 
-    fn login(&mut self, tag: String, username: &AString<'_>, password: &AString<'_>) {
+    fn login(&mut self, tag: &str, username: &AString<'_>, password: &AString<'_>) {
         let (Ok(username), Ok(password)) = (
             std::str::from_utf8(username.as_ref()),
             std::str::from_utf8(password.as_ref()),
@@ -546,7 +653,7 @@ impl Session {
 
     fn start_authenticate(
         &mut self,
-        tag: String,
+        tag: &str,
         mechanism: &AuthMechanism<'_>,
         initial_response: Option<Vec<u8>>,
     ) {
@@ -557,13 +664,13 @@ impl Session {
         if let Some(data) = initial_response {
             self.authenticate_plain(tag, &data);
         } else {
-            self.state = State::AuthenticatePlain(tag);
+            self.state = State::AuthenticatePlain(tag.to_owned());
             self.reply("+ ".to_owned());
         }
     }
 
     /// Checks a SASL PLAIN message (RFC 4616): `authzid NUL authcid NUL password`.
-    fn authenticate_plain(&mut self, tag: String, data: &[u8]) {
+    fn authenticate_plain(&mut self, tag: &str, data: &[u8]) {
         let mut fields = data.split(|&byte| byte == 0);
         let (Some(authorization), Some(username), Some(password), None) =
             (fields.next(), fields.next(), fields.next(), fields.next())
@@ -589,8 +696,8 @@ impl Session {
         self.request_authentication(tag, username.to_owned(), password.to_owned());
     }
 
-    fn request_authentication(&mut self, tag: String, username: String, password: String) {
-        self.state = State::AwaitingAuthentication(tag);
+    fn request_authentication(&mut self, tag: &str, username: String, password: String) {
+        self.state = State::AwaitingAuthentication(tag.to_owned());
         self.events.push_back(Event::Authenticate(Credentials {
             username,
             password: SecretString::from(password),
@@ -599,12 +706,12 @@ impl Session {
 
     fn list(
         &mut self,
-        tag: String,
+        tag: &str,
         command: &'static str,
         reference: &Mailbox<'_>,
         wildcard: &imap_types::mailbox::ListMailbox<'_>,
     ) {
-        if !self.require(&tag, Access::Authenticated) {
+        if !self.require(tag, Access::Authenticated) {
             return;
         }
         let pattern = mailbox::ListPattern::new(command, reference, wildcard);
@@ -614,12 +721,12 @@ impl Session {
             self.reply(format!("{tag} OK {command} completed"));
             return;
         }
-        self.state = State::AwaitingMailboxes(tag, pattern);
+        self.state = State::AwaitingMailboxes(tag.to_owned(), pattern);
         self.events.push_back(Event::ListMailboxes);
     }
 
-    fn mailbox_command(&mut self, tag: String, mailbox: &Mailbox<'_>, purpose: MailboxPurpose) {
-        if !self.require(&tag, Access::Authenticated) {
+    fn mailbox_command(&mut self, tag: &str, mailbox: &Mailbox<'_>, purpose: MailboxPurpose) {
+        if !self.require(tag, Access::Authenticated) {
             return;
         }
         if matches!(purpose, MailboxPurpose::Select { .. }) {
@@ -630,11 +737,11 @@ impl Session {
             self.reply(format!("{tag} NO [NONEXISTENT] No such mailbox"));
             return;
         };
-        self.state = State::AwaitingMailbox(tag, purpose);
+        self.state = State::AwaitingMailbox(tag.to_owned(), name.clone(), purpose);
         self.events.push_back(Event::ReadMailbox(name));
     }
 
-    fn select(&mut self, tag: &str, snapshot: MailboxSnapshot, read_only: bool) {
+    fn select(&mut self, tag: &str, name: String, snapshot: MailboxSnapshot, read_only: bool) {
         let exists = snapshot.messages.len();
         self.reply(format!("* FLAGS {FLAGS}"));
         self.reply(format!("* {exists} EXISTS"));
@@ -658,12 +765,12 @@ impl Session {
             ("READ-WRITE", "SELECT")
         };
         self.reply(format!("{tag} OK [{code}] {command} completed"));
-        self.selected = Some(Selected { snapshot });
+        self.selected = Some(Selected { snapshot, name });
     }
 
     fn fetch(
         &mut self,
-        tag: String,
+        tag: &str,
         sequence_set: &SequenceSet,
         names: MacroOrMessageDataItemNames<'_>,
         uid: bool,
@@ -685,7 +792,7 @@ impl Session {
             messages,
             needs_content: items.needs_content(),
         };
-        self.state = State::AwaitingFetch(tag, items);
+        self.state = State::AwaitingFetch(tag.to_owned(), items);
         self.events.push_back(Event::Fetch(request));
     }
 }

@@ -23,6 +23,7 @@ fn drain(session: &mut Session) -> String {
             other @ (Event::Authenticate(_)
             | Event::ListMailboxes
             | Event::ReadMailbox(_)
+            | Event::RefreshMailbox(_)
             | Event::Fetch(_)
             | Event::Close) => panic!("unexpected event {other:?}"),
         }
@@ -53,6 +54,7 @@ fn snapshot() -> MailboxSnapshot {
         id: "inbox-id".to_owned(),
         uid_validity: NonZeroU32::new(1_700_000_000).expect("UIDVALIDITY"),
         uid_next: NonZeroU32::new(5).expect("UIDNEXT"),
+        change_counter: 0,
         messages: vec![summary(2, PLAIN.len()), summary(4, MULTIPART.len())],
     }
 }
@@ -103,11 +105,11 @@ fn greeting_and_capability_offer_plain_authentication() {
     let mut session = Session::new();
     assert_eq!(
         session.greeting(),
-        b"* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] Haku IMAP ready\r\n"
+        b"* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN IDLE] Haku IMAP ready\r\n"
     );
     assert_eq!(
         replies(&mut session, "a CAPABILITY\r\n"),
-        "* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\na OK CAPABILITY completed\r\n"
+        "* CAPABILITY IMAP4rev1 AUTH=PLAIN IDLE\r\na OK CAPABILITY completed\r\n"
     );
 }
 
@@ -138,7 +140,7 @@ fn login_asks_the_host_and_reports_the_outcome() {
     session.authenticated(Authentication::Accepted);
     assert_eq!(
         drain(&mut session),
-        "c OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] Authenticated\r\n"
+        "c OK [CAPABILITY IMAP4rev1 AUTH=PLAIN IDLE] Authenticated\r\n"
     );
     assert_eq!(
         replies(&mut session, "d LOGIN x y\r\n"),
@@ -364,6 +366,7 @@ fn uid_fetch_resolves_a_wide_range_against_sparse_messages() {
     session.mailbox_read(MailboxRead::Found(MailboxSnapshot {
         messages: vec![summary(2, 0), summary(4_000_000_000, 0)],
         uid_next: NonZeroU32::new(4_000_000_001).expect("UIDNEXT"),
+        change_counter: 0,
         ..snapshot()
     }));
     drain(&mut session);
@@ -445,7 +448,11 @@ fn fetch_failure_is_reported_after_partial_responses() {
     };
     session.fetch_finished(false);
     assert!(drain(&mut session).starts_with("a NO [UNAVAILABLE]"));
-    assert_eq!(replies(&mut session, "b NOOP\r\n"), "b OK Completed\r\n");
+    assert!(
+        matches!(next(&mut session, "b NOOP\r\n"), Event::RefreshMailbox(name) if name == "INBOX")
+    );
+    session.mailbox_refreshed(MailboxRead::Found(snapshot()));
+    assert_eq!(drain(&mut session), "b OK Completed\r\n");
 }
 
 #[test]

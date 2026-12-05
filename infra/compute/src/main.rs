@@ -1,6 +1,7 @@
 //! Compute service for mail operations.
 
 mod access;
+mod changes;
 mod config;
 mod delivery;
 mod jmap;
@@ -20,8 +21,8 @@ use axum::{
 use haku_contract::{
     AUTHENTICATE_MAIL_ACCOUNT_PATH, CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH,
     CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, JMAP_API_PATH,
-    JMAP_DOWNLOAD_PATH, JMAP_SESSION_PATH, LIST_MAILBOXES_PATH, READ_MAILBOX_PATH,
-    READ_MESSAGE_PATH,
+    JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH, JMAP_SESSION_PATH, LIST_MAILBOXES_PATH,
+    READ_MAILBOX_PATH, READ_MESSAGE_PATH,
 };
 use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
 use secrecy::{ExposeSecret, SecretString};
@@ -45,6 +46,7 @@ const MAIL_PASSWORD_SALT_LENGTH: usize = 16;
 
 struct Compute {
     registry: sqlx::PgPool,
+    mail_changes: tokio::sync::broadcast::Sender<InstanceId>,
     databases: InstanceDatabases,
     message_storage: MessageStorage,
     max_message_size: u64,
@@ -68,6 +70,7 @@ async fn main() -> Result<()> {
         .map_err(|_connection_error| anyhow::anyhow!("cannot connect using HAKU_REGISTRY_URL"))?;
     let stand_in_password_hash = stand_in_password_hash().await?;
     let compute = Arc::new(Compute {
+        mail_changes: changes::listen(registry.clone()),
         registry,
         message_storage: MessageStorage::new(config.instance_directory.join("messages")),
         databases: InstanceDatabases::new(config.instance_directory),
@@ -109,6 +112,7 @@ async fn main() -> Result<()> {
             post(access::read_message).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
         )
         .route(JMAP_SESSION_PATH, get(jmap::session))
+        .route(JMAP_EVENT_SOURCE_PATH, get(jmap::event_source))
         .route(
             JMAP_API_PATH,
             post(jmap::api).layer(DefaultBodyLimit::max(

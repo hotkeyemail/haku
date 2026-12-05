@@ -68,27 +68,44 @@ pub(super) fn body_structure(
 fn structure(part: &MessagePart<'_>, extensible: bool) -> BodyStructure<'static> {
     let content_type = part.content_type();
     if part.is_multipart() {
-        let children: Vec<BodyStructure<'static>> = part
-            .children()
-            .map(|child| structure(&child, extensible))
-            .collect();
-        if let Ok(bodies) = Vec1::try_from(children) {
-            return BodyStructure::Multi {
-                bodies,
-                subtype: istring(
-                    &content_type
-                        .as_ref()
-                        .and_then(ContentType::subtype)
-                        .unwrap_or("mixed")
-                        .to_ascii_uppercase(),
-                ),
-                extension_data: extensible.then(|| MultiPartExtensionData {
-                    parameter_list: parameters(content_type.as_ref()),
-                    tail: Some(disposition(part)),
-                }),
-            };
-        }
+        return structure_multipart(part, extensible, content_type);
     }
+    structure_single(part, extensible, content_type)
+}
+
+fn structure_multipart(
+    part: &MessagePart<'_>,
+    extensible: bool,
+    content_type: Option<ContentType<'_>>,
+) -> BodyStructure<'static> {
+    let children: Vec<BodyStructure<'static>> = part
+        .children()
+        .map(|child| structure(&child, extensible))
+        .collect();
+    let Some(bodies) = Vec1::try_from(children).ok() else {
+        return single(text_body(Vec::new(), 0, 0), extensible, None);
+    };
+    BodyStructure::Multi {
+        bodies,
+        subtype: istring(
+            &content_type
+                .as_ref()
+                .and_then(ContentType::subtype)
+                .unwrap_or("mixed")
+                .to_ascii_uppercase(),
+        ),
+        extension_data: extensible.then(|| MultiPartExtensionData {
+            parameter_list: parameters(content_type.as_ref()),
+            tail: Some(disposition(part)),
+        }),
+    }
+}
+
+fn structure_single(
+    part: &MessagePart<'_>,
+    extensible: bool,
+    content_type: Option<ContentType<'_>>,
+) -> BodyStructure<'static> {
     let raw_body = part.raw_body();
     let size = u32::try_from(raw_body.len()).unwrap_or(u32::MAX);
     let lines = u32::try_from(memchr::memchr_iter(b'\n', raw_body).count()).unwrap_or(u32::MAX);
@@ -123,7 +140,18 @@ fn structure(part: &MessagePart<'_>, extensible: bool) -> BodyStructure<'static>
         content_transfer_encoding: istring(part.content_transfer_encoding().unwrap_or("7bit")),
         size,
     };
-    let specific = match (main_type.as_str(), part.nested()) {
+    let specific = specific_fields(&main_type, &subtype, lines, part, extensible);
+    single(Body { basic, specific }, extensible, Some(part))
+}
+
+fn specific_fields(
+    main_type: &str,
+    subtype: &str,
+    lines: u32,
+    part: &MessagePart<'_>,
+    extensible: bool,
+) -> SpecificFields<'static> {
+    match (main_type, part.nested()) {
         ("MESSAGE", Some(nested)) if subtype == "RFC822" || subtype == "GLOBAL" => {
             SpecificFields::Message {
                 envelope: Box::new(envelope(&nested)),
@@ -132,15 +160,14 @@ fn structure(part: &MessagePart<'_>, extensible: bool) -> BodyStructure<'static>
             }
         }
         ("TEXT", _) => SpecificFields::Text {
-            subtype: istring(&subtype),
+            subtype: istring(subtype),
             number_of_lines: lines,
         },
         _ => SpecificFields::Basic {
-            r#type: istring(&main_type),
-            subtype: istring(&subtype),
+            r#type: istring(main_type),
+            subtype: istring(subtype),
         },
-    };
-    single(Body { basic, specific }, extensible, Some(part))
+    }
 }
 
 fn text_body(
@@ -179,10 +206,10 @@ fn single(
 
 fn disposition(part: &MessagePart<'_>) -> Disposition<'static> {
     Disposition {
-        disposition: part.content_disposition().map(|disposition| {
+        disposition: part.content_disposition().as_ref().map(|disposition| {
             (
                 istring(&disposition.ctype().to_ascii_lowercase()),
-                parameters(Some(&disposition)),
+                parameters(Some(disposition)),
             )
         }),
         tail: None,

@@ -65,25 +65,16 @@ pub(crate) async fn deliver_message(
 ) -> Result<StatusCode, StatusCode> {
     let recipients = recipients(&headers).ok_or(StatusCode::BAD_REQUEST)?;
     let smtp = SmtpDetails::from_headers(&headers).ok_or(StatusCode::BAD_REQUEST)?;
-    let limit = usize::try_from(compute.max_message_size).unwrap_or(usize::MAX);
-    // An aborted upload ends the body with an error, so a partial message is never stored.
-    let message = to_bytes(body, limit)
-        .await
-        .map_err(|_body_error| StatusCode::BAD_REQUEST)?;
-    let received_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
-        .ok_or_else(|| internal_error("system clock is before the Unix epoch"))?;
-    // A DNS failure is recorded as a temporary error, and nothing is rejected on the results.
+    let message = read_message_body(&compute, body).await?;
+    let received_at =
+        received_at().ok_or_else(|| internal_error("system clock is before the Unix epoch"))?;
     let authentication_results = compute
         .authenticator
         .authentication_results(&smtp.received_by, smtp.envelope(), &message)
         .await;
-    // A retry is recognised by the message as received, since its results can differ.
-    let fingerprint = DeliveryFingerprint::of(&message);
-    let message = [authentication_results.as_bytes(), &message].concat();
+    let message = build_message_with_auth(authentication_results, &message);
     let metadata = ThreadingHeaders::parse(&message);
+    let fingerprint = DeliveryFingerprint::of(&message);
     let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
     for DeliveryRecipient {
         instance_id,
@@ -91,18 +82,8 @@ pub(crate) async fn deliver_message(
     } in &recipients
     {
         let instance_id = InstanceId::from(*instance_id);
-        // Recipients in one instance share one message object.
-        let message_object = if let Some(key) = objects.get(&instance_id) {
-            key.clone()
-        } else {
-            let key = compute
-                .message_storage
-                .put(instance_id, &message)
-                .await
-                .map_err(|_storage_error| internal_error("cannot store a message object"))?;
-            objects.insert(instance_id, key.clone());
-            key
-        };
+        let message_object =
+            get_or_store_message_object(&compute, instance_id, &message, &mut objects).await?;
         let new_message = NewMessage {
             id: new_message_id()?,
             message_object,
@@ -118,6 +99,45 @@ pub(crate) async fn deliver_message(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn read_message_body(compute: &Arc<Compute>, body: Body) -> Result<Vec<u8>, StatusCode> {
+    let limit = usize::try_from(compute.max_message_size).unwrap_or(usize::MAX);
+    to_bytes(body, limit)
+        .await
+        .map(|bytes| bytes.to_vec())
+        .map_err(|_body_error| StatusCode::BAD_REQUEST)
+}
+
+fn received_at() -> Option<i64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
+}
+
+fn build_message_with_auth(authentication_results: String, message: &[u8]) -> Vec<u8> {
+    let mut combined = authentication_results.into_bytes();
+    combined.extend_from_slice(message);
+    combined
+}
+
+async fn get_or_store_message_object(
+    compute: &Compute,
+    instance_id: InstanceId,
+    message: &[u8],
+    objects: &mut HashMap<InstanceId, MessageObjectKey>,
+) -> Result<MessageObjectKey, StatusCode> {
+    if let Some(key) = objects.get(&instance_id) {
+        return Ok(key.clone());
+    }
+    let key = compute
+        .message_storage
+        .put(instance_id, message)
+        .await
+        .map_err(|_storage_error| internal_error("cannot store a message object"))?;
+    objects.insert(instance_id, key.clone());
+    Ok(key)
+}
+
 async fn store(
     compute: &Compute,
     instance_id: InstanceId,
@@ -130,6 +150,7 @@ async fn store(
         .await
         .map_err(|_storage_error| internal_error("cannot store message metadata"))?
         .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    crate::changes::publish(&compute.registry, instance_id).await;
     tracing::info!(
         %instance_id,
         message_id = %stored.id,

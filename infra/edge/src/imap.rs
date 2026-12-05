@@ -1,15 +1,15 @@
 //! IMAP connections, driven by the portable session.
 
-use std::time::Duration;
+use std::{net::IpAddr, time::Duration};
 
 use haku_contract::MailAccountAccess;
 use haku_protocol::imap::{Authentication, Credentials, Event, FetchRequest, MailboxRead, Session};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    time::timeout,
+    time::{Instant, sleep, timeout_at},
 };
 
-use crate::compute::Compute;
+use crate::{compute::Compute, sign_in::SignInLimits};
 
 /// How long Edge waits for the client; RFC 3501 section 5.4 asks for at least 30 minutes.
 const READ_TIMEOUT: Duration = Duration::from_mins(30);
@@ -22,7 +22,12 @@ const READ_BUFFER_SIZE: usize = 16 * 1024;
 /// # Errors
 ///
 /// Returns an error if writing to or reading from the connection fails.
-pub(crate) async fn serve<S>(mut stream: S, compute: &Compute) -> std::io::Result<()>
+pub(crate) async fn serve<S>(
+    mut stream: S,
+    compute: &Compute,
+    client: IpAddr,
+    limits: &SignInLimits,
+) -> std::io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -30,14 +35,36 @@ where
     stream.write_all(&session.greeting()).await?;
     let mut access: Option<MailAccountAccess> = None;
     let mut buffer = vec![0; READ_BUFFER_SIZE];
+    let sign_in_scope = (client, limits);
+    let mut deadline = Instant::now() + READ_TIMEOUT;
     loop {
         while let Some(event) = session.next_event() {
-            if handle(event, &mut stream, &mut session, &mut access, compute).await? {
+            if handle(
+                event,
+                &mut stream,
+                &mut session,
+                &mut access,
+                compute,
+                sign_in_scope,
+            )
+            .await?
+            {
                 return stream.flush().await;
             }
         }
         stream.flush().await?;
-        let read = match timeout(READ_TIMEOUT, stream.read(&mut buffer)).await {
+        let read = if let (Some((name, after)), Some(access)) = (session.idle_mailbox(), &access) {
+            tokio::select! {
+                read = timeout_at(deadline, stream.read(&mut buffer)) => read,
+                refreshed = watch(compute, access, name.to_owned(), after) => {
+                    session.mailbox_refreshed(refreshed);
+                    continue;
+                }
+            }
+        } else {
+            timeout_at(deadline, stream.read(&mut buffer)).await
+        };
+        let read = match read {
             Ok(read) => read?,
             Err(_elapsed) => {
                 stream.write_all(b"* BYE Idle too long\r\n").await?;
@@ -47,8 +74,23 @@ where
         if read == 0 {
             return Ok(());
         }
+        deadline = Instant::now() + READ_TIMEOUT;
         session.receive(&buffer[..read]);
     }
+}
+
+/// Reopens a failed watch after a pause instead of hammering Compute.
+async fn watch(
+    compute: &Compute,
+    access: &MailAccountAccess,
+    name: String,
+    after: u64,
+) -> MailboxRead {
+    let read = compute.read_mailbox(access, name, Some(after)).await;
+    if !matches!(read, MailboxRead::Found(_)) {
+        sleep(Duration::from_secs(2)).await;
+    }
+    read
 }
 
 /// Acts on one session event; returns true when the connection should close.
@@ -58,6 +100,7 @@ async fn handle<S>(
     session: &mut Session,
     access: &mut Option<MailAccountAccess>,
     compute: &Compute,
+    (client, limits): (IpAddr, &SignInLimits),
 ) -> std::io::Result<bool>
 where
     S: AsyncWrite + Unpin,
@@ -66,7 +109,7 @@ where
         Event::Reply(reply) => stream.write_all(&reply).await?,
         Event::Authenticate(credentials) => {
             stream.flush().await?;
-            session.authenticated(sign_in(compute, credentials, access).await);
+            session.authenticated(sign_in(compute, credentials, access, client, limits).await);
         }
         Event::ListMailboxes => {
             stream.flush().await?;
@@ -79,10 +122,17 @@ where
         Event::ReadMailbox(name) => {
             stream.flush().await?;
             let read = match access {
-                Some(access) => compute.read_mailbox(access, name).await,
+                Some(access) => compute.read_mailbox(access, name, None).await,
                 None => MailboxRead::Unavailable,
             };
             session.mailbox_read(read);
+        }
+        Event::RefreshMailbox(name) => {
+            let read = match access {
+                Some(access) => compute.read_mailbox(access, name, None).await,
+                None => MailboxRead::Unavailable,
+            };
+            session.mailbox_refreshed(read);
         }
         Event::Fetch(request) => {
             let complete = match access {
@@ -101,7 +151,12 @@ async fn sign_in(
     compute: &Compute,
     credentials: Credentials,
     access: &mut Option<MailAccountAccess>,
+    client: IpAddr,
+    limits: &SignInLimits,
 ) -> Authentication {
+    let Some(attempt) = limits.begin(client, Some(&credentials.username)) else {
+        return Authentication::Rejected;
+    };
     match compute.authenticate(credentials).await {
         Ok(Some(mail_account)) => {
             tracing::info!(
@@ -112,7 +167,10 @@ async fn sign_in(
             *access = Some(mail_account);
             Authentication::Accepted
         }
-        Ok(None) => Authentication::Rejected,
+        Ok(None) => {
+            attempt.rejected();
+            Authentication::Rejected
+        }
         Err(()) => Authentication::Unavailable,
     }
 }
@@ -208,6 +266,7 @@ mod tests {
                             id: "inbox".to_owned(),
                             uid_validity: 7,
                             uid_next: 2,
+                            change_counter: 1,
                             messages: vec![MailboxMessage {
                                 uid: 1,
                                 size: MESSAGE.len() as u64,
@@ -236,7 +295,15 @@ mod tests {
     /// Sends the whole script, then returns everything Edge wrote until it closed.
     async fn converse(compute: Compute, script: &str) -> anyhow::Result<String> {
         let (mut client, server) = tokio::io::duplex(64 * 1024);
-        let edge = tokio::spawn(async move { serve(server, &compute).await });
+        let edge = tokio::spawn(async move {
+            serve(
+                server,
+                &compute,
+                std::net::Ipv4Addr::LOCALHOST.into(),
+                &crate::sign_in::SignInLimits::default(),
+            )
+            .await
+        });
         client.write_all(script.as_bytes()).await?;
         let mut output = Vec::new();
         client.read_to_end(&mut output).await?;

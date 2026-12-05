@@ -139,20 +139,20 @@ Edge passes each HTTP JMAP request whole to Compute, which authenticates it and 
 - Mailbox and Email support `/get`, `/changes` and `/query`. Thread supports `/get` and `/changes`, as defined in RFC 8621 section 3. Clients can discover threads with `Email/query` using `collapseThreads` and read their IDs with `Email/get`.
 - Every state string, for every data type and query, is the mail account's change counter. `/changes` pages cut only between counter values, so each `newState` is a state the client could have been handed. The change log records whether an entry created an object, updated it or changed only its counts, so `Mailbox/changes` returns `updatedProperties` when a delivery changed only counts.
 - A message's blob ID is its message object key; a body part's is that key, `_` and the part number. A download checks that the mail account has a message stored in that object.
-- The planned EventSource listener lives at Edge. Push subscriptions, where the server calls a URL the client registered, are not supported until sending ships ([roadmap](roadmap.md#milestone-2-sending)), so until then Haku does not fully comply with RFC 8621, and this is documented.
+- Edge relays authenticated JMAP EventSource connections from Compute. Compute uses the same PostgreSQL hints as IMAP IDLE and reads the persisted change history to generate `StateChange` events and resume from `Last-Event-ID`. Push subscriptions, where the server calls a URL the client registered, are not supported until sending ships ([roadmap](roadmap.md#milestone-2-sending)), so until then Haku does not fully comply with RFC 8621, and this is documented.
 
 ## IMAP access
 
 - IMAP `SEARCH` and JMAP `Email/query` search metadata and headers with plain SQL. Full-text body search is on the [roadmap](roadmap.md#mail-access).
 - The baseline is IMAP4rev1 with IDLE, plus only the extensions real clients turn out to need.
 - Change numbers (modification sequences) come from the mail account's change counter, so `CONDSTORE` can be added without a schema change.
-- Edge limits failed logins by client address and by mail account. The limits are kept in memory, which is enough while there is a single Edge.
+- Edge shares failed sign-in limits across IMAP and JMAP. The in-memory limits allow up to 20 attempts per peer address and five per canonical mail account address in a one-minute window. Successful checks and temporary Compute failures release their reservations. If a reverse proxy terminates HTTPS, Edge uses the proxy peer address and still applies the per-mail-account limit.
 - Edge checks IMAP credentials through Compute, which names the instance from the registry's route for the address's domain. Edge keeps that mail account for the connection and names it in every later Compute call, so the instance never comes from the client.
 - A selected mailbox is served from a snapshot of its UIDs, sizes and receipt times. Message content is read from Compute one message at a time, and its sections are written as literals borrowed from that one copy, so a `FETCH` holds at most one message, up to `HAKU_MAX_MESSAGE_SIZE`, per connection. A 10 MiB message fetched as `BODY[]`, `BODY[TEXT]` and `BODY[HEADER]` at once allocates fewer than 256 octets of its own ([memory test](../crates/protocol/src/imap/tests.rs)).
 
 ## IMAP IDLE
 
-After committing a change, Compute publishes a hint through PostgreSQL `NOTIFY`. Edge listens, reads the instance's change history through Compute, and also checks periodically in case a hint was lost. Persisted change history is authoritative.
+After storing a message, Compute publishes an instance hint through PostgreSQL `NOTIFY`. Edge watches the selected mailbox through a Compute request scoped to the authenticated mail account. Compute checks the persisted change history before waiting and reads a fresh mailbox snapshot when a hint arrives or after 15 seconds. Edge compares the snapshot with the selected mailbox and sends an untagged `EXISTS` when the message count changes. `NOOP` refreshes the selected mailbox immediately.
 
 ## Background work
 

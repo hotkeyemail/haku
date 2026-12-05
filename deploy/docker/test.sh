@@ -18,6 +18,7 @@ export HAKU_SEED_INSTANCE_ID=ddd38c02-be36-4a2e-a537-b104ddebeea0
 export HAKU_SEED_MAIL_ADDRESS=seed-mail@example.test
 export HAKU_SMTP_PORT=${HAKU_SMTP_PORT:-2525}
 
+export HAKU_IMAP_PORT=${HAKU_IMAP_PORT:-1143}
 export HAKU_JMAP_PORT=${HAKU_JMAP_PORT:-8080}
 export HAKU_EDGE_JMAP_ORIGIN=http://127.0.0.1:$HAKU_JMAP_PORT
 HAKU_TLS_DIRECTORY=$(mktemp -d)
@@ -38,10 +39,12 @@ test "$(docker inspect --format '{{.State.ExitCode}}' "$seed")" = 0
 
 python3 - <<'PYTHON'
 import base64
+import imaplib
 import json
 import os
 import smtplib
 import time
+import urllib.error
 import urllib.request
 
 for attempt in range(40):
@@ -52,14 +55,6 @@ for attempt in range(40):
         time.sleep(0.5)
 else:
     raise SystemExit("Edge did not accept connections")
-message = b"From: <sender@outside.example>\r\nSubject: Hello\r\nMessage-ID: <1@outside.example>\r\n\r\nHello\r\n"
-with smtp:
-    smtp.ehlo("client.example")
-    smtp.mail("sender@outside.example")
-    assert smtp.rcpt("nobody@example.test")[0] == 550
-    assert smtp.rcpt("seed-mail@example.test")[0] == 250
-    assert smtp.data(message)[0] == 250
-
 credentials = os.environ["HAKU_SEED_MAIL_ADDRESS"] + ":" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
 authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
 origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
@@ -67,6 +62,89 @@ request = urllib.request.Request(origin + "/.well-known/jmap", headers={"Authori
 with urllib.request.urlopen(request, timeout=10) as response:
     session = json.load(response)
 assert session["apiUrl"] == origin + "/jmap/api"
+
+event_url = session["eventSourceUrl"].replace("{types}", "Email").replace("{closeafter}", "state").replace("{ping}", "1")
+request = urllib.request.Request(event_url, headers={"Authorization": authorization})
+with urllib.request.urlopen(request, timeout=10) as events:
+    assert events.headers.get_content_type() == "text/event-stream"
+    assert events.readline() == b"event: ping\n"
+    assert json.loads(events.readline().removeprefix(b"data: ")) == {"interval": 1}
+    assert events.readline() == b"\n"
+    with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) as imap:
+        assert imap.login(os.environ["HAKU_SEED_MAIL_ADDRESS"], os.environ["HAKU_SEED_MAIL_PASSWORD"])[0] == "OK"
+        assert imap.select("INBOX") == ("OK", [b"0"])
+        imap.send(b"idle-test IDLE\r\n")
+        assert imap.readline().startswith(b"+ ")
+        message = b"From: <sender@outside.example>\r\nSubject: Hello\r\nMessage-ID: <1@outside.example>\r\n\r\nHello\r\n"
+        with smtp:
+            smtp.ehlo("client.example")
+            smtp.mail("sender@outside.example")
+            assert smtp.rcpt("nobody@example.test")[0] == 550
+            assert smtp.rcpt("seed-mail@example.test")[0] == 250
+            assert smtp.data(message)[0] == 250
+        assert imap.readline() == b"* 1 EXISTS\r\n"
+        imap.send(b"DONE\r\n")
+        assert imap.readline().startswith(b"idle-test OK ")
+
+    while line := events.readline():
+        if line == b"event: state\n":
+            break
+    else:
+        raise AssertionError("JMAP push ended before the state update")
+    event = {}
+    while (line := events.readline().strip()):
+        name, value = line.split(b": ", 1)
+        event[name] = value
+    account = session["primaryAccounts"]["urn:ietf:params:jmap:mail"]
+    assert json.loads(event[b"data"]) == {"@type": "StateChange", "changed": {account: {"Email": "1"}}}
+    assert event[b"id"].decode() == account + ":1"
+    assert events.read() == b""
+
+request = urllib.request.Request(event_url, headers={
+    "Authorization": authorization,
+    "Last-Event-ID": account + ":0",
+})
+with urllib.request.urlopen(request, timeout=10) as replay:
+    assert replay.readline() == b"event: state\n"
+    assert b"StateChange" in replay.read()
+
+PYTHON
+
+scripts/himalaya-read-inbox.sh "127.0.0.1:$HAKU_IMAP_PORT" "$HAKU_SEED_MAIL_ADDRESS" Hello Hello
+
+python3 - <<'PYTHON'
+import base64
+import imaplib
+import os
+import urllib.error
+import urllib.request
+
+origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+credentials = os.environ["HAKU_SEED_MAIL_ADDRESS"] + ":" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
+authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
+
+def assert_jmap_sign_in_rejected(authorization):
+    request = urllib.request.Request(origin + "/.well-known/jmap", headers={"Authorization": authorization})
+    try:
+        urllib.request.urlopen(request, timeout=10).close()
+    except urllib.error.HTTPError as error:
+        assert error.code == 401
+    else:
+        raise AssertionError("JMAP sign-in unexpectedly succeeded")
+
+address = os.environ["HAKU_SEED_MAIL_ADDRESS"]
+bad_authorization = "Basic " + base64.b64encode((address + ":wrong").encode()).decode()
+for _ in range(2):
+    assert_jmap_sign_in_rejected(bad_authorization)
+with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) as imap:
+    for _ in range(3):
+        try:
+            imap.login(address, "wrong")
+        except imaplib.IMAP4.error as error:
+            assert "Invalid credentials" in str(error)
+        else:
+            raise AssertionError("IMAP sign-in unexpectedly succeeded")
+assert_jmap_sign_in_rejected(authorization)
 PYTHON
 
 # Read Compute's volume from a throwaway container: the service image has no shell.

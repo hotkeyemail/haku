@@ -11,5 +11,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Receive a message through Docker Compose
+      - name: Install Himalaya
+        run: |
+          curl --silent --show-error --fail --location --output "$RUNNER_TEMP/himalaya.tgz" \
+            https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.x86_64-linux.tgz
+          echo "508514408465f03578b36d2c57e7ad5bbcfd023193931d7524a3a36664a2128b  $RUNNER_TEMP/himalaya.tgz" \
+            | sha256sum --check
+          mkdir "$RUNNER_TEMP/himalaya"
+          tar --extract --gzip --file "$RUNNER_TEMP/himalaya.tgz" --directory "$RUNNER_TEMP/himalaya"
+          find "$RUNNER_TEMP/himalaya" -type f -name himalaya -exec dirname {} \; >>"$GITHUB_PATH"
+      - name: Receive a message and read it over IMAP through Docker Compose
         run: deploy/docker/test.sh
+
+  jmap-test-suite:
+    runs-on: ubuntu-latest
+    # The jmap-test-suite requires Mailbox/set, Email/import, and blob upload
+    # which are not yet implemented (see issue #12). This job is allowed to fail
+    # until those methods are implemented.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Block smee.io (used by push subscription tests)
+        run: |
+          echo "127.0.0.1 smee.io" | sudo tee -a /etc/hosts
+      - name: Run JMAP conformance test suite through Docker Compose
+        run: deploy/docker/jmap-test-suite.sh

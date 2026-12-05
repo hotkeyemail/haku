@@ -151,10 +151,12 @@ impl Compute {
         &self,
         access: &MailAccountAccess,
         name: String,
+        after_change: Option<u64>,
     ) -> MailboxRead {
         let request = ReadMailboxRequest {
             mail_account: access.clone(),
             name,
+            after_change,
         };
         let Ok(response) = self
             .call::<_, ReadMailboxResponse>(READ_MAILBOX_PATH, &request)
@@ -185,6 +187,7 @@ impl Compute {
                 id: mailbox.id,
                 uid_validity,
                 uid_next,
+                change_counter: mailbox.change_counter,
                 messages,
             })
         } else {
@@ -266,6 +269,9 @@ impl Compute {
         }
         if let Some(content_type) = client_headers.get(CONTENT_TYPE) {
             request = request.header(CONTENT_TYPE, content_type);
+        }
+        if let Some(id) = client_headers.get("last-event-id") {
+            request = request.header("last-event-id", id);
         }
         if let Some(origin) = origin {
             request = request.header(JMAP_ORIGIN_HEADER, origin);

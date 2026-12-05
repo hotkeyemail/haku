@@ -5,6 +5,7 @@ mod config;
 mod imap;
 mod jmap;
 mod routing;
+mod sign_in;
 mod smtp;
 mod tls;
 
@@ -58,11 +59,21 @@ async fn main() -> Result<()> {
             async move { smtp::serve(stream, peer.ip().to_canonical(), session, &routes, &tls).await }
         },
     ));
-    let jmap = axum::serve(jmap_listener, jmap::router(compute.clone(), origin));
-    tokio::spawn(accept(imap, "IMAP", move |stream, _peer| {
-        let compute = compute.clone();
-        async move { imap::serve(stream, &compute).await }
-    }));
+    let limits = sign_in::SignInLimits::default();
+    let jmap = axum::serve(
+        jmap_listener,
+        jmap::router(compute.clone(), origin, limits.clone())
+            .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    );
+    tokio::spawn(accept(
+        imap,
+        "IMAP",
+        move |stream, peer: std::net::SocketAddr| {
+            let compute = compute.clone();
+            let limits = limits.clone();
+            async move { imap::serve(stream, &compute, peer.ip(), &limits).await }
+        },
+    ));
     jmap.await.context("JMAP listener failed")?;
     Ok(())
 }

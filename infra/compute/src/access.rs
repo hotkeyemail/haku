@@ -71,6 +71,25 @@ pub(crate) async fn read_mailbox(
 ) -> Result<Json<ReadMailboxResponse>, StatusCode> {
     let Json(request) = request.map_err(|rejection| rejection.status())?;
     let (instance_id, mail_account_id) = parse_access(&request.mail_account)?;
+    if let Some(after) = request.after_change {
+        let mut hints = compute.mail_changes.subscribe();
+        let log = compute
+            .databases
+            .change_summary(instance_id, &mail_account_id, Some(after))
+            .await
+            .map_err(|_storage_error| internal_error("cannot read mailbox changes"))?;
+        if log.0 <= after {
+            let _elapsed = tokio::time::timeout(crate::changes::WAIT_TIMEOUT, async {
+                loop {
+                    match hints.recv().await {
+                        Ok(instance) if instance != instance_id => {}
+                        Ok(_) | Err(_) => break,
+                    }
+                }
+            })
+            .await;
+        }
+    }
     let contents = compute
         .databases
         .mailbox_contents(instance_id, &mail_account_id, &request.name)
@@ -81,6 +100,7 @@ pub(crate) async fn read_mailbox(
             id: contents.id,
             uid_validity: contents.uid_validity,
             uid_next: contents.uid_next,
+            change_counter: contents.change_counter,
             messages: contents
                 .messages
                 .into_iter()
@@ -156,7 +176,7 @@ fn parse_access(access: &MailAccountAccess) -> Result<(InstanceId, MailAccountId
 }
 
 /// Checks a password against a stored Argon2id hash; a malformed hash never matches.
-fn verify_password(password: &SecretString, hash: &str) -> bool {
+pub(crate) fn verify_password(password: &SecretString, hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|hash| {
         Argon2::default()
             .verify_password(password.expose_secret().as_bytes(), &hash)

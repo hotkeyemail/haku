@@ -41,9 +41,30 @@ the loopback JMAP port.
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project
-name, sends a message through Edge and checks that it reached the seeded INBOX,
-then removes the containers and volumes. It needs Docker, OpenSSL and Python 3.
+name, sends a message through Edge, waits for an IMAP IDLE update and reads
+the message with Himalaya. It then removes the containers and volumes. It
+needs Docker, OpenSSL, Python 3 and Himalaya 3.0.0.
 
 ```sh
 deploy/docker/test.sh
 ```
+
+## Outgoing mail (workaround)
+
+Haku Milestone 1 only receives mail; sending is implemented in Milestone 2.
+To send mail from clients configured against Haku (Thunderbird, Apple Mail,
+aerc, meli, etc.), configure the client's outgoing SMTP server to an external
+provider such as Gmail, Fastmail, or a transactional email service. Use the
+same email address for the account in Haku and the external SMTP server so
+replies thread correctly.
+
+- Thunderbird / Apple Mail: set the outgoing server to your external provider's
+  SMTP (e.g., `smtp.gmail.com:587` with STARTTLS) and authenticate with an app
+  password.
+- aerc: add an `outgoing` section to the account config pointing to the
+  external SMTP server.
+- meli: configure `smtp_*` settings in the account config for the external
+  provider.
+
+The seed mail account created by `seed` uses the password from
+`HAKU_SEED_MAIL_PASSWORD` for both IMAP and JMAP authentication.

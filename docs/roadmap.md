@@ -34,16 +34,14 @@ Open while building it:
 - [ ] TLS on the JMAP listener through Edge's shared certificate set once the listener exists ([architecture](architecture.md#routing)).
 - [ ] TLS on the IMAP listener, implicit and `STARTTLS`, with `LOGINDISABLED` until a connection is protected. Until then Edge serves IMAP in plain text and must listen on a private address ([architecture](architecture.md#imap-access)).
 - [ ] Message flags, so `\Seen` and the other system flags are stored and `STORE` works. Until then every message is reported unseen and `PERMANENTFLAGS` is empty.
-- [ ] New messages in a selected mailbox: `NOOP` and IDLE report messages delivered after `SELECT` ([architecture](architecture.md#imap-idle)). Until then a client sees them only when it selects the mailbox again.
-- [ ] Failed IMAP login limits in Edge by client address and by mail account ([architecture](architecture.md#imap-access)).
 - [ ] `SEARCH` and `UID SEARCH` over metadata and headers ([architecture](architecture.md#imap-access)).
 - [ ] Stored `ENVELOPE` and `BODYSTRUCTURE`, so listing a mailbox does not read every message object. Until then Edge fetches and parses each message the listing asks about.
 - [x] CORS policy on Edge for JMAP clients served from another origin ([ADR 0012](adr/0012-jmap-cors-allows-any-origin.md)).
 - [ ] Keywords on messages. Until they are stored, every Email has no keywords and Mailbox unread counts equal the totals.
 - [ ] JMAP reads beyond the first slice: the Email `headers` and `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
 - [ ] Enforcing `maxConcurrentRequests` and `maxConcurrentUpload`, which the session advertises.
-- [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time; and failed-login limits for JMAP like those for IMAP ([architecture](architecture.md#imap-access)).
-- [ ] Serving the upload and EventSource URLs the session already advertises.
+- [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
+- [ ] Serving the upload URL the session already advertises.
 - [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4).
 - [ ] A retry whose `Authentication-Results` header differs from the earlier attempt's stores a new message object for the recipients it adds. The delivery fingerprint covers the message as received, so it should then also pick the earlier attempt's object; the same holds once each attempt carries its own trace header.
 - [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.
@@ -51,8 +49,8 @@ Open while building it:
 - [ ] ARC verification and the `iprev` check, if filtering or forwarding needs them.
 - [ ] Memory use of IMAP responses for large messages, since the encoder works on in-memory values ([library research](research/mail-protocol-libraries.md)).
 - [ ] IMAP extensions beyond IMAP4rev1 and IDLE: only those Thunderbird and Apple Mail prove to need ([architecture](architecture.md#imap-access)).
-- [ ] The documented workaround for the clients' outgoing server while Haku cannot send.
-- [ ] The pinned `jmap-test-suite` commit and its list of expected failures. The suite has no license, so it is pinned, not vendored ([JMAP research](research/jmap.md)).
+- [x] The documented workaround for the clients' outgoing server while Haku cannot send (in [Compose README](../deploy/docker/README.md#outgoing-mail-workaround)).
+- [x] The pinned `jmap-test-suite` commit (`0f2c117`) and its list of expected failures. The suite has no license, so it is pinned, not vendored ([JMAP research](research/jmap.md)). CI job added; requires Mailbox/set, Email/import, and blob upload (issue #12) to run past seeding.
 
 ## Before real users
 

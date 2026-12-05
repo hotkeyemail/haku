@@ -225,6 +225,8 @@ pub struct ReadMailboxRequest {
     pub mail_account: MailAccountAccess,
     /// The mailbox name, with INBOX in capitals.
     pub name: String,
+    /// Wait for a change after this counter before returning a snapshot, when set.
+    pub after_change: Option<u64>,
 }
 
 /// The answer to a [`ReadMailboxRequest`].
@@ -243,6 +245,8 @@ pub struct MailboxContents {
     pub uid_validity: u32,
     /// The UID the next message will get.
     pub uid_next: u32,
+    /// The persisted change counter of the mail account at this snapshot.
+    pub change_counter: u64,
     /// The messages in ascending UID order.
     pub messages: Vec<MailboxMessage>,
 }
@@ -289,3 +293,9 @@ pub const MAIL_AUTHORIZATION_HEADER: &str = "haku-mail-authorization";
 
 /// The header naming the public origin clients reach Edge at, for the URLs in the session.
 pub const JMAP_ORIGIN_HEADER: &str = "haku-jmap-origin";
+
+/// The challenge sent with HTTP 401 for a JMAP sign-in.
+pub const JMAP_BASIC_CHALLENGE: &str = r#"Basic realm="Haku", charset="UTF-8""#;
+
+/// The Edge operation that streams JMAP state changes.
+pub const JMAP_EVENT_SOURCE_PATH: &str = "/internal/jmap/eventsource";

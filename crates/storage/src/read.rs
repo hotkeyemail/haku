@@ -459,6 +459,37 @@ impl InstanceDatabases {
         })
     }
 
+    /// Reads the current counter and the types changed after the given state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened, migrated or read.
+    pub async fn change_summary(
+        &self,
+        instance_id: InstanceId,
+        mail_account_id: &MailAccountId,
+        since: Option<u64>,
+    ) -> Result<(u64, Vec<String>), ReadMailError> {
+        let mut connection = self.open(instance_id).await?;
+        let mut transaction = connection.begin().await?;
+        let current = change_counter(&mut transaction, mail_account_id).await?;
+        let types = if let Some(since) = since.filter(|since| *since < current) {
+            let since =
+                i64::try_from(since).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+            sqlx::query_scalar(
+                "SELECT DISTINCT data_type FROM changes WHERE mail_account_id = ? AND change > ?",
+            )
+            .bind(mail_account_id.as_str())
+            .bind(since)
+            .fetch_all(&mut *transaction)
+            .await?
+        } else {
+            Vec::new()
+        };
+        transaction.commit().await?;
+        Ok((current, types))
+    }
+
     /// Returns the mail account's messages that match the query, in its order.
     ///
     /// # Errors

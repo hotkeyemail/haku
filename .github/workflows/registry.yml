@@ -34,16 +34,7 @@ jobs:
       - run: bun run --filter @haku/api typecheck
       - run: rustup toolchain install --no-self-update
       - run: cargo build --locked --bin haku-compute --bin haku-edge
-      - name: Install Himalaya
-        run: |
-          curl --silent --show-error --fail --location --output "$RUNNER_TEMP/himalaya.tgz" \
-            https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.x86_64-linux.tgz
-          echo "508514408465f03578b36d2c57e7ad5bbcfd023193931d7524a3a36664a2128b  $RUNNER_TEMP/himalaya.tgz" \
-            | sha256sum --check
-          mkdir "$RUNNER_TEMP/himalaya"
-          tar --extract --gzip --file "$RUNNER_TEMP/himalaya.tgz" --directory "$RUNNER_TEMP/himalaya"
-          find "$RUNNER_TEMP/himalaya" -type f -name himalaya -exec dirname {} \; >>"$GITHUB_PATH"
-      - name: Provision through Compute, receive through Edge and read over IMAP
+      - name: Provision through Compute, receive through Edge and read over JMAP
         run: |
           bun run --filter @haku/api db:migrate
           psql "$HAKU_REGISTRY_URL" -v ON_ERROR_STOP=1 \
@@ -141,7 +132,6 @@ jobs:
           assert stored.read_bytes().startswith(b"Authentication-Results:")
           assert stored.read_bytes().endswith(message)
           PYTHON
-          scripts/himalaya-read-inbox.sh 127.0.0.1:1143 seed-mail@example.test Hello "Delivered by SMTP"
           python3 - <<'PYTHON'
           import base64
           import json

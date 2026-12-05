@@ -13,6 +13,8 @@ pub struct MailboxContents {
     pub uid_validity: u32,
     /// The UID the next message will get.
     pub uid_next: u32,
+    /// The persisted change counter of the mail account at this snapshot.
+    pub change_counter: u64,
     /// The messages in ascending UID order.
     pub messages: Vec<MailboxEntry>,
 }
@@ -68,14 +70,16 @@ impl InstanceDatabases {
     ) -> Result<Option<MailboxContents>, ReadMailboxError> {
         let mut connection = self.open(instance_id).await?;
         let mut transaction = sqlx::Connection::begin(&mut connection).await?;
-        let Some((id, uid_validity, uid_next)) = sqlx::query_as::<_, (String, i64, i64)>(
-            "SELECT id, uid_validity, uid_next FROM mailboxes
-             WHERE mail_account_id = ? AND name = ?",
-        )
-        .bind(mail_account_id.as_str())
-        .bind(name)
-        .fetch_optional(&mut *transaction)
-        .await?
+        let Some((id, uid_validity, uid_next, change_counter)) =
+            sqlx::query_as::<_, (String, i64, i64, i64)>(
+                "SELECT b.id, b.uid_validity, b.uid_next, a.change_counter
+             FROM mailboxes b JOIN mail_accounts a ON a.id = b.mail_account_id
+             WHERE b.mail_account_id = ? AND b.name = ?",
+            )
+            .bind(mail_account_id.as_str())
+            .bind(name)
+            .fetch_optional(&mut *transaction)
+            .await?
         else {
             return Ok(None);
         };
@@ -105,6 +109,7 @@ impl InstanceDatabases {
             id,
             uid_validity: u32::try_from(uid_validity).map_err(|_uid_error| invalid())?,
             uid_next: u32::try_from(uid_next).map_err(|_uid_error| invalid())?,
+            change_counter: u64::try_from(change_counter).map_err(|_invalid| invalid())?,
             messages,
         }))
     }

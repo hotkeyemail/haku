@@ -1,27 +1,33 @@
 //! JMAP over HTTP: Edge passes each request whole to Compute and relays the answer.
 //!
-//! Edge does not read credentials or request bodies; Compute signs the
-//! client in and executes the request. Edge adds the CORS headers that let
+//! Edge reads the sign-in name for rate limiting; Compute verifies the
+//! credentials and executes the request. Edge adds the CORS headers that let
 //! a web client on another origin call the API ([ADR 0012]).
 //!
 //! [ADR 0012]: ../../../docs/adr/0012-jmap-cors-allows-any-origin.md
 
+use std::net::SocketAddr;
+
 use axum::{
     Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, Request, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Request, State},
     http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use haku_contract::{JMAP_API_PATH, JMAP_DOWNLOAD_PATH, JMAP_SESSION_PATH};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use haku_contract::{
+    JMAP_API_PATH, JMAP_BASIC_CHALLENGE, JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH,
+    JMAP_SESSION_PATH,
+};
 use haku_protocol::jmap::{
     Limits,
-    session::{API_PATH, DOWNLOAD_PATH, WELL_KNOWN_PATH},
+    session::{API_PATH, DOWNLOAD_PATH, EVENT_SOURCE_PATH, WELL_KNOWN_PATH},
 };
 
-use crate::compute::Compute;
+use crate::{compute::Compute, sign_in::SignInLimits};
 
 /// Response headers relayed from Compute to the client.
 const RELAYED_HEADERS: [HeaderName; 4] = [
@@ -42,7 +48,7 @@ struct Jmap {
 }
 
 /// The JMAP routes, calling Compute and naming `origin` as the public origin in sessions.
-pub(crate) fn router(compute: Compute, origin: HeaderValue) -> Router {
+pub(crate) fn router(compute: Compute, origin: HeaderValue, limits: SignInLimits) -> Router {
     let request_limit = usize::try_from(Limits::DEFAULT.max_size_request).unwrap_or(usize::MAX);
     Router::new()
         .route(WELL_KNOWN_PATH, get(session))
@@ -51,8 +57,44 @@ pub(crate) fn router(compute: Compute, origin: HeaderValue) -> Router {
             post(api).layer(DefaultBodyLimit::max(request_limit)),
         )
         .route(&format!("{DOWNLOAD_PATH}/{{*blob}}"), get(download))
+        .route(EVENT_SOURCE_PATH, get(event_source))
         .with_state(Jmap { compute, origin })
+        .layer(middleware::from_fn_with_state(limits, limit_sign_in))
         .layer(middleware::from_fn(cors))
+}
+
+async fn limit_sign_in(
+    State(limits): State<SignInLimits>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Some(authorization) = request.headers().get(header::AUTHORIZATION) else {
+        return next.run(request).await;
+    };
+    let username = basic_username(authorization);
+    let Some(attempt) = limits.begin(peer.ip(), username.as_deref()) else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, JMAP_BASIC_CHALLENGE)],
+        )
+            .into_response();
+    };
+    let response = next.run(request).await;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        attempt.rejected();
+    }
+    response
+}
+
+fn basic_username(authorization: &HeaderValue) -> Option<String> {
+    let (scheme, encoded) = authorization.to_str().ok()?.trim().split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let decoded = STANDARD.decode(encoded.trim()).ok()?;
+    let (username, _password) = std::str::from_utf8(&decoded).ok()?.split_once(':')?;
+    Some(username.to_owned())
 }
 
 async fn session(State(jmap): State<Jmap>, headers: HeaderMap) -> Response {
@@ -73,6 +115,18 @@ async fn api(State(jmap): State<Jmap>, headers: HeaderMap, body: Bytes) -> Respo
     relay(
         jmap.compute
             .jmap(Method::POST, JMAP_API_PATH, &headers, None, body)
+            .await,
+    )
+}
+
+async fn event_source(State(jmap): State<Jmap>, uri: Uri, headers: HeaderMap) -> Response {
+    let path = uri.query().map_or_else(
+        || JMAP_EVENT_SOURCE_PATH.to_owned(),
+        |query| format!("{JMAP_EVENT_SOURCE_PATH}?{query}"),
+    );
+    relay(
+        jmap.compute
+            .jmap(Method::GET, &path, &headers, None, Bytes::new())
             .await,
     )
 }
@@ -214,10 +268,17 @@ mod tests {
         let application = super::router(
             compute,
             HeaderValue::from_static("https://mail.example.test"),
+            crate::sign_in::SignInLimits::default(),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://{}", listener.local_addr()?);
-        tokio::spawn(async move { axum::serve(listener, application).await });
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                application.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+        });
         Ok((url, seen))
     }
 
