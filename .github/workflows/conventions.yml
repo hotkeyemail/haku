@@ -31,4 +31,5 @@ jobs:
       - name: PR title
         env:
           TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n\nSigned-off-by: CI <ci@localhost>\n' "$TITLE" | bunx commitlint
+        run: |
+          printf '%s\n\nSigned-off-by: CI <ci@localhost>\n' "$TITLE" | bunx commitlint
