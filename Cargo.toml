@@ -23,10 +23,12 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc", "pass
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
+haku-auth = { path = "crates/auth" }
 haku-core = { path = "crates/core" }
 haku-contract = { path = "crates/contract" }
 haku-protocol = { path = "crates/protocol" }
 haku-storage = { path = "crates/storage" }
+mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs"] }
 mail-parser = { version = "1", default-features = false, features = ["full_encoding"] }
 memchr = "2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }

@@ -40,6 +40,7 @@ struct Compute {
     databases: InstanceDatabases,
     message_storage: MessageStorage,
     max_message_size: u64,
+    authenticator: haku_auth::Authenticator,
 }
 
 #[tokio::main]
@@ -59,6 +60,8 @@ async fn main() -> Result<()> {
         message_storage: MessageStorage::new(config.instance_directory.join("messages")),
         databases: InstanceDatabases::new(config.instance_directory),
         max_message_size: config.max_message_size,
+        authenticator: haku_auth::Authenticator::from_system()
+            .context("cannot read the system DNS configuration")?,
     });
     let control_plane = Router::new()
         .route(

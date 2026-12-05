@@ -1,11 +1,12 @@
 //! The internal Compute API, as Edge calls it.
 
-use std::io;
+use std::{io, net::IpAddr};
 
 use futures_util::stream;
 use haku_contract::{
-    CHECK_RECIPIENT_PATH, CheckRecipientRequest, CheckRecipientResponse, DELIVER_MESSAGE_PATH,
-    RECIPIENTS_HEADER, RecipientCheck,
+    CHECK_RECIPIENT_PATH, CLIENT_IP_HEADER, CheckRecipientRequest, CheckRecipientResponse,
+    DELIVER_MESSAGE_PATH, HELO_HEADER, MAIL_FROM_HEADER, RECEIVED_BY_HEADER, RECIPIENTS_HEADER,
+    RecipientCheck,
 };
 use haku_core::email_address::EmailAddress;
 use haku_protocol::smtp::RecipientStatus;
@@ -22,6 +23,16 @@ pub(crate) struct Compute {
     client: Client,
     url: Url,
     secret: SecretString,
+}
+
+/// The SMTP details sent with a message, which Compute checks SPF, DKIM and DMARC against.
+#[derive(Debug)]
+pub(crate) struct Envelope<'a> {
+    pub(crate) client_ip: IpAddr,
+    pub(crate) received_by: &'a str,
+    pub(crate) helo: &'a str,
+    pub(crate) mail_from: &'a str,
+    pub(crate) recipients: &'a [EmailAddress],
 }
 
 /// A message being streamed to Compute.
@@ -68,8 +79,8 @@ impl Compute {
         }
     }
 
-    /// Starts streaming a message for these recipients to Compute.
-    pub(crate) fn upload(&self, recipients: &[EmailAddress]) -> Upload {
+    /// Starts streaming a message with its SMTP details to Compute.
+    pub(crate) fn upload(&self, envelope: &Envelope<'_>) -> Upload {
         let (parts, receiver) = mpsc::channel(UPLOAD_QUEUE_LENGTH);
         let body = Body::wrap_stream(stream::unfold(receiver, |mut receiver| async move {
             receiver.recv().await.map(|part| (part, receiver))
@@ -80,12 +91,17 @@ impl Compute {
             .header(AUTHORIZATION, self.authorization())
             .header(
                 RECIPIENTS_HEADER,
-                recipients
+                envelope
+                    .recipients
                     .iter()
                     .map(EmailAddress::as_str)
                     .collect::<Vec<_>>()
                     .join(","),
             )
+            .header(CLIENT_IP_HEADER, envelope.client_ip.to_string())
+            .header(RECEIVED_BY_HEADER, envelope.received_by)
+            .header(HELO_HEADER, envelope.helo)
+            .header(MAIL_FROM_HEADER, envelope.mail_from)
             .body(body);
         let response = tokio::spawn(async move {
             match request

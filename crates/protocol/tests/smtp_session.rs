@@ -58,6 +58,8 @@ fn open_transaction(session: &mut Session) {
     let events = feed(session, "DATA\r\n");
     assert_eq!(code(&replies(&events)[0]), "354");
     assert!(events.contains(&Event::MessageStarted {
+        helo: "client.example".to_owned(),
+        mail_from: "sender@outside.example".to_owned(),
         recipients: vec![address("mail@example.test")],
     }));
 }

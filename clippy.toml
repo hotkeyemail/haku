@@ -2,8 +2,10 @@ cognitive-complexity-threshold = 15
 
 # tracing-attributes still builds on syn 2 while other proc macros use syn 3.
 # Cargo also resolves the disabled rustls ring provider's getrandom and
-# windows-sys. cargo-deny still rejects duplicates in the active graph.
-allowed-duplicate-crates = ["getrandom", "syn", "windows-sys"]
+# windows-sys. aws-lc-rs, through mail-auth's resolver, uses untrusted 0.7
+# while rustls-webpki uses 0.9. cargo-deny still rejects other duplicates in the
+# active graph.
+allowed-duplicate-crates = ["getrandom", "syn", "untrusted", "windows-sys"]
 
 # These restriction lints are enabled by the portable crates.
 disallowed-types = [

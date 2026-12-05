@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    net::IpAddr,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -12,8 +13,10 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
 };
+use haku_auth::Envelope;
 use haku_contract::{
-    CheckRecipientRequest, CheckRecipientResponse, RECIPIENTS_HEADER, RecipientCheck,
+    CLIENT_IP_HEADER, CheckRecipientRequest, CheckRecipientResponse, HELO_HEADER, MAIL_FROM_HEADER,
+    RECEIVED_BY_HEADER, RECIPIENTS_HEADER, RecipientCheck,
 };
 use haku_core::{email_address::EmailAddress, message::MessageId};
 use haku_storage::{InstanceId, MessageObjectKey, NewMessage};
@@ -58,6 +61,7 @@ pub(crate) async fn deliver_message(
     body: Body,
 ) -> Result<StatusCode, StatusCode> {
     let recipients = recipients(&headers).ok_or(StatusCode::BAD_REQUEST)?;
+    let smtp = SmtpDetails::from_headers(&headers).ok_or(StatusCode::BAD_REQUEST)?;
     let limit = usize::try_from(compute.max_message_size).unwrap_or(usize::MAX);
     // An aborted upload ends the body with an error, so a partial message is never stored.
     let message = to_bytes(body, limit)
@@ -68,6 +72,12 @@ pub(crate) async fn deliver_message(
         .ok()
         .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
         .ok_or_else(|| internal_error("system clock is before the Unix epoch"))?;
+    // A DNS failure is recorded as a temporary error, and nothing is rejected on the results.
+    let authentication_results = compute
+        .authenticator
+        .authentication_results(&smtp.received_by, smtp.envelope(), &message)
+        .await;
+    let message = [authentication_results.as_bytes(), &message].concat();
     let metadata = ThreadingHeaders::parse(&message);
     let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
     for recipient in &recipients {
@@ -132,6 +142,36 @@ fn new_message_id() -> Result<MessageId, StatusCode> {
     ))
 }
 
+/// The SMTP details Edge sends with a message.
+#[derive(Debug, Eq, PartialEq)]
+struct SmtpDetails {
+    client_ip: IpAddr,
+    received_by: String,
+    helo: String,
+    mail_from: String,
+}
+
+impl SmtpDetails {
+    fn from_headers(headers: &HeaderMap) -> Option<Self> {
+        let text =
+            |name: &str| -> Option<String> { Some(headers.get(name)?.to_str().ok()?.to_owned()) };
+        Some(Self {
+            client_ip: text(CLIENT_IP_HEADER)?.parse().ok()?,
+            received_by: text(RECEIVED_BY_HEADER)?,
+            helo: text(HELO_HEADER)?,
+            mail_from: text(MAIL_FROM_HEADER)?,
+        })
+    }
+
+    fn envelope(&self) -> Envelope<'_> {
+        Envelope {
+            client_ip: self.client_ip,
+            helo: &self.helo,
+            mail_from: &self.mail_from,
+        }
+    }
+}
+
 /// Parses the recipients header: 1 to [`MAX_RECIPIENTS`] addresses separated by commas.
 fn recipients(headers: &HeaderMap) -> Option<Vec<EmailAddress>> {
     let value = headers.get(RECIPIENTS_HEADER)?.to_str().ok()?;
@@ -184,10 +224,38 @@ impl ThreadingHeaders {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::{HeaderMap, HeaderValue};
-    use haku_contract::RECIPIENTS_HEADER;
+    use std::net::Ipv4Addr;
 
-    use super::{ThreadingHeaders, recipients};
+    use axum::http::{HeaderMap, HeaderValue};
+    use haku_contract::{
+        CLIENT_IP_HEADER, HELO_HEADER, MAIL_FROM_HEADER, RECEIVED_BY_HEADER, RECIPIENTS_HEADER,
+    };
+
+    use super::{SmtpDetails, ThreadingHeaders, recipients};
+
+    #[test]
+    fn smtp_details_need_every_header_and_a_valid_ip() {
+        let mut headers = HeaderMap::new();
+        headers.insert(CLIENT_IP_HEADER, HeaderValue::from_static("192.0.2.1"));
+        headers.insert(
+            RECEIVED_BY_HEADER,
+            HeaderValue::from_static("mx.example.test"),
+        );
+        headers.insert(HELO_HEADER, HeaderValue::from_static("client.example"));
+        assert!(SmtpDetails::from_headers(&headers).is_none());
+        headers.insert(MAIL_FROM_HEADER, HeaderValue::from_static(""));
+        assert_eq!(
+            SmtpDetails::from_headers(&headers),
+            Some(SmtpDetails {
+                client_ip: Ipv4Addr::new(192, 0, 2, 1).into(),
+                received_by: "mx.example.test".to_owned(),
+                helo: "client.example".to_owned(),
+                mail_from: String::new(),
+            })
+        );
+        headers.insert(CLIENT_IP_HEADER, HeaderValue::from_static("not an ip"));
+        assert!(SmtpDetails::from_headers(&headers).is_none());
+    }
 
     #[test]
     fn threading_headers_collect_reply_references_once() {

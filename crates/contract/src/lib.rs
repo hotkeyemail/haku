@@ -35,6 +35,20 @@ pub const DELIVER_MESSAGE_PATH: &str = "/internal/messages";
 /// Dot-atom addresses, the only form Compute accepts, cannot contain a comma.
 pub const RECIPIENTS_HEADER: &str = "haku-recipients";
 
+/// The header carrying the SMTP client's IP address.
+pub const CLIENT_IP_HEADER: &str = "haku-client-ip";
+
+/// The header carrying the domain the client gave in `EHLO` or `HELO`.
+pub const HELO_HEADER: &str = "haku-helo";
+
+/// The header carrying the `MAIL FROM` address, empty for the null reverse-path.
+pub const MAIL_FROM_HEADER: &str = "haku-mail-from";
+
+/// The header carrying the name of the Edge host that received the message.
+///
+/// Compute records it as the `authserv-id` of the `Authentication-Results` header (RFC 8601 section 2.5).
+pub const RECEIVED_BY_HEADER: &str = "haku-received-by";
+
 /// Largest message accepted by default, overridden by `HAKU_MAX_MESSAGE_SIZE`.
 pub const DEFAULT_MAX_MESSAGE_SIZE: u64 = 25 * 1024 * 1024;
 

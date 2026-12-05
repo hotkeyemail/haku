@@ -22,7 +22,7 @@ async fn main() -> Result<()> {
         .await
         .context("cannot listen on HAKU_EDGE_SMTP_BIND")?;
     loop {
-        let (stream, _peer) = match listener.accept().await {
+        let (stream, peer) = match listener.accept().await {
             Ok(connection) => connection,
             Err(error) => {
                 tracing::warn!(%error, "cannot accept an SMTP connection");
@@ -32,7 +32,9 @@ async fn main() -> Result<()> {
         let compute = compute.clone();
         let session = session.clone();
         tokio::spawn(async move {
-            if let Err(error) = smtp::serve(stream, session, &compute).await {
+            if let Err(error) =
+                smtp::serve(stream, peer.ip().to_canonical(), session, &compute).await
+            {
                 tracing::debug!(%error, "SMTP connection ended with an error");
             }
         });

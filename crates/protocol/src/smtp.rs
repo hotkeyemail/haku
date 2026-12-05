@@ -38,6 +38,10 @@ pub enum Event {
     CheckRecipient(EmailAddress),
     /// A message for these recipients begins; its data follows.
     MessageStarted {
+        /// The domain the client gave in `EHLO` or `HELO`.
+        helo: String,
+        /// The `MAIL FROM` address, empty for the null reverse-path.
+        mail_from: String,
         /// The recipients accepted in this transaction.
         recipients: Vec<EmailAddress>,
     },
@@ -72,6 +76,8 @@ pub struct Session {
     events: VecDeque<Event>,
     state: State,
     greeted: bool,
+    helo: String,
+    mail_from: String,
     transaction: Option<Vec<EmailAddress>>,
 }
 
@@ -110,6 +116,8 @@ impl Session {
             events: VecDeque::new(),
             state: State::Command,
             greeted: false,
+            helo: String::new(),
+            mail_from: String::new(),
             transaction: None,
         }
     }
@@ -226,14 +234,17 @@ impl Session {
             ) => return self.reply("501 5.5.4 Syntax error"),
         };
         match request {
-            Request::Ehlo { .. } => self.ehlo(),
-            Request::Helo { .. } => {
+            Request::Ehlo { host } => self.ehlo(&host),
+            Request::Helo { host } => {
                 self.greeted = true;
+                self.helo = host.into_owned();
                 self.transaction = None;
                 let reply = format!("250 {}", self.config.hostname);
                 self.reply(&reply);
             }
-            Request::Mail { from } => self.mail(u64::try_from(from.size).unwrap_or(u64::MAX)),
+            Request::Mail { from } => {
+                self.mail(u64::try_from(from.size).unwrap_or(u64::MAX), &from.address);
+            }
             Request::Rcpt { to } => self.rcpt(&to.address),
             Request::Data => self.data(),
             Request::Rset => {
@@ -258,8 +269,9 @@ impl Session {
         }
     }
 
-    fn ehlo(&mut self) {
+    fn ehlo(&mut self, host: &str) {
         self.greeted = true;
+        host.clone_into(&mut self.helo);
         self.transaction = None;
         let reply = format!(
             "250-{}\r\n250-SIZE {}\r\n250-8BITMIME\r\n250 ENHANCEDSTATUSCODES",
@@ -268,7 +280,7 @@ impl Session {
         self.reply(&reply);
     }
 
-    fn mail(&mut self, declared_size: u64) {
+    fn mail(&mut self, declared_size: u64, from: &str) {
         if !self.greeted {
             self.reply("503 5.5.1 Send EHLO or HELO first");
         } else if self.transaction.is_some() {
@@ -277,6 +289,7 @@ impl Session {
             self.reply("552 5.3.4 Message exceeds the size limit");
         } else {
             self.transaction = Some(Vec::new());
+            from.clone_into(&mut self.mail_from);
             self.reply("250 2.1.0 Sender OK");
         }
     }
@@ -307,7 +320,11 @@ impl Session {
             Some(recipients) => {
                 let recipients = recipients.clone();
                 self.reply("354 Start mail input; end with <CRLF>.<CRLF>");
-                self.events.push_back(Event::MessageStarted { recipients });
+                self.events.push_back(Event::MessageStarted {
+                    helo: self.helo.clone(),
+                    mail_from: self.mail_from.clone(),
+                    recipients,
+                });
                 self.state = State::Data(Data {
                     receiver: DataReceiver::new(),
                     size: 0,
