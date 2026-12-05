@@ -19,7 +19,7 @@ use haku_contract::{
     RECEIVED_BY_HEADER, RECIPIENTS_HEADER, RecipientCheck,
 };
 use haku_core::{email_address::EmailAddress, message::MessageId};
-use haku_storage::{InstanceId, MessageObjectKey, NewMessage};
+use haku_storage::{DeliveryFingerprint, InstanceId, MessageObjectKey, NewMessage};
 use mail_parser::MessageParser;
 
 use crate::{Compute, internal_error};
@@ -77,6 +77,8 @@ pub(crate) async fn deliver_message(
         .authenticator
         .authentication_results(&smtp.received_by, smtp.envelope(), &message)
         .await;
+    // A retry is recognised by the message as received, since its results can differ.
+    let fingerprint = DeliveryFingerprint::of(&message);
     let message = [authentication_results.as_bytes(), &message].concat();
     let metadata = ThreadingHeaders::parse(&message);
     let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
@@ -100,6 +102,7 @@ pub(crate) async fn deliver_message(
         let new_message = NewMessage {
             id: new_message_id()?,
             message_object,
+            fingerprint: fingerprint.clone(),
             size: u64::try_from(message.len()).unwrap_or(u64::MAX),
             received_at,
             subject: metadata.subject.clone(),

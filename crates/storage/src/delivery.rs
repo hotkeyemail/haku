@@ -8,13 +8,19 @@ use haku_core::{
 use sqlx::{Connection, SqliteConnection};
 use uuid::Uuid;
 
-use crate::{InstanceDatabases, InstanceId, MessageObjectKey};
+use crate::{DeliveryFingerprint, InstanceDatabases, InstanceId, MessageObjectKey};
 
 /// How many times a delivery rereads and retries after another write moved the change counter.
 ///
 /// Each conflict means another write to the same mail account committed, so
 /// this bounds the deliveries one message can lose to during a burst.
 const MAX_DELIVERY_ATTEMPTS: usize = 64;
+
+/// How long a sender's retry is recognised as the same delivery, in seconds.
+///
+/// Senders give up after 4 to 5 days (RFC 5321 section 4.5.4.1), so a
+/// message with the same fingerprint later than this is a new message.
+const RETRY_WINDOW: i64 = 5 * 24 * 60 * 60;
 
 /// A received message to store for one mail account.
 #[derive(Clone, Debug)]
@@ -23,6 +29,8 @@ pub struct NewMessage {
     pub id: MessageId,
     /// The message object already stored in the instance's message storage.
     pub message_object: MessageObjectKey,
+    /// Recognises the same message when the sender retries a partial delivery.
+    pub fingerprint: DeliveryFingerprint,
     /// Size of the message object in octets.
     pub size: u64,
     /// When the message was received, in seconds since the Unix epoch.
@@ -67,7 +75,9 @@ impl InstanceDatabases {
     ///
     /// The UID, the message rows and the change log entry are written in one
     /// atomic batch guarded by the change counter, and the batch is retried
-    /// with fresh reads if another write committed first. Returns `None` when
+    /// with fresh reads if another write committed first. A message with the
+    /// same fingerprint received within the retry window is a sender's retry:
+    /// the earlier copy is returned and nothing is written. Returns `None` when
     /// the instance has no mail account with this address.
     ///
     /// # Errors
@@ -85,6 +95,12 @@ impl InstanceDatabases {
             let Some(snapshot) = read_snapshot(&mut connection, recipient, message).await? else {
                 return Ok(None);
             };
+            // The batch's guard on the change counter keeps this check valid until it commits.
+            if let Some(stored) =
+                find_earlier_attempt(&mut connection, &snapshot.mail_account_id, message).await?
+            {
+                return Ok(Some(stored));
+            }
             if let Some(stored) = write_batch(&mut connection, &snapshot, message).await? {
                 return Ok(Some(stored));
             }
@@ -120,6 +136,44 @@ async fn read_snapshot(
         inbox_id,
         uid_next,
         thread_id,
+    }))
+}
+
+/// Finds the copy an earlier attempt at delivering this message stored.
+async fn find_earlier_attempt(
+    connection: &mut SqliteConnection,
+    mail_account_id: &str,
+    message: &NewMessage,
+) -> Result<Option<StoredMessage>, sqlx::Error> {
+    let Some((id, thread_id, uid, change)) = sqlx::query_as::<_, (String, String, i64, i64)>(
+        "SELECT m.id, m.thread_id, b.uid, b.change
+         FROM messages m
+         JOIN mailbox_messages b ON b.message_id = m.id
+         JOIN mailboxes x ON x.id = b.mailbox_id AND x.role = 'inbox'
+         WHERE m.mail_account_id = ? AND m.delivery_fingerprint = ? AND m.received_at >= ?
+         ORDER BY m.rowid LIMIT 1",
+    )
+    .bind(mail_account_id)
+    .bind(message.fingerprint.as_str())
+    .bind(message.received_at.saturating_sub(RETRY_WINDOW))
+    .fetch_optional(&mut *connection)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let decode = |error| sqlx::Error::Decode(Box::new(error));
+    let id = MessageId::from(Uuid::parse_str(&id).map_err(decode)?);
+    let thread_id = ThreadId::from(Uuid::parse_str(&thread_id).map_err(decode)?);
+    let uid = u32::try_from(uid)
+        .ok()
+        .and_then(Uid::new)
+        .ok_or_else(|| sqlx::Error::Protocol("UID outside the IMAP range".into()))?;
+    let change = u64::try_from(change).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+    Ok(Some(StoredMessage {
+        id,
+        thread_id,
+        uid,
+        change,
     }))
 }
 
@@ -191,8 +245,9 @@ async fn write_batch(
     let size = i64::try_from(message.size).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
     sqlx::query(
         "INSERT INTO messages (id, mail_account_id, thread_id, message_object, size,
-                               received_at, subject, base_subject, header_message_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               received_at, subject, base_subject, header_message_id,
+                               delivery_fingerprint)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&message_id)
     .bind(&snapshot.mail_account_id)
@@ -203,6 +258,7 @@ async fn write_batch(
     .bind(message.subject.as_deref())
     .bind(base_subject(message.subject.as_deref().unwrap_or_default()))
     .bind(message.header_message_id.as_deref())
+    .bind(message.fingerprint.as_str())
     .execute(&mut *transaction)
     .await?;
     for key in thread_keys(message) {
