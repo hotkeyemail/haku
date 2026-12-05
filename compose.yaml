@@ -100,6 +100,8 @@ services:
       HAKU_EDGE_IMAP_BIND: 0.0.0.0:1143
       HAKU_TLS_CERTIFICATE: /certificates/chain.pem
       HAKU_TLS_KEY: /certificates/key.pem
+      HAKU_EDGE_JMAP_BIND: 0.0.0.0:8080
+      HAKU_EDGE_JMAP_ORIGIN: ${HAKU_EDGE_JMAP_ORIGIN:?set HAKU_EDGE_JMAP_ORIGIN}
       HAKU_EDGE_HOSTNAME: ${HAKU_EDGE_HOSTNAME:?set HAKU_EDGE_HOSTNAME}
       HAKU_COMPUTE_URL: http://compute:8081
       HAKU_EDGE_SECRET: ${HAKU_EDGE_SECRET:?set HAKU_EDGE_SECRET}
@@ -107,6 +109,7 @@ services:
     ports:
       - ${HAKU_SMTP_PORT:-25}:2525
       - 127.0.0.1:${HAKU_IMAP_PORT:-1143}:1143
+      - 127.0.0.1:${HAKU_JMAP_PORT:-8080}:8080
     volumes:
       - ${HAKU_TLS_DIRECTORY:?set HAKU_TLS_DIRECTORY}:/certificates:ro
     depends_on:

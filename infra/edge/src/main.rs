@@ -3,12 +3,14 @@
 mod compute;
 mod config;
 mod imap;
+mod jmap;
 mod smtp;
 mod tls;
 
 use std::future::Future;
 
 use anyhow::{Context, Result};
+use axum::http::HeaderValue;
 use haku_protocol::smtp::SessionConfig;
 use tokio::net::{TcpListener, TcpStream};
 
@@ -37,6 +39,11 @@ async fn main() -> Result<()> {
     let imap = TcpListener::bind(config.imap_bind)
         .await
         .context("cannot listen on HAKU_EDGE_IMAP_BIND")?;
+    let jmap_listener = TcpListener::bind(config.jmap_bind)
+        .await
+        .context("cannot listen on HAKU_EDGE_JMAP_BIND")?;
+    let origin = HeaderValue::from_str(&config.jmap_origin)
+        .context("HAKU_EDGE_JMAP_ORIGIN must be a valid header value")?;
     let smtp_compute = compute.clone();
     tokio::spawn(accept(smtp, "SMTP", move |stream| {
         let compute = smtp_compute.clone();
@@ -44,11 +51,12 @@ async fn main() -> Result<()> {
         let tls = tls.clone();
         async move { smtp::serve(stream, session, &compute, &tls).await }
     }));
-    accept(imap, "IMAP", move |stream| {
+    let jmap = axum::serve(jmap_listener, jmap::router(compute.clone(), origin));
+    tokio::spawn(accept(imap, "IMAP", move |stream| {
         let compute = compute.clone();
         async move { imap::serve(stream, &compute).await }
-    })
-    .await;
+    }));
+    jmap.await.context("JMAP listener failed")?;
     Ok(())
 }
 

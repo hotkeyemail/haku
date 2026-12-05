@@ -20,7 +20,8 @@ publish = false
 [workspace.dependencies]
 anyhow = "1"
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "password-hash"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+base64 = "0.22"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 haku-core = { path = "crates/core" }
@@ -37,6 +38,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "str
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.11"
 smtp-proto = { path = "crates/smtp-proto" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio"] }

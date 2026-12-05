@@ -180,3 +180,18 @@ pub struct ReadMessageRequest {
 fn expose<S: serde::Serializer>(secret: &SecretString, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(secrecy::ExposeSecret::expose_secret(secret))
 }
+/// The Edge operation that returns the JMAP session resource of the signed-in mail account.
+pub const JMAP_SESSION_PATH: &str = "/internal/jmap/session";
+
+/// The Edge operation that executes a JMAP API request, sent as the raw request body.
+pub const JMAP_API_PATH: &str = "/internal/jmap/api";
+
+/// The Edge operation that downloads a blob, followed by `/{accountId}/{blobId}/{name}`.
+pub const JMAP_DOWNLOAD_PATH: &str = "/internal/jmap/download";
+
+/// The header carrying the client's own `Authorization` value, since Edge's
+/// secret occupies `Authorization` on calls to Compute.
+pub const MAIL_AUTHORIZATION_HEADER: &str = "haku-mail-authorization";
+
+/// The header naming the public origin clients reach Edge at, for the URLs in the session.
+pub const JMAP_ORIGIN_HEADER: &str = "haku-jmap-origin";

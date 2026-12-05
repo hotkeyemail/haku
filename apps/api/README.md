@@ -54,6 +54,8 @@ Start Edge in another terminal with the same `HAKU_EDGE_SECRET` as Compute.
 | --- | --- |
 | `HAKU_EDGE_SMTP_BIND` | SMTP listener address, for example `127.0.0.1:2525` |
 | `HAKU_EDGE_IMAP_BIND` | IMAP listener address, for example `127.0.0.1:1143` |
+| `HAKU_EDGE_JMAP_BIND` | JMAP HTTP listener address, for example `127.0.0.1:8080` |
+| `HAKU_EDGE_JMAP_ORIGIN` | Public JMAP origin, for example `https://mx.example.com` |
 | `HAKU_EDGE_HOSTNAME` | The name Edge announces, for example `mx.example.test` |
 | `HAKU_COMPUTE_URL` | Private HTTP origin of Compute |
 | `HAKU_EDGE_SECRET` | Same token as Compute |

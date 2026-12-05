@@ -4,6 +4,7 @@ mod delivery;
 mod fingerprint;
 mod mailboxes;
 mod message_storage;
+mod read;
 
 use std::{fmt, path::PathBuf, time::Duration};
 
@@ -18,6 +19,11 @@ pub use mailboxes::{
 };
 pub use message_storage::{
     InvalidMessageObjectKey, MessageObjectKey, MessageStorage, MessageStorageError,
+};
+pub use read::{
+    ChangeLog, DataType, EmailFilter, EmailQuery, EmailQueryResult, EmailRow, EmailSnapshot,
+    EmailSort, EmailSortProperty, LoggedChangeRow, MailAccountCredential, MailAccountId,
+    MailboxRow, MailboxSnapshot, ReadMailError, ThreadSnapshot,
 };
 
 /// Registry identity used to select a local instance database.
@@ -57,6 +63,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_mail_accounts.sql"),
     include_str!("../migrations/0002_messages.sql"),
     include_str!("../migrations/0003_delivery_fingerprints.sql"),
+    include_str!("../migrations/0004_change_kinds.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.
@@ -127,7 +134,10 @@ impl InstanceDatabases {
     }
 
     /// Opens the instance database, applying pending migrations.
-    async fn open(&self, instance_id: InstanceId) -> Result<SqliteConnection, sqlx::Error> {
+    pub(crate) async fn open(
+        &self,
+        instance_id: InstanceId,
+    ) -> Result<SqliteConnection, sqlx::Error> {
         let options = SqliteConnectOptions::new()
             .filename(self.directory.join(format!("{instance_id}.sqlite3")))
             .create_if_missing(true)

@@ -3,6 +3,7 @@
 mod access;
 mod config;
 mod delivery;
+mod jmap;
 
 use std::sync::Arc;
 
@@ -14,12 +15,13 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
 };
 use haku_contract::{
     AUTHENTICATE_MAIL_ACCOUNT_PATH, CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH,
-    CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, LIST_MAILBOXES_PATH,
-    READ_MAILBOX_PATH, READ_MESSAGE_PATH,
+    CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, JMAP_API_PATH,
+    JMAP_DOWNLOAD_PATH, JMAP_SESSION_PATH, LIST_MAILBOXES_PATH, READ_MAILBOX_PATH,
+    READ_MESSAGE_PATH,
 };
 use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
 use secrecy::{ExposeSecret, SecretString};
@@ -97,6 +99,17 @@ async fn main() -> Result<()> {
         .route(
             READ_MESSAGE_PATH,
             post(access::read_message).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
+        .route(JMAP_SESSION_PATH, get(jmap::session))
+        .route(
+            JMAP_API_PATH,
+            post(jmap::api).layer(DefaultBodyLimit::max(
+                usize::try_from(jmap::LIMITS.max_size_request).unwrap_or(usize::MAX),
+            )),
+        )
+        .route(
+            &format!("{JMAP_DOWNLOAD_PATH}/{{account_id}}/{{blob_id}}/{{name}}"),
+            get(jmap::download),
         )
         .route_layer(middleware::from_fn_with_state(
             config.edge_secret,

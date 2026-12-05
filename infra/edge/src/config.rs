@@ -16,6 +16,9 @@ const EDGE_SECRET_LENGTH: usize = 64;
 pub(crate) struct Config {
     pub(crate) smtp_bind: SocketAddr,
     pub(crate) imap_bind: SocketAddr,
+    pub(crate) jmap_bind: SocketAddr,
+    /// The origin clients reach JMAP at, such as `https://mail.example.com`.
+    pub(crate) jmap_origin: String,
     pub(crate) hostname: String,
     pub(crate) compute_url: Url,
     pub(crate) edge_secret: SecretString,
@@ -31,6 +34,10 @@ impl Config {
         let imap_bind = setting("HAKU_EDGE_IMAP_BIND")?
             .parse()
             .context("HAKU_EDGE_IMAP_BIND must be a socket address")?;
+        let jmap_bind = setting("HAKU_EDGE_JMAP_BIND")?
+            .parse()
+            .context("HAKU_EDGE_JMAP_BIND must be a socket address")?;
+        let jmap_origin = jmap_origin(&setting("HAKU_EDGE_JMAP_ORIGIN")?)?;
         let hostname = setting("HAKU_EDGE_HOSTNAME")?;
         ensure!(
             hostname
@@ -65,6 +72,8 @@ impl Config {
         Ok(Self {
             smtp_bind,
             imap_bind,
+            jmap_bind,
+            jmap_origin,
             hostname,
             compute_url,
             edge_secret,
@@ -72,6 +81,23 @@ impl Config {
             certificate_files,
         })
     }
+}
+
+/// Checks the public JMAP origin: a scheme, host and optional port, nothing more.
+fn jmap_origin(value: &str) -> Result<String> {
+    let url: Url = value
+        .parse()
+        .context("HAKU_EDGE_JMAP_ORIGIN must be a URL")?;
+    ensure!(
+        matches!(url.scheme(), "https" | "http")
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.username().is_empty()
+            && url.password().is_none(),
+        "HAKU_EDGE_JMAP_ORIGIN must be an http or https origin, without a path"
+    );
+    Ok(url.origin().ascii_serialization())
 }
 
 fn setting(name: &str) -> Result<String> {

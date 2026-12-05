@@ -18,6 +18,8 @@ export HAKU_SEED_INSTANCE_ID=ddd38c02-be36-4a2e-a537-b104ddebeea0
 export HAKU_SEED_MAIL_ADDRESS=seed-mail@example.test
 export HAKU_SMTP_PORT=${HAKU_SMTP_PORT:-2525}
 
+export HAKU_JMAP_PORT=${HAKU_JMAP_PORT:-8080}
+export HAKU_EDGE_JMAP_ORIGIN=http://127.0.0.1:$HAKU_JMAP_PORT
 HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem"; rmdir "$HAKU_TLS_DIRECTORY"' EXIT
@@ -35,9 +37,12 @@ seed=$(docker compose ps --all --quiet seed)
 test "$(docker inspect --format '{{.State.ExitCode}}' "$seed")" = 0
 
 python3 - <<'PYTHON'
+import base64
+import json
 import os
 import smtplib
 import time
+import urllib.request
 
 for attempt in range(40):
     try:
@@ -54,6 +59,14 @@ with smtp:
     assert smtp.rcpt("nobody@example.test")[0] == 550
     assert smtp.rcpt("seed-mail@example.test")[0] == 250
     assert smtp.data(message)[0] == 250
+
+credentials = os.environ["HAKU_SEED_MAIL_ADDRESS"] + ":" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
+authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
+origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+request = urllib.request.Request(origin + "/.well-known/jmap", headers={"Authorization": authorization})
+with urllib.request.urlopen(request, timeout=10) as response:
+    session = json.load(response)
+assert session["apiUrl"] == origin + "/jmap/api"
 PYTHON
 
 # Read Compute's volume from a throwaway container: the service image has no shell.

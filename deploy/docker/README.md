@@ -15,7 +15,7 @@ docker compose up --build --detach
 | `registry-roles` | Gives Compute its read-only `compute_reader` role, then exits |
 | `compute` | Mail operations; holds the `compute-data` volume with instance databases and message objects |
 | `seed` | Creates the seed instance, its domain and mail account through Compute, then exits |
-| `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), and IMAP on loopback at `HAKU_IMAP_PORT` (1143 by default) |
+| `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), and IMAP on loopback at `HAKU_IMAP_PORT` (1143 by default), and JMAP on loopback at `HAKU_JMAP_PORT` (8080 by default) |
 
 Edge and Compute build from [`services.Dockerfile`](services.Dockerfile) into
 separate images. `migrate` and `seed` share the control plane's image, built
@@ -30,7 +30,13 @@ user (UID 65532). IMAP currently uses plaintext and is published only on the
 host's loopback interface.
 
 Compute listens only on the Compose network. Point the domain's MX record at the
-host and open port 25.
+host and open port 25. Put the SMTP certificate chain and key in
+`HAKU_TLS_DIRECTORY` as `chain.pem` and `key.pem`. Edge runs as UID 65532 and
+needs read access to both files.
+
+Set `HAKU_EDGE_JMAP_ORIGIN` to the shared hostname's HTTPS origin. Forward
+`/.well-known/jmap` and `/jmap/` through a TLS-terminating reverse proxy to
+the loopback JMAP port.
 
 ## Test
 

@@ -131,11 +131,15 @@ The platform registry knows where each instance's data lives; the mail engine do
 
 ## JMAP access
 
-Edge handles HTTPS, login and push connections, and passes each JMAP request whole to Compute, which executes it. JMAP parsing lives in the portable `crates/protocol`; the JMAP layer is built in this repository.
+Edge passes each HTTP JMAP request whole to Compute, which authenticates it and executes it. A reverse proxy terminates HTTPS until Edge serves JMAP over TLS. JMAP parsing lives in the portable `crates/protocol`.
 
-- Clients sign in with HTTP Basic, using the same mail account credentials as IMAP and SMTP. Other sign-in methods are on the [roadmap](roadmap.md#mail-access).
-- Clients discover the server through `/.well-known/jmap` on the deployment's shared hostname.
-- Push uses EventSource, held by Edge. Push subscriptions, where the server calls a URL the client registered, are not supported until sending ships ([roadmap](roadmap.md#milestone-2-sending)), so until then Haku does not fully comply with RFC 8621, and this is documented.
+- Clients sign in with HTTP Basic, using the same mail account credentials as IMAP and SMTP. Other sign-in methods are on the [roadmap](roadmap.md#mail-access). Edge passes the client's `Authorization` value to Compute in its own header, and Compute checks it against the mail account in the instance its address routes to; every call reads only that mail account, and any other `accountId` gets `accountNotFound`. An address without a mail account takes as long to refuse as a wrong password.
+- Clients discover the server through `/.well-known/jmap` on the deployment's shared hostname, which serves the session itself rather than redirecting. Edge listens on `HAKU_EDGE_JMAP_BIND` and names `HAKU_EDGE_JMAP_ORIGIN` as the origin of the session's URLs. The session advertises only the Core and Mail capabilities.
+- Every JMAP response allows any origin, without credentials, and API requests must be `application/json` ([ADR 0012](adr/0012-jmap-cors-allows-any-origin.md)).
+- Mailbox and Email support `/get`, `/changes` and `/query`. Thread supports `/get` and `/changes`, as defined in RFC 8621 section 3. Clients can discover threads with `Email/query` using `collapseThreads` and read their IDs with `Email/get`.
+- Every state string, for every data type and query, is the mail account's change counter. `/changes` pages cut only between counter values, so each `newState` is a state the client could have been handed. The change log records whether an entry created an object, updated it or changed only its counts, so `Mailbox/changes` returns `updatedProperties` when a delivery changed only counts.
+- A message's blob ID is its message object key; a body part's is that key, `_` and the part number. A download checks that the mail account has a message stored in that object.
+- The planned EventSource listener lives at Edge. Push subscriptions, where the server calls a URL the client registered, are not supported until sending ships ([roadmap](roadmap.md#milestone-2-sending)), so until then Haku does not fully comply with RFC 8621, and this is documented.
 
 ## IMAP access
 
