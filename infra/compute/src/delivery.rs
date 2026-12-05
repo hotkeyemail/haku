@@ -17,7 +17,7 @@ use haku_contract::{
     RecipientCheck, parse_recipients,
 };
 use haku_core::{email_address::EmailAddress, message::MessageId};
-use haku_storage::{InstanceId, MessageObjectKey, NewMessage};
+use haku_storage::{DeliveryFingerprint, InstanceId, MessageObjectKey, NewMessage};
 use mail_parser::MessageParser;
 
 use crate::{Compute, internal_error};
@@ -72,6 +72,7 @@ pub(crate) async fn deliver_message(
         .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
         .ok_or_else(|| internal_error("system clock is before the Unix epoch"))?;
     let metadata = ThreadingHeaders::parse(&message);
+    let fingerprint = DeliveryFingerprint::of(&message);
     let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
     for DeliveryRecipient {
         instance_id,
@@ -94,6 +95,7 @@ pub(crate) async fn deliver_message(
         let new_message = NewMessage {
             id: new_message_id()?,
             message_object,
+            fingerprint: fingerprint.clone(),
             size: u64::try_from(message.len()).unwrap_or(u64::MAX),
             received_at,
             subject: metadata.subject.clone(),
