@@ -252,7 +252,7 @@ pub struct MailboxContents {
 }
 
 /// One message of a mailbox.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailboxMessage {
     /// The message's UID in the mailbox.
     pub uid: u32,
@@ -260,6 +260,10 @@ pub struct MailboxMessage {
     pub size: u64,
     /// When the message was received, in seconds since the Unix epoch.
     pub received_at: i64,
+    /// Whether `\Deleted` is set in this mailbox.
+    pub deleted: bool,
+    /// Persistent keywords on the message.
+    pub keywords: Vec<String>,
 }
 
 /// Reads a stored message by its UID in a mailbox.
@@ -302,3 +306,353 @@ pub const JMAP_BASIC_CHALLENGE: &str = r#"Basic realm="Haku", charset="UTF-8""#;
 
 /// The Edge operation that streams JMAP state changes.
 pub const JMAP_EVENT_SOURCE_PATH: &str = "/internal/jmap/eventsource";
+
+/// The Edge operation that lists a mail account's subscribed mailbox names.
+pub const LIST_SUBSCRIBED_MAILBOXES_PATH: &str = "/internal/mailboxes/subscribed";
+
+/// The Edge operation that creates a mailbox.
+pub const CREATE_MAILBOX_PATH: &str = "/internal/mailboxes/create";
+
+/// The Edge operation that deletes a mailbox.
+pub const DELETE_MAILBOX_PATH: &str = "/internal/mailboxes/delete";
+
+/// The Edge operation that renames a mailbox.
+pub const RENAME_MAILBOX_PATH: &str = "/internal/mailboxes/rename";
+
+/// The Edge operation that subscribes or unsubscribes a mailbox.
+pub const SUBSCRIBE_MAILBOX_PATH: &str = "/internal/mailboxes/subscribe";
+
+/// The Edge operation that updates flags on messages in a mailbox.
+pub const STORE_FLAGS_PATH: &str = "/internal/mailboxes/flags";
+
+/// The Edge operation that copies messages to another mailbox.
+pub const COPY_MESSAGES_PATH: &str = "/internal/mailboxes/copy";
+
+/// The Edge operation that moves messages to another mailbox.
+pub const MOVE_MESSAGES_PATH: &str = "/internal/mailboxes/move";
+
+/// The Edge operation that expunges `\Deleted` messages from a mailbox.
+pub const EXPUNGE_MAILBOX_PATH: &str = "/internal/mailboxes/expunge";
+
+/// The Edge operation that appends a message to a mailbox, sent as the raw request body.
+pub const APPEND_MESSAGE_PATH: &str = "/internal/mailboxes/append";
+
+/// The header carrying base64-encoded JSON metadata for [`APPEND_MESSAGE_PATH`].
+pub const APPEND_REQUEST_HEADER: &str = "haku-append-request";
+
+/// The Edge operation that searches a mailbox with plain SQL.
+pub const SEARCH_MAILBOX_PATH: &str = "/internal/mailboxes/search";
+
+/// One entry in a mail account's IMAP subscription list.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SubscribedMailbox {
+    /// The subscribed mailbox name.
+    pub name: String,
+    /// Whether an active mailbox with this name currently exists.
+    pub selectable: bool,
+}
+
+/// The answer to a [`LIST_SUBSCRIBED_MAILBOXES_PATH`] request.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ListSubscribedMailboxesResponse {
+    /// Every subscribed mailbox, INBOX first.
+    pub mailboxes: Vec<SubscribedMailbox>,
+}
+
+/// Creates a mailbox for a mail account.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateMailboxRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// The mailbox name to create.
+    pub name: String,
+}
+
+/// Deletes a mailbox of a mail account.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteMailboxRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// The mailbox name to delete.
+    pub name: String,
+}
+
+/// Renames a mailbox of a mail account.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameMailboxRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// Current mailbox name.
+    pub from: String,
+    /// New mailbox name.
+    pub to: String,
+}
+
+/// Subscribes or unsubscribes a mailbox name.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubscribeMailboxRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// The mailbox name.
+    pub name: String,
+    /// `true` to subscribe, `false` to unsubscribe.
+    pub subscribed: bool,
+}
+
+/// Outcome of a mailbox management operation.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailboxMutationOutcome {
+    /// The operation completed.
+    Ok,
+    /// A mailbox with that name already exists.
+    AlreadyExists,
+    /// The named mailbox does not exist.
+    NotFound,
+    /// The mailbox name is invalid.
+    InvalidName,
+    /// `INBOX` cannot be created.
+    CannotCreateInbox,
+    /// `INBOX` cannot be deleted.
+    CannotDeleteInbox,
+    /// A mailbox cannot be renamed to `INBOX`.
+    CannotRenameToInbox,
+}
+
+/// Answer to a mailbox management request.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MailboxMutationResponse {
+    /// The outcome of the operation.
+    pub outcome: MailboxMutationOutcome,
+}
+
+/// How [`StoreFlagsRequest`] updates flags.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlagUpdateMode {
+    /// Replace all flags with the provided set.
+    Replace,
+    /// Add the provided flags.
+    Add,
+    /// Remove the provided flags.
+    Remove,
+}
+
+/// Updates flags on a set of UIDs in one mailbox.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreFlagsRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// The mailbox ID.
+    pub mailbox_id: String,
+    /// Target UIDs in the mailbox.
+    pub uids: Vec<u32>,
+    /// Update mode (`FLAGS`, `+FLAGS`, `-FLAGS`).
+    pub mode: FlagUpdateMode,
+    /// Whether `\Deleted` is in the argument flag list.
+    pub deleted: bool,
+    /// Keywords in the argument flag list.
+    pub keywords: Vec<String>,
+}
+
+/// Resulting flags of one message after `STORE`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct StoredMessageFlags {
+    /// The message's UID in the mailbox.
+    pub uid: u32,
+    /// Whether `\Deleted` is set in this mailbox.
+    pub deleted: bool,
+    /// Persistent keywords on the message.
+    pub keywords: Vec<String>,
+}
+
+/// Answer to a [`StoreFlagsRequest`].
+#[derive(Debug, Deserialize, Serialize)]
+pub struct StoreFlagsResponse {
+    /// Whether the mailbox exists for the mail account.
+    pub found: bool,
+    /// The mail account's change counter after the operation.
+    pub change_counter: u64,
+    /// Resulting flags for each matching UID, in ascending UID order.
+    pub messages: Vec<StoredMessageFlags>,
+}
+
+/// Copies or moves messages from a selected mailbox to another mailbox.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransferMessagesRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// The source mailbox ID.
+    pub source_mailbox_id: String,
+    /// The destination mailbox name.
+    pub destination_name: String,
+    /// Source UIDs to copy or move.
+    pub uids: Vec<u32>,
+}
+
+/// Outcome of `COPY` or `MOVE`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransferOutcome {
+    /// Messages were transferred (or the resolved set was empty).
+    Completed {
+        /// Destination mailbox's UIDVALIDITY.
+        destination_uid_validity: u32,
+        /// Source UIDs transferred, in ascending UID order.
+        source_uids: Vec<u32>,
+        /// Assigned destination UIDs, paired 1-to-1 with `source_uids`.
+        destination_uids: Vec<u32>,
+        /// The mail account's change counter after the operation.
+        change_counter: u64,
+    },
+    /// The source mailbox does not exist.
+    SourceNotFound,
+    /// The destination mailbox does not exist.
+    DestinationNotFound,
+}
+
+/// Expunges `\Deleted` messages from a mailbox.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExpungeMailboxRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// The mailbox ID.
+    pub mailbox_id: String,
+    /// Optional UID filter (`UID EXPUNGE`).
+    pub uids: Option<Vec<u32>>,
+}
+
+/// Answer to an [`ExpungeMailboxRequest`].
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ExpungeMailboxResponse {
+    /// Whether the mailbox exists.
+    pub found: bool,
+    /// The mail account's change counter after the operation.
+    pub change_counter: u64,
+    /// Expunged UIDs in ascending UID order.
+    pub expunged_uids: Vec<u32>,
+}
+
+/// Metadata sent in [`APPEND_REQUEST_HEADER`] when streaming a message to [`APPEND_MESSAGE_PATH`].
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppendMessageRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// The destination mailbox name.
+    pub mailbox_name: String,
+    /// Optional internal date in seconds since the Unix epoch; defaults to now.
+    pub received_at: Option<i64>,
+    /// Whether `\Deleted` is initially set.
+    pub deleted: bool,
+    /// Initial persistent keywords.
+    pub keywords: Vec<String>,
+}
+
+/// Outcome of [`APPEND_MESSAGE_PATH`].
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppendOutcome {
+    /// The message was appended.
+    Appended {
+        /// Destination mailbox's UIDVALIDITY.
+        uid_validity: u32,
+        /// Assigned UID in the destination mailbox.
+        uid: u32,
+        /// The mail account's change counter after the append.
+        change_counter: u64,
+        /// Stored message size in octets.
+        size: u64,
+        /// Stored internal date in seconds since the Unix epoch.
+        received_at: i64,
+        /// Whether `\Deleted` is set.
+        deleted: bool,
+        /// Stored persistent keywords.
+        keywords: Vec<String>,
+    },
+    /// The destination mailbox does not exist.
+    MailboxNotFound,
+    /// The message exceeds the server's size limit.
+    MessageTooLarge,
+}
+
+/// Metadata and header search criteria sent to [`SEARCH_MAILBOX_PATH`].
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailboxSearch {
+    /// Matches every message.
+    All,
+    /// Matches when every child matches.
+    And(Vec<MailboxSearch>),
+    /// Matches when either child matches.
+    Or(Box<MailboxSearch>, Box<MailboxSearch>),
+    /// Matches when the child does not match.
+    Not(Box<MailboxSearch>),
+    /// Matches messages whose UID lies in any inclusive `(start, end)` range.
+    UidRanges(Vec<(u32, u32)>),
+    /// Matches messages with or without `\Deleted`.
+    Deleted(bool),
+    /// Matches messages with or without a keyword.
+    Keyword {
+        /// Keyword name.
+        keyword: String,
+        /// Whether the keyword must be present.
+        present: bool,
+    },
+    /// Matches messages strictly larger than this octet count.
+    Larger(u64),
+    /// Matches messages strictly smaller than this octet count.
+    Smaller(u64),
+    /// Matches messages with `received_at < bound`.
+    ReceivedBefore(i64),
+    /// Matches messages with `start <= received_at < end`.
+    ReceivedOn {
+        /// Inclusive UTC midnight start.
+        start: i64,
+        /// Exclusive UTC midnight end.
+        end: i64,
+    },
+    /// Matches messages with `received_at >= bound`.
+    ReceivedSince(i64),
+    /// Matches messages whose `Date` header calendar date `< date` (`YYYY-MM-DD`).
+    SentBefore(String),
+    /// Matches messages whose `Date` header calendar date `= date` (`YYYY-MM-DD`).
+    SentOn(String),
+    /// Matches messages whose `Date` header calendar date `>= date` (`YYYY-MM-DD`).
+    SentSince(String),
+    /// Matches messages having a header `name` whose decoded value contains `value`.
+    Header {
+        /// Header field name.
+        name: String,
+        /// Substring to match case-insensitively.
+        value: String,
+    },
+}
+
+/// Searches one mailbox for matching message UIDs.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchMailboxRequest {
+    /// The authenticated mail account.
+    pub mail_account: MailAccountAccess,
+    /// The mailbox ID.
+    pub mailbox_id: String,
+    /// Search criteria.
+    pub criteria: MailboxSearch,
+}
+
+/// Answer to a [`SearchMailboxRequest`].
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SearchMailboxResponse {
+    /// Whether the mailbox exists.
+    pub found: bool,
+    /// Matching UIDs in ascending UID order.
+    pub uids: Vec<u32>,
+}

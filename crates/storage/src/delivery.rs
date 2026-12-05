@@ -14,7 +14,8 @@ use crate::{DataType, DeliveryFingerprint, InstanceDatabases, InstanceId, Messag
 ///
 /// Each conflict means another write to the same mail account committed, so
 /// this bounds the writes one operation can lose to during a burst.
-pub(crate) const MAX_DELIVERY_ATTEMPTS: usize = 64;
+pub(crate) const MAX_WRITE_ATTEMPTS: usize = 64;
+pub(crate) const MAX_DELIVERY_ATTEMPTS: usize = MAX_WRITE_ATTEMPTS;
 
 /// How long a sender's retry is recognised as the same delivery, in seconds.
 ///
@@ -41,6 +42,10 @@ pub struct NewMessage {
     pub header_message_id: Option<String>,
     /// The Message-IDs from `In-Reply-To` and `References`, without angle brackets.
     pub references: Vec<String>,
+    /// Decoded headers `(lowercase name, value)` indexed for search.
+    pub headers: Vec<(String, String)>,
+    /// Calendar date `YYYY-MM-DD` from the `Date` header, if valid.
+    pub sent_date: Option<String>,
 }
 
 /// Where a delivered message was stored.
@@ -107,7 +112,7 @@ impl InstanceDatabases {
         message: &NewMessage,
     ) -> Result<Option<StoredMessage>, DeliverMessageError> {
         let mut connection = self.open(instance_id).await?;
-        for _ in 0..MAX_DELIVERY_ATTEMPTS {
+        for _ in 0..MAX_WRITE_ATTEMPTS {
             let Some(snapshot) = read_snapshot(&mut connection, recipient, message).await? else {
                 return Ok(None);
             };
@@ -193,22 +198,18 @@ async fn find_earlier_attempt(
     }))
 }
 
-/// Finds the thread of the earliest message that shares a Message-ID and the base subject.
-///
-/// Threads are never merged: a message that matches several threads joins the earliest.
-async fn find_thread(
+pub(crate) async fn find_thread_for_message(
     connection: &mut SqliteConnection,
     mail_account_id: &str,
-    message: &NewMessage,
+    subject: Option<&str>,
+    header_message_id: Option<&str>,
+    references: &[String],
 ) -> Result<Option<ThreadId>, sqlx::Error> {
-    let keys: Vec<&str> = thread_keys(message).collect();
-    find_thread_by_keys(
-        connection,
-        mail_account_id,
-        message.subject.as_deref(),
-        &keys,
-    )
-    .await
+    let keys: Vec<&str> = header_message_id
+        .into_iter()
+        .chain(references.iter().map(String::as_str))
+        .collect();
+    find_thread_by_keys(connection, mail_account_id, subject, &keys).await
 }
 
 pub(crate) async fn find_thread_by_keys(
@@ -237,6 +238,21 @@ pub(crate) async fn find_thread_by_keys(
         }
     }
     Ok(None)
+}
+
+async fn find_thread(
+    connection: &mut SqliteConnection,
+    mail_account_id: &str,
+    message: &NewMessage,
+) -> Result<Option<ThreadId>, sqlx::Error> {
+    find_thread_for_message(
+        connection,
+        mail_account_id,
+        message.subject.as_deref(),
+        message.header_message_id.as_deref(),
+        &message.references,
+    )
+    .await
 }
 
 fn thread_keys(message: &NewMessage) -> impl Iterator<Item = &str> {
@@ -279,6 +295,8 @@ async fn write_batch(
         &thread_keys(message).collect::<Vec<_>>(),
     )
     .await?;
+    insert_message_headers(&mut transaction, &message_id, &message.headers).await?;
+    insert_sent_date(&mut transaction, &message_id, message.sent_date.as_deref()).await?;
     insert_mailbox_message(
         &mut transaction,
         &snapshot.inbox_id,
@@ -317,12 +335,12 @@ pub(crate) async fn increment_change_counter(
     .await
 }
 
-async fn increment_uid_next(
+pub(crate) async fn increment_uid_next(
     transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    inbox_id: &str,
+    mailbox_id: &str,
     expected_uid: i64,
 ) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
-    increment_uid_next_by(transaction, inbox_id, expected_uid, 1).await
+    increment_uid_next_by(transaction, mailbox_id, expected_uid, 1).await
 }
 
 pub(crate) async fn increment_uid_next_by(
@@ -383,6 +401,42 @@ pub(crate) async fn insert_thread_key_list(
         .bind(message_id)
         .execute(&mut **transaction)
         .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn insert_message_headers(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    message_id: &str,
+    headers: &[(String, String)],
+) -> Result<(), sqlx::Error> {
+    for (position, (name, value)) in headers.iter().enumerate() {
+        let position = i64::try_from(position).unwrap_or(i64::MAX);
+        sqlx::query(
+            "INSERT INTO message_headers (message_id, position, name, value)
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(message_id)
+        .bind(position)
+        .bind(name)
+        .bind(value)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn insert_sent_date(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    message_id: &str,
+    sent_date: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    if let Some(sent_date) = sent_date {
+        sqlx::query("INSERT INTO message_sent_dates (message_id, sent_date) VALUES (?, ?)")
+            .bind(message_id)
+            .bind(sent_date)
+            .execute(&mut **transaction)
+            .await?;
     }
     Ok(())
 }

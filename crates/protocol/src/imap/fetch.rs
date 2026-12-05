@@ -16,7 +16,7 @@ use imap_types::{
 };
 use mail_parser::{Message, MessageParser, MessagePart, MessageRef};
 
-use super::{FetchTarget, structure};
+use super::{FetchTarget, mailbox, structure};
 
 /// A piece of a response: either encoded here or borrowed from the message.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -121,6 +121,7 @@ enum Item {
         name: String,
         section: SectionPath,
         partial: Option<(u32, NonZeroU32)>,
+        marks_seen: bool,
     },
 }
 
@@ -172,10 +173,15 @@ impl FetchItems {
         self.items.iter().any(Item::needs_content)
     }
 
+    pub(super) fn marks_seen(&self) -> bool {
+        self.items.iter().any(Item::marks_seen)
+    }
+
     pub(super) fn render<'m>(
         &self,
         target: &FetchTarget,
         content: Option<&'m [u8]>,
+        read_only: bool,
     ) -> FetchResponse<'m> {
         let content = content.unwrap_or_default();
         let parsed = self
@@ -184,13 +190,27 @@ impl FetchItems {
             .any(Item::needs_structure)
             .then(|| MessageParser::new().parse(content))
             .flatten();
+        let implicit_seen = !read_only && self.marks_seen() && !target.message.has_seen();
+        let mut keywords = target.message.keywords.clone();
+        if implicit_seen {
+            keywords.push("$seen".to_owned());
+        }
         let mut response = FetchResponse::default();
         response.text(&format!("* {} FETCH (", target.sequence));
         for (index, item) in self.items.iter().enumerate() {
             if index > 0 {
                 response.text(" ");
             }
-            item.render(&mut response, target, content, parsed.as_ref());
+            item.render(&mut response, target, content, parsed.as_ref(), &keywords);
+        }
+        if implicit_seen && !self.items.iter().any(|item| matches!(item, Item::Flags)) {
+            if !self.items.is_empty() {
+                response.text(" ");
+            }
+            response.text(&format!(
+                "FLAGS ({})",
+                mailbox::format_flags(target.message.deleted, &keywords)
+            ));
         }
         response.text(")\r\n");
         response
@@ -207,17 +227,22 @@ impl Item {
             MessageDataItemName::Envelope => Self::Envelope,
             MessageDataItemName::Body => Self::Body,
             MessageDataItemName::BodyStructure => Self::BodyStructure,
-            MessageDataItemName::Rfc822 => Self::whole("RFC822", SectionKind::Full),
-            MessageDataItemName::Rfc822Header => Self::whole("RFC822.HEADER", SectionKind::Header),
-            MessageDataItemName::Rfc822Text => Self::whole("RFC822.TEXT", SectionKind::Text),
+            MessageDataItemName::Rfc822 => Self::whole("RFC822", SectionKind::Full, true),
+            MessageDataItemName::Rfc822Header => {
+                Self::whole("RFC822.HEADER", SectionKind::Header, false)
+            }
+            MessageDataItemName::Rfc822Text => Self::whole("RFC822.TEXT", SectionKind::Text, true),
             MessageDataItemName::BodyExt {
-                section, partial, ..
+                section,
+                partial,
+                peek,
             } => {
                 let section = SectionPath::new(section.as_ref());
                 Self::Section {
                     name: format!("BODY[{}]", section.label()),
                     section,
                     partial: *partial,
+                    marks_seen: !*peek,
                 }
             }
             MessageDataItemName::Binary { .. } | MessageDataItemName::BinarySize { .. } => {
@@ -226,7 +251,7 @@ impl Item {
         })
     }
 
-    fn whole(name: &str, kind: SectionKind) -> Self {
+    fn whole(name: &str, kind: SectionKind, marks_seen: bool) -> Self {
         Self::Section {
             name: name.to_owned(),
             section: SectionPath {
@@ -234,7 +259,18 @@ impl Item {
                 kind,
             },
             partial: None,
+            marks_seen,
         }
+    }
+
+    fn marks_seen(&self) -> bool {
+        matches!(
+            self,
+            Self::Section {
+                marks_seen: true,
+                ..
+            }
+        )
     }
 
     fn needs_content(&self) -> bool {
@@ -258,11 +294,14 @@ impl Item {
         target: &FetchTarget,
         content: &'m [u8],
         parsed: Option<&Message<'_>>,
+        keywords: &[String],
     ) {
         match self {
             Self::Uid => response.text(&format!("UID {}", target.message.uid)),
-            // Flags are not stored yet.
-            Self::Flags => response.text("FLAGS ()"),
+            Self::Flags => response.text(&format!(
+                "FLAGS ({})",
+                mailbox::format_flags(target.message.deleted, keywords)
+            )),
             Self::InternalDate => response.text(&format!(
                 "INTERNALDATE \"{}\"",
                 internal_date(target.message.received_at)
@@ -290,6 +329,7 @@ impl Item {
                 name,
                 section,
                 partial,
+                ..
             } => {
                 let data = section.extract(content, parsed);
                 let data = if let Some((origin, count)) = partial {

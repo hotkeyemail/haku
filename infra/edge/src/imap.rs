@@ -3,7 +3,11 @@
 use std::{net::IpAddr, time::Duration};
 
 use haku_contract::MailAccountAccess;
-use haku_protocol::imap::{Authentication, Credentials, Event, FetchRequest, MailboxRead, Session};
+use haku_protocol::imap::{
+    AppendResult, Authentication, Credentials, Event, ExpungeResult, FetchRequest, FlagUpdateMode,
+    MailboxMutationResult, MailboxRead, SearchResult, Session, StoreRequest, StoreResult,
+    TransferResult,
+};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     time::{Instant, sleep, timeout_at},
@@ -27,11 +31,12 @@ pub(crate) async fn serve<S>(
     compute: &Compute,
     client: IpAddr,
     limits: &SignInLimits,
+    max_message_size: u64,
 ) -> std::io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let mut session = Session::new();
+    let mut session = Session::with_max_message_size(max_message_size);
     stream.write_all(&session.greeting()).await?;
     let mut access: Option<MailAccountAccess> = None;
     let mut buffer = vec![0; READ_BUFFER_SIZE];
@@ -111,39 +116,162 @@ where
             stream.flush().await?;
             session.authenticated(sign_in(compute, credentials, access, client, limits).await);
         }
+        Event::Close => return Ok(true),
+        Event::ListMailboxes
+        | Event::ListSubscribedMailboxes
+        | Event::ReadMailbox(_)
+        | Event::RefreshMailbox(_)
+        | Event::CreateMailbox(_)
+        | Event::DeleteMailbox(_)
+        | Event::RenameMailbox { .. }
+        | Event::SubscribeMailbox { .. } => {
+            handle_mailbox_event(event, stream, session, access.as_ref(), compute).await?;
+        }
+        Event::Fetch(_)
+        | Event::StoreFlags(_)
+        | Event::CopyMessages(_)
+        | Event::MoveMessages(_)
+        | Event::ExpungeMailbox(_)
+        | Event::AppendMessage(_)
+        | Event::SearchMailbox(_) => {
+            handle_message_event(event, stream, session, access.as_ref(), compute).await?;
+        }
+    }
+    Ok(false)
+}
+
+async fn handle_mailbox_event<S>(
+    event: Event,
+    stream: &mut S,
+    session: &mut Session,
+    access: Option<&MailAccountAccess>,
+    compute: &Compute,
+) -> std::io::Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let Some(access) = access else {
+        reject_without_access(&event, session);
+        return Ok(());
+    };
+    stream.flush().await?;
+    match event {
         Event::ListMailboxes => {
-            stream.flush().await?;
-            let names = match access {
-                Some(access) => compute.list_mailboxes(access).await,
-                None => None,
-            };
+            let names = compute.list_mailboxes(access).await;
             session.mailboxes_listed(names.as_deref());
         }
+        Event::ListSubscribedMailboxes => {
+            let mailboxes = compute.list_subscribed_mailboxes(access).await;
+            session.subscribed_mailboxes_listed(mailboxes.as_deref());
+        }
         Event::ReadMailbox(name) => {
-            stream.flush().await?;
-            let read = match access {
-                Some(access) => compute.read_mailbox(access, name, None).await,
-                None => MailboxRead::Unavailable,
-            };
+            let read = compute.read_mailbox(access, name, None).await;
             session.mailbox_read(read);
         }
         Event::RefreshMailbox(name) => {
-            let read = match access {
-                Some(access) => compute.read_mailbox(access, name, None).await,
-                None => MailboxRead::Unavailable,
-            };
+            let read = compute.read_mailbox(access, name, None).await;
             session.mailbox_refreshed(read);
         }
+        Event::CreateMailbox(name) => {
+            session.mailbox_mutated(compute.create_mailbox(access, name).await);
+        }
+        Event::DeleteMailbox(name) => {
+            session.mailbox_mutated(compute.delete_mailbox(access, name).await);
+        }
+        Event::RenameMailbox { from, to } => {
+            session.mailbox_mutated(compute.rename_mailbox(access, from, to).await);
+        }
+        Event::SubscribeMailbox { name, subscribed } => {
+            session.mailbox_mutated(compute.subscribe_mailbox(access, name, subscribed).await);
+        }
+        Event::Reply(_)
+        | Event::Authenticate(_)
+        | Event::Fetch(_)
+        | Event::StoreFlags(_)
+        | Event::CopyMessages(_)
+        | Event::MoveMessages(_)
+        | Event::ExpungeMailbox(_)
+        | Event::AppendMessage(_)
+        | Event::SearchMailbox(_)
+        | Event::Close => {}
+    }
+    Ok(())
+}
+
+async fn handle_message_event<S>(
+    event: Event,
+    stream: &mut S,
+    session: &mut Session,
+    access: Option<&MailAccountAccess>,
+    compute: &Compute,
+) -> std::io::Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
+    let Some(access) = access else {
+        reject_without_access(&event, session);
+        return Ok(());
+    };
+    stream.flush().await?;
+    match event {
         Event::Fetch(request) => {
-            let complete = match access {
-                Some(access) => fetch(&request, stream, session, access, compute).await?,
-                None => false,
-            };
+            let complete = fetch(&request, stream, session, access, compute).await?;
             session.fetch_finished(complete);
         }
-        Event::Close => return Ok(true),
+        Event::StoreFlags(request) => {
+            session.flags_stored(compute.store_flags(access, &request).await);
+        }
+        Event::CopyMessages(request) => {
+            session.messages_copied(compute.copy_messages(access, &request).await);
+        }
+        Event::MoveMessages(request) => {
+            session.messages_moved(compute.move_messages(access, &request).await);
+        }
+        Event::ExpungeMailbox(request) => {
+            session.mailbox_expunged(compute.expunge_mailbox(access, &request).await);
+        }
+        Event::AppendMessage(request) => {
+            session.message_appended(compute.append_message(access, request).await);
+        }
+        Event::SearchMailbox(request) => {
+            session.mailbox_searched(compute.search_mailbox(access, &request).await);
+        }
+        Event::Reply(_)
+        | Event::Authenticate(_)
+        | Event::ListMailboxes
+        | Event::ListSubscribedMailboxes
+        | Event::ReadMailbox(_)
+        | Event::RefreshMailbox(_)
+        | Event::CreateMailbox(_)
+        | Event::DeleteMailbox(_)
+        | Event::RenameMailbox { .. }
+        | Event::SubscribeMailbox { .. }
+        | Event::Close => {}
     }
-    Ok(false)
+    Ok(())
+}
+
+fn reject_without_access(event: &Event, session: &mut Session) {
+    match event {
+        Event::ListMailboxes => session.mailboxes_listed(None),
+        Event::ListSubscribedMailboxes => session.subscribed_mailboxes_listed(None),
+        Event::ReadMailbox(_) => session.mailbox_read(MailboxRead::Unavailable),
+        Event::RefreshMailbox(_) => session.mailbox_refreshed(MailboxRead::Unavailable),
+        Event::Fetch(_) => session.fetch_finished(false),
+        Event::CreateMailbox(_)
+        | Event::DeleteMailbox(_)
+        | Event::RenameMailbox { .. }
+        | Event::SubscribeMailbox { .. } => {
+            session.mailbox_mutated(MailboxMutationResult::Unavailable);
+        }
+        Event::StoreFlags(_) => session.flags_stored(StoreResult::Unavailable),
+        Event::CopyMessages(_) => session.messages_copied(TransferResult::Unavailable),
+        Event::MoveMessages(_) => session.messages_moved(TransferResult::Unavailable),
+        Event::ExpungeMailbox(_) => session.mailbox_expunged(ExpungeResult::Unavailable),
+        Event::AppendMessage(_) => session.message_appended(AppendResult::Unavailable),
+        Event::SearchMailbox(_) => session.mailbox_searched(SearchResult::Unavailable),
+        Event::Reply(_) | Event::Authenticate(_) | Event::Close => {}
+    }
 }
 
 /// Checks credentials with Compute and keeps the mail account they name.
@@ -206,18 +334,47 @@ where
             stream.write_all(chunk.as_bytes()).await?;
         }
     }
+    if !request.mark_seen_uids.is_empty() {
+        let store = StoreRequest {
+            mailbox_id: request.mailbox_id.clone(),
+            uids: request.mark_seen_uids.clone(),
+            mode: FlagUpdateMode::Add,
+            deleted: false,
+            keywords: vec![String::from("$seen")],
+        };
+        if !matches!(
+            compute.store_flags(access, &store).await,
+            StoreResult::Completed { .. }
+        ) {
+            return Ok(false);
+        }
+    }
     Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
-    use axum::{Json, Router, http::StatusCode, routing::post};
+    use axum::{
+        Json, Router,
+        body::to_bytes,
+        http::{HeaderMap, StatusCode},
+        routing::post,
+    };
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
     use haku_contract::{
-        AUTHENTICATE_MAIL_ACCOUNT_PATH, AuthenticateMailAccountRequest,
-        AuthenticateMailAccountResponse, LIST_MAILBOXES_PATH, ListMailboxesRequest,
-        ListMailboxesResponse, MailAccountAccess, MailboxContents, MailboxMessage,
-        READ_MAILBOX_PATH, READ_MESSAGE_PATH, ReadMailboxRequest, ReadMailboxResponse,
-        ReadMessageRequest,
+        APPEND_MESSAGE_PATH, APPEND_REQUEST_HEADER, AUTHENTICATE_MAIL_ACCOUNT_PATH,
+        AppendMessageRequest, AppendOutcome, AuthenticateMailAccountRequest,
+        AuthenticateMailAccountResponse, COPY_MESSAGES_PATH, CREATE_MAILBOX_PATH,
+        CreateMailboxRequest, DELETE_MAILBOX_PATH, DeleteMailboxRequest, EXPUNGE_MAILBOX_PATH,
+        ExpungeMailboxRequest, ExpungeMailboxResponse, LIST_MAILBOXES_PATH,
+        LIST_SUBSCRIBED_MAILBOXES_PATH, ListMailboxesRequest, ListMailboxesResponse,
+        ListSubscribedMailboxesResponse, MOVE_MESSAGES_PATH, MailAccountAccess, MailboxContents,
+        MailboxMessage, MailboxMutationOutcome, MailboxMutationResponse, READ_MAILBOX_PATH,
+        READ_MESSAGE_PATH, RENAME_MAILBOX_PATH, ReadMailboxRequest, ReadMailboxResponse,
+        ReadMessageRequest, RenameMailboxRequest, SEARCH_MAILBOX_PATH, STORE_FLAGS_PATH,
+        SUBSCRIBE_MAILBOX_PATH, SearchMailboxRequest, SearchMailboxResponse, StoreFlagsRequest,
+        StoreFlagsResponse, StoredMessageFlags, SubscribeMailboxRequest, SubscribedMailbox,
+        TransferMessagesRequest, TransferOutcome,
     };
     use secrecy::{ExposeSecret, SecretString};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -271,6 +428,8 @@ mod tests {
                                 uid: 1,
                                 size: MESSAGE.len() as u64,
                                 received_at: 0,
+                                deleted: false,
+                                keywords: Vec::new(),
                             }],
                         }),
                     })
@@ -301,6 +460,7 @@ mod tests {
                 &compute,
                 std::net::Ipv4Addr::LOCALHOST.into(),
                 &crate::sign_in::SignInLimits::default(),
+                haku_protocol::imap::DEFAULT_MAX_APPEND_SIZE,
             )
             .await
         });
@@ -345,6 +505,235 @@ mod tests {
         );
         let output = converse(compute, "a LOGIN mail@example.test secret\r\nb LOGOUT\r\n").await?;
         assert!(output.contains("a NO [UNAVAILABLE]"), "{output}");
+        Ok(())
+    }
+
+    async fn fake_organise_compute() -> anyhow::Result<Compute> {
+        let router = fake_message_organise_routes(fake_mailbox_routes(fake_organise_base()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?).parse()?;
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        Ok(Compute::new(url, SecretString::from("0".repeat(64))))
+    }
+
+    fn fake_organise_base() -> Router {
+        Router::new()
+            .route(
+                AUTHENTICATE_MAIL_ACCOUNT_PATH,
+                post(
+                    |Json(request): Json<AuthenticateMailAccountRequest>| async move {
+                        let valid = request.username == "mail@example.test"
+                            && request.password.expose_secret() == "secret";
+                        Json(AuthenticateMailAccountResponse {
+                            mail_account: valid.then(access),
+                        })
+                    },
+                ),
+            )
+            .route(
+                READ_MAILBOX_PATH,
+                post(|Json(_request): Json<ReadMailboxRequest>| async move {
+                    Json(ReadMailboxResponse {
+                        mailbox: Some(MailboxContents {
+                            id: "inbox".to_owned(),
+                            uid_validity: 7,
+                            uid_next: 2,
+                            change_counter: 1,
+                            messages: vec![MailboxMessage {
+                                uid: 1,
+                                size: MESSAGE.len() as u64,
+                                received_at: 0,
+                                deleted: false,
+                                keywords: Vec::new(),
+                            }],
+                        }),
+                    })
+                }),
+            )
+            .route(
+                READ_MESSAGE_PATH,
+                post(|Json(_request): Json<ReadMessageRequest>| async move { MESSAGE.to_vec() }),
+            )
+    }
+
+    fn fake_mailbox_routes(router: Router) -> Router {
+        router
+            .route(
+                LIST_SUBSCRIBED_MAILBOXES_PATH,
+                post(|Json(_request): Json<ListMailboxesRequest>| async move {
+                    Json(ListSubscribedMailboxesResponse {
+                        mailboxes: vec![SubscribedMailbox {
+                            name: "Archive".to_owned(),
+                            selectable: true,
+                        }],
+                    })
+                }),
+            )
+            .route(
+                CREATE_MAILBOX_PATH,
+                post(|Json(_request): Json<CreateMailboxRequest>| async move {
+                    Json(MailboxMutationResponse {
+                        outcome: MailboxMutationOutcome::Ok,
+                    })
+                }),
+            )
+            .route(
+                DELETE_MAILBOX_PATH,
+                post(|Json(_request): Json<DeleteMailboxRequest>| async move {
+                    Json(MailboxMutationResponse {
+                        outcome: MailboxMutationOutcome::Ok,
+                    })
+                }),
+            )
+            .route(
+                RENAME_MAILBOX_PATH,
+                post(|Json(_request): Json<RenameMailboxRequest>| async move {
+                    Json(MailboxMutationResponse {
+                        outcome: MailboxMutationOutcome::Ok,
+                    })
+                }),
+            )
+            .route(
+                SUBSCRIBE_MAILBOX_PATH,
+                post(|Json(_request): Json<SubscribeMailboxRequest>| async move {
+                    Json(MailboxMutationResponse {
+                        outcome: MailboxMutationOutcome::Ok,
+                    })
+                }),
+            )
+    }
+
+    fn fake_message_organise_routes(router: Router) -> Router {
+        router
+            .route(
+                STORE_FLAGS_PATH,
+                post(|Json(request): Json<StoreFlagsRequest>| async move {
+                    Json(StoreFlagsResponse {
+                        found: true,
+                        change_counter: 2,
+                        messages: request
+                            .uids
+                            .into_iter()
+                            .map(|uid| StoredMessageFlags {
+                                uid,
+                                deleted: request.deleted,
+                                keywords: request.keywords.clone(),
+                            })
+                            .collect(),
+                    })
+                }),
+            )
+            .route(
+                COPY_MESSAGES_PATH,
+                post(|Json(request): Json<TransferMessagesRequest>| async move {
+                    Json(TransferOutcome::Completed {
+                        destination_uid_validity: 9,
+                        source_uids: request.uids,
+                        destination_uids: vec![11],
+                        change_counter: 3,
+                    })
+                }),
+            )
+            .route(
+                MOVE_MESSAGES_PATH,
+                post(|Json(request): Json<TransferMessagesRequest>| async move {
+                    Json(TransferOutcome::Completed {
+                        destination_uid_validity: 9,
+                        source_uids: request.uids,
+                        destination_uids: vec![12],
+                        change_counter: 4,
+                    })
+                }),
+            )
+            .route(
+                EXPUNGE_MAILBOX_PATH,
+                post(|Json(_request): Json<ExpungeMailboxRequest>| async move {
+                    Json(ExpungeMailboxResponse {
+                        found: true,
+                        change_counter: 5,
+                        expunged_uids: vec![1],
+                    })
+                }),
+            )
+            .route(
+                APPEND_MESSAGE_PATH,
+                post(|headers: HeaderMap, body: axum::body::Body| async move {
+                    let raw = headers
+                        .get(APPEND_REQUEST_HEADER)
+                        .and_then(|v| STANDARD.decode(v.as_bytes()).ok())
+                        .unwrap_or_default();
+                    let meta: AppendMessageRequest =
+                        serde_json::from_slice(&raw).expect("valid append header");
+                    let bytes = to_bytes(body, 1024).await.expect("body fits");
+                    Json(AppendOutcome::Appended {
+                        uid_validity: 7,
+                        uid: 2,
+                        change_counter: 6,
+                        size: bytes.len() as u64,
+                        received_at: meta.received_at.unwrap_or(100),
+                        deleted: meta.deleted,
+                        keywords: meta.keywords,
+                    })
+                }),
+            )
+            .route(
+                SEARCH_MAILBOX_PATH,
+                post(|Json(_request): Json<SearchMailboxRequest>| async move {
+                    Json(SearchMailboxResponse {
+                        found: true,
+                        uids: vec![1],
+                    })
+                }),
+            )
+    }
+
+    #[tokio::test]
+    async fn organise_commands_relay_between_client_and_compute() -> anyhow::Result<()> {
+        let output = converse(
+            fake_organise_compute().await?,
+            "a LOGIN mail@example.test secret\r\n\
+             b CREATE Archive\r\n\
+             c SUBSCRIBE Archive\r\n\
+             d LSUB \"\" *\r\n\
+             e APPEND Archive (\\Seen) {25}\r\nSubject: Hello\r\n\r\nHello\r\n\r\n\
+             f SELECT INBOX\r\n\
+             g FETCH 1 BODY[]\r\n\
+             h SEARCH ALL\r\n\
+             i STORE 1 +FLAGS (\\Deleted)\r\n\
+             j COPY 1 Archive\r\n\
+             k MOVE 1 Archive\r\n\
+             l EXPUNGE\r\n\
+             m CLOSE\r\n\
+             n RENAME Archive Old\r\n\
+             o DELETE Old\r\n\
+             p LOGOUT\r\n",
+        )
+        .await?;
+        assert!(output.contains("b OK CREATE completed\r\n"), "{output}");
+        assert!(output.contains("c OK SUBSCRIBE completed\r\n"), "{output}");
+        assert!(output.contains("* LSUB () \"/\" Archive\r\n"), "{output}");
+        assert!(
+            output.contains("e OK [APPENDUID 7 2] APPEND completed\r\n"),
+            "{output}"
+        );
+        assert!(output.contains("g OK FETCH completed\r\n"), "{output}");
+        assert!(output.contains("* SEARCH 1\r\n"), "{output}");
+        assert!(
+            output.contains("* 1 FETCH (FLAGS (\\Deleted))\r\n"),
+            "{output}"
+        );
+        assert!(
+            output.contains("j OK [COPYUID 9 1 11] COPY completed\r\n"),
+            "{output}"
+        );
+        assert!(
+            output.contains("* OK [COPYUID 9 1 12] Moved\r\n"),
+            "{output}"
+        );
+        assert!(output.contains("* 1 EXPUNGE\r\n"), "{output}");
+        assert!(output.contains("m OK CLOSE completed\r\n"), "{output}");
+        assert!(output.contains("n OK RENAME completed\r\n"), "{output}");
+        assert!(output.contains("o OK DELETE completed\r\n"), "{output}");
         Ok(())
     }
 }

@@ -108,6 +108,8 @@ pub(crate) async fn read_mailbox(
                     uid: entry.uid.get(),
                     size: entry.size,
                     received_at: entry.received_at,
+                    deleted: entry.deleted,
+                    keywords: entry.keywords,
                 })
                 .collect(),
         }),
@@ -161,7 +163,9 @@ impl Compute {
     }
 }
 
-fn parse_access(access: &MailAccountAccess) -> Result<(InstanceId, MailAccountId), StatusCode> {
+pub(crate) fn parse_access(
+    access: &MailAccountAccess,
+) -> Result<(InstanceId, MailAccountId), StatusCode> {
     let instance_id = access
         .instance_id
         .parse::<uuid::Uuid>()

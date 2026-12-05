@@ -26,6 +26,8 @@ fn message(id: u128, size: u64) -> NewMessage {
         subject: None,
         header_message_id: None,
         references: Vec::new(),
+        headers: Vec::new(),
+        sent_date: None,
     }
 }
 

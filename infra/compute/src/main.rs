@@ -4,6 +4,7 @@ mod access;
 mod changes;
 mod config;
 mod delivery;
+mod imap;
 mod jmap;
 
 use std::sync::Arc;
@@ -111,6 +112,7 @@ async fn main() -> Result<()> {
             READ_MESSAGE_PATH,
             post(access::read_message).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
         )
+        .merge(imap::routes())
         .route(JMAP_SESSION_PATH, get(jmap::session))
         .route(JMAP_EVENT_SOURCE_PATH, get(jmap::event_source))
         .route(

@@ -2,6 +2,7 @@
 
 mod delivery;
 mod fingerprint;
+mod imap_write;
 mod jmap_write;
 mod mailboxes;
 mod message_storage;
@@ -15,6 +16,11 @@ use uuid::Uuid;
 
 pub use delivery::{DeliverMessageError, NewMessage, StoredMessage};
 pub use fingerprint::DeliveryFingerprint;
+pub use imap_write::{
+    AppendMessage, AppendResult, ExpungeResult, FlagUpdateMode, MailboxMutationOutcome,
+    MailboxSearch, SearchResult, StoreFlagsResult, StoredMessageFlags, SubscribedMailbox,
+    TransferOutcome, WriteMailError, normalize_mailbox_name,
+};
 pub use jmap_write::{
     CreateMailboxInput, EmailImportFailure, EmailImportResult, EmailPatchInput, EmailSetFailure,
     EmailSetRequest, EmailSetResult, ImportEmailInput, ImportedEmail, JmapWriteError,
@@ -76,6 +82,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_delivery_fingerprints.sql"),
     include_str!("../migrations/0004_change_kinds.sql"),
     include_str!("../migrations/0005_jmap_organise.sql"),
+    include_str!("../migrations/0006_imap_organise.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.
@@ -116,6 +123,24 @@ impl InstanceDatabases {
             sqlx::query(
                 "INSERT INTO mailboxes (mail_account_id, name, role)
                  SELECT id, 'INBOX', 'inbox' FROM mail_accounts WHERE address = ?",
+            )
+            .bind(address.as_str())
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query(
+                "UPDATE mail_accounts
+                 SET last_uid_validity = (
+                     SELECT uid_validity FROM mailboxes
+                     WHERE mail_account_id = mail_accounts.id AND role = 'inbox'
+                 )
+                 WHERE address = ?",
+            )
+            .bind(address.as_str())
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO subscriptions (mail_account_id, name)
+                 SELECT id, 'INBOX' FROM mail_accounts WHERE address = ?",
             )
             .bind(address.as_str())
             .execute(&mut *transaction)

@@ -45,9 +45,40 @@ pub fn internal_date(seconds: i64) -> String {
     )
 }
 
+/// Converts a civil calendar date to UTC Unix timestamp range `[start, end)`.
+pub(super) fn utc_day_bounds(year: i64, month: i64, day: i64) -> (i64, i64) {
+    let start = days_from_civil(year, month, day) * 86_400;
+    (start, start + 86_400)
+}
+
+/// Parses an `imap-types` `NaiveDate` into `(YYYY-MM-DD, start_utc, end_utc)`.
+pub(super) fn parse_naive_date(
+    date: &imap_types::datetime::NaiveDate,
+) -> Option<(String, i64, i64)> {
+    let iso = format!("{:?}", date.as_ref());
+    let (year, rest) = iso.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    let year_num: i64 = year.parse().ok()?;
+    let month_num: i64 = month.parse().ok()?;
+    let day_num: i64 = day.parse().ok()?;
+    let (start, end) = utc_day_bounds(year_num, month_num, day_num);
+    Some((iso, start, end))
+}
+
+/// Days since 1970-01-01 from a proleptic Gregorian calendar date (Howard Hinnant's algorithm).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let adjusted_year = year - i64::from(month <= 2);
+    let era = adjusted_year.div_euclid(400);
+    let year_of_era = adjusted_year.rem_euclid(400);
+    let adjusted_month = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
 #[cfg(test)]
 mod tests {
-    use super::internal_date;
+    use super::{internal_date, utc_day_bounds};
 
     #[test]
     fn internal_date_is_utc() {
@@ -56,6 +87,19 @@ mod tests {
         assert_eq!(
             internal_date(951_782_400 + 3661),
             "29-Feb-2000 01:01:01 +0000"
+        );
+    }
+
+    #[test]
+    fn day_bounds_match_internal_date_epochs() {
+        assert_eq!(utc_day_bounds(1970, 1, 1), (0, 86_400));
+        assert_eq!(
+            utc_day_bounds(2000, 2, 29),
+            (951_782_400, 951_782_400 + 86_400)
+        );
+        assert_eq!(
+            utc_day_bounds(2025, 12, 5),
+            (1_764_892_800, 1_764_892_800 + 86_400)
         );
     }
 }

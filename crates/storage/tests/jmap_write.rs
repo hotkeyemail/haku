@@ -74,6 +74,8 @@ fn sample_message(id: u128, subject: &str, header_id: &str, refs: &[&str]) -> Ne
         subject: Some(subject.to_owned()),
         header_message_id: Some(header_id.to_owned()),
         references: refs.iter().map(|s| (*s).to_owned()).collect(),
+        headers: Vec::new(),
+        sent_date: None,
     }
 }
 

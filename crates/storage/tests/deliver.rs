@@ -32,6 +32,8 @@ fn message(id: u128, subject: &str, message_id: &str, references: &[&str]) -> Ne
         subject: Some(subject.to_owned()),
         header_message_id: Some(message_id.to_owned()),
         references: references.iter().map(|&id| id.to_owned()).collect(),
+        headers: Vec::new(),
+        sent_date: None,
     }
 }
 
