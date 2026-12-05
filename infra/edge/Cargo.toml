@@ -18,10 +18,11 @@ reqwest.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
 serde.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["signal"] }
 tokio-rustls.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true

@@ -28,7 +28,8 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 
 Open while building it:
 
-- [ ] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)). Until then Edge asks Compute for every recipient.
+- [x] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)).
+- [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
 - [ ] Health checks for Edge and Compute in Docker Compose, so the seed waits for a ready Compute instead of retrying, and published images so self-hosters need not build them ([Compose setup](../deploy/docker/README.md)).
 - [ ] TLS on the JMAP listener through Edge's shared certificate set once the listener exists ([architecture](architecture.md#routing)).
 - [ ] TLS on the IMAP listener, implicit and `STARTTLS`, with `LOGINDISABLED` until a connection is protected. Until then Edge serves IMAP in plain text and must listen on a private address ([architecture](architecture.md#imap-access)).

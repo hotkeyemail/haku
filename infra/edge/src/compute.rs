@@ -6,16 +6,14 @@ use futures_util::stream;
 use haku_contract::{
     AUTHENTICATE_MAIL_ACCOUNT_PATH, AuthenticateMailAccountRequest,
     AuthenticateMailAccountResponse, CHECK_RECIPIENT_PATH, CLIENT_IP_HEADER, CheckRecipientRequest,
-    CheckRecipientResponse, DELIVER_MESSAGE_PATH, HELO_HEADER, JMAP_ORIGIN_HEADER,
-    LIST_MAILBOXES_PATH, ListMailboxesRequest, ListMailboxesResponse, MAIL_AUTHORIZATION_HEADER,
-    MAIL_FROM_HEADER, MailAccountAccess, READ_MAILBOX_PATH, READ_MESSAGE_PATH, RECEIVED_BY_HEADER,
-    RECIPIENTS_HEADER, ReadMailboxRequest, ReadMailboxResponse, ReadMessageRequest, RecipientCheck,
+    CheckRecipientResponse, DELIVER_MESSAGE_PATH, DeliveryRecipient, HELO_HEADER,
+    JMAP_ORIGIN_HEADER, LIST_MAILBOXES_PATH, ListMailboxesRequest, ListMailboxesResponse,
+    MAIL_AUTHORIZATION_HEADER, MAIL_FROM_HEADER, MailAccountAccess, READ_MAILBOX_PATH,
+    READ_MESSAGE_PATH, RECEIVED_BY_HEADER, RECIPIENTS_HEADER, ReadMailboxRequest,
+    ReadMailboxResponse, ReadMessageRequest, RecipientCheck, format_recipients,
 };
 use haku_core::{email_address::EmailAddress, message::Uid};
-use haku_protocol::{
-    imap::{Credentials, MailboxRead, MailboxSnapshot, MessageSummary},
-    smtp::RecipientStatus,
-};
+use haku_protocol::imap::{Credentials, MailboxRead, MailboxSnapshot, MessageSummary};
 use reqwest::{
     Body, Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
@@ -23,6 +21,11 @@ use reqwest::{
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::mpsc;
+
+use crate::routing::Route;
+
+/// How long Edge waits for a recipient check before falling back to its routing cache.
+const CHECK_RECIPIENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Message parts queued between the SMTP connection and the upload to Compute.
 const UPLOAD_QUEUE_LENGTH: usize = 8;
@@ -42,7 +45,7 @@ pub(crate) struct Envelope<'a> {
     pub(crate) received_by: &'a str,
     pub(crate) helo: &'a str,
     pub(crate) mail_from: &'a str,
-    pub(crate) recipients: &'a [EmailAddress],
+    pub(crate) recipients: &'a [DeliveryRecipient],
 }
 
 /// A message being streamed to Compute.
@@ -60,11 +63,12 @@ impl Compute {
         }
     }
 
-    /// Asks Compute whether to accept mail for the address; failures are reported as unavailable.
-    pub(crate) async fn check_recipient(&self, address: &EmailAddress) -> RecipientStatus {
+    /// Asks Compute where mail for the address goes; `None` when Compute cannot answer.
+    pub(crate) async fn check_recipient(&self, address: &EmailAddress) -> Option<Route> {
         let response = self
             .client
             .post(self.endpoint(CHECK_RECIPIENT_PATH))
+            .timeout(CHECK_RECIPIENT_TIMEOUT)
             .header(AUTHORIZATION, self.authorization())
             .json(&CheckRecipientRequest {
                 address: address.clone(),
@@ -77,14 +81,10 @@ impl Compute {
             Err(error) => Err(error),
         };
         match check {
-            Ok(CheckRecipientResponse { recipient }) => match recipient {
-                RecipientCheck::Accepted => RecipientStatus::Accepted,
-                RecipientCheck::UnknownMailAccount => RecipientStatus::UnknownMailAccount,
-                RecipientCheck::NotRouted => RecipientStatus::RelayDenied,
-            },
+            Ok(response) => route(&response),
             Err(error) => {
                 tracing::warn!(error = %error.without_url(), "recipient check failed");
-                RecipientStatus::Unavailable
+                None
             }
         }
     }
@@ -99,15 +99,7 @@ impl Compute {
             .client
             .post(self.endpoint(DELIVER_MESSAGE_PATH))
             .header(AUTHORIZATION, self.authorization())
-            .header(
-                RECIPIENTS_HEADER,
-                envelope
-                    .recipients
-                    .iter()
-                    .map(EmailAddress::as_str)
-                    .collect::<Vec<_>>()
-                    .join(","),
-            )
+            .header(RECIPIENTS_HEADER, format_recipients(envelope.recipients))
             .header(CLIENT_IP_HEADER, envelope.client_ip.to_string())
             .header(RECEIVED_BY_HEADER, envelope.received_by)
             .header(HELO_HEADER, envelope.helo)
@@ -322,5 +314,18 @@ impl Upload {
         }
         // Cancelling the request ends the body Compute is reading with an error.
         self.response.abort();
+    }
+}
+
+/// Reads Compute's answer; an accepted address must name its instance.
+fn route(response: &CheckRecipientResponse) -> Option<Route> {
+    match (response.recipient, response.instance_id) {
+        (RecipientCheck::Accepted, Some(instance_id)) => Some(Route::Accepted(instance_id)),
+        (RecipientCheck::Accepted, None) => {
+            tracing::warn!("recipient check accepted an address without an instance");
+            None
+        }
+        (RecipientCheck::UnknownMailAccount, _) => Some(Route::UnknownMailAccount),
+        (RecipientCheck::NotRouted, _) => Some(Route::NotRouted),
     }
 }

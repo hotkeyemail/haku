@@ -138,7 +138,8 @@ jobs:
               )
               assert (uid, name, change) == (1, "INBOX", 1)
           stored = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / os.environ["HAKU_SEED_INSTANCE_ID"] / key
-          assert stored.read_bytes() == message
+          assert stored.read_bytes().startswith(b"Authentication-Results:")
+          assert stored.read_bytes().endswith(message)
           PYTHON
           scripts/himalaya-read-inbox.sh 127.0.0.1:1143 seed-mail@example.test Hello "Delivered by SMTP"
           python3 - <<'PYTHON'
@@ -186,5 +187,29 @@ jobs:
           assert email["mailboxIds"] == {inbox["id"]: True}
           download = session["downloadUrl"].replace("{accountId}", account).replace("{blobId}", email["blobId"]) \
               .replace("{name}", "message.eml").replace("{type}", "message/rfc822")
-          assert call(download).startswith(b"From: <sender@outside.example>")
+          blob = call(download)
+          assert blob.startswith(b"Authentication-Results:")
+          assert b"From: <sender@outside.example>" in blob
+          PYTHON
+
+          # Edge keeps delivering to a cached address while PostgreSQL is down,
+          # even after a refresh marks its cached routes as expired.
+          docker stop "${{ job.services.postgres.id }}"
+          kill -HUP "$edge_pid"
+          python3 - <<'PYTHON'
+          import os
+          import smtplib
+          import sqlite3
+          from pathlib import Path
+
+          with smtplib.SMTP("127.0.0.1", 2525, timeout=10) as smtp:
+              smtp.ehlo("client.example")
+              smtp.mail("sender@outside.example")
+              assert smtp.rcpt("unseen@example.test")[0] == 451
+              assert smtp.rcpt("seed-mail@example.test")[0] == 250
+              assert smtp.data(b"Subject: During the outage\r\n\r\nHello\r\n")[0] == 250
+
+          path = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / (os.environ["HAKU_SEED_INSTANCE_ID"] + ".sqlite3")
+          with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+              assert db.execute("SELECT max(uid) FROM mailbox_messages").fetchone() == (2,)
           PYTHON

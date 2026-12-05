@@ -72,7 +72,7 @@ async fn mailbox_contents_list_messages_by_uid() -> TestResult {
         .mail_account_credential(instance(1), &address())
         .await?
         .ok_or("mail account exists")?
-        .mail_account_id;
+        .id;
     assert_eq!(
         databases.mailbox_names(instance(1), &account).await?,
         ["INBOX"]
@@ -121,12 +121,12 @@ async fn another_mail_account_cannot_read_the_mailbox() -> TestResult {
         .mail_account_credential(instance(1), &address())
         .await?
         .ok_or("mail account exists")?
-        .mail_account_id;
+        .id;
     let intruder = databases
         .mail_account_credential(instance(1), &other)
         .await?
         .ok_or("mail account exists")?
-        .mail_account_id;
+        .id;
     let inbox = databases
         .mailbox_contents(instance(1), &owner, "INBOX")
         .await?

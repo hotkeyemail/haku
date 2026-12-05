@@ -15,8 +15,9 @@ use axum::{
 };
 use haku_auth::Envelope;
 use haku_contract::{
-    CLIENT_IP_HEADER, CheckRecipientRequest, CheckRecipientResponse, HELO_HEADER, MAIL_FROM_HEADER,
-    RECEIVED_BY_HEADER, RECIPIENTS_HEADER, RecipientCheck,
+    CLIENT_IP_HEADER, CheckRecipientRequest, CheckRecipientResponse, DeliveryRecipient,
+    HELO_HEADER, MAIL_FROM_HEADER, RECEIVED_BY_HEADER, RECIPIENTS_HEADER, RecipientCheck,
+    parse_recipients,
 };
 use haku_core::{email_address::EmailAddress, message::MessageId};
 use haku_storage::{DeliveryFingerprint, InstanceId, MessageObjectKey, NewMessage};
@@ -27,9 +28,6 @@ use crate::{Compute, internal_error};
 /// Allows one address encoded as JSON.
 pub(crate) const CHECK_RECIPIENT_BODY_LIMIT: usize = 1024;
 
-/// Recipients accepted in one delivery, matching Edge's limit per transaction (RFC 5321 section 4.5.3.1.8).
-const MAX_RECIPIENTS: usize = 100;
-
 pub(crate) async fn check_recipient(
     State(compute): State<Arc<Compute>>,
     request: Result<Json<CheckRecipientRequest>, axum::extract::rejection::JsonRejection>,
@@ -38,6 +36,7 @@ pub(crate) async fn check_recipient(
     let Some(instance_id) = compute.route(request.address.domain()).await? else {
         return Ok(Json(CheckRecipientResponse {
             recipient: RecipientCheck::NotRouted,
+            instance_id: None,
         }));
     };
     let exists = compute
@@ -51,10 +50,14 @@ pub(crate) async fn check_recipient(
         } else {
             RecipientCheck::UnknownMailAccount
         },
+        instance_id: Some(instance_id.into()),
     }))
 }
 
 /// Stores the message for every recipient, answering success only once all are durable.
+///
+/// Edge names each recipient's instance, so delivery does not read the platform registry and
+/// keeps working while PostgreSQL is unreachable.
 pub(crate) async fn deliver_message(
     State(compute): State<Arc<Compute>>,
     headers: HeaderMap,
@@ -82,11 +85,12 @@ pub(crate) async fn deliver_message(
     let message = [authentication_results.as_bytes(), &message].concat();
     let metadata = ThreadingHeaders::parse(&message);
     let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
-    for recipient in &recipients {
-        let instance_id = compute
-            .route(recipient.domain())
-            .await?
-            .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    for DeliveryRecipient {
+        instance_id,
+        address: recipient,
+    } in &recipients
+    {
+        let instance_id = InstanceId::from(*instance_id);
         // Recipients in one instance share one message object.
         let message_object = if let Some(key) = objects.get(&instance_id) {
             key.clone()
@@ -175,17 +179,9 @@ impl SmtpDetails {
     }
 }
 
-/// Parses the recipients header: 1 to [`MAX_RECIPIENTS`] addresses separated by commas.
-fn recipients(headers: &HeaderMap) -> Option<Vec<EmailAddress>> {
-    let value = headers.get(RECIPIENTS_HEADER)?.to_str().ok()?;
-    let recipients = value
-        .split(',')
-        .map(str::parse)
-        .collect::<Result<Vec<EmailAddress>, _>>()
-        .ok()?;
-    (1..=MAX_RECIPIENTS)
-        .contains(&recipients.len())
-        .then_some(recipients)
+/// Reads the recipients header, with each recipient's instance.
+fn recipients(headers: &HeaderMap) -> Option<Vec<DeliveryRecipient>> {
+    parse_recipients(headers.get(RECIPIENTS_HEADER)?.to_str().ok()?)
 }
 
 /// The headers that place a message in a thread.
@@ -278,17 +274,20 @@ mod tests {
     }
 
     #[test]
-    fn recipients_header_needs_valid_addresses() {
+    fn recipients_header_names_each_instance() {
         let mut headers = HeaderMap::new();
         assert!(recipients(&headers).is_none());
         headers.insert(
             RECIPIENTS_HEADER,
-            HeaderValue::from_static("a@example.test,b@example.test"),
+            HeaderValue::from_static(
+                "00000000-0000-0000-0000-000000000001:a@example.test,\
+                 00000000-0000-0000-0000-000000000001:b@example.test",
+            ),
         );
         assert_eq!(recipients(&headers).map(|list| list.len()), Some(2));
         headers.insert(
             RECIPIENTS_HEADER,
-            HeaderValue::from_static("a@example.test,not an address"),
+            HeaderValue::from_static("a@example.test,b@example.test"),
         );
         assert!(recipients(&headers).is_none());
     }

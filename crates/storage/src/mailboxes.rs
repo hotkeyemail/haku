@@ -1,35 +1,8 @@
 //! Reading a mail account's credential, mailboxes and their messages.
 
-use haku_core::{email_address::EmailAddress, message::Uid};
+use haku_core::message::Uid;
 
-use crate::{InstanceDatabases, InstanceId, MessageObjectKey, ReadMailAccountError};
-
-/// A mail account's stable ID within its instance.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MailAccountId(String);
-
-impl MailAccountId {
-    /// Wraps an ID previously returned by [`InstanceDatabases::mail_account_credential`].
-    #[must_use]
-    pub fn new(id: String) -> Self {
-        Self(id)
-    }
-
-    /// The ID as stored.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// What signing in as a mail account is checked against.
-#[derive(Clone, Debug)]
-pub struct MailAccountCredential {
-    /// The mail account the credential belongs to.
-    pub mail_account_id: MailAccountId,
-    /// The Argon2id hash of the mail account's password.
-    pub password_hash: String,
-}
+use crate::{InstanceDatabases, InstanceId, MailAccountId, MessageObjectKey};
 
 /// A mailbox and its messages at one moment.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,29 +34,6 @@ pub struct MailboxEntry {
 pub struct ReadMailboxError(#[from] sqlx::Error);
 
 impl InstanceDatabases {
-    /// Returns the credential of the mail account with this address.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database cannot be opened, migrated or read.
-    pub async fn mail_account_credential(
-        &self,
-        instance_id: InstanceId,
-        address: &EmailAddress,
-    ) -> Result<Option<MailAccountCredential>, ReadMailAccountError> {
-        let mut connection = self.open(instance_id).await?;
-        let credential = sqlx::query_as::<_, (String, String)>(
-            "SELECT id, password_hash FROM mail_accounts WHERE address = ?",
-        )
-        .bind(address.as_str())
-        .fetch_optional(&mut connection)
-        .await?;
-        Ok(credential.map(|(id, password_hash)| MailAccountCredential {
-            mail_account_id: MailAccountId(id),
-            password_hash,
-        }))
-    }
-
     /// Returns the names of the mail account's mailboxes, INBOX first.
     ///
     /// # Errors

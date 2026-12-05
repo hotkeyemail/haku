@@ -4,6 +4,7 @@ mod compute;
 mod config;
 mod imap;
 mod jmap;
+mod routing;
 mod smtp;
 mod tls;
 
@@ -17,6 +18,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::{
     compute::Compute,
     config::Config,
+    routing::Routes,
     tls::{Certificates, RELOAD_INTERVAL},
 };
 
@@ -29,6 +31,8 @@ async fn main() -> Result<()> {
     let tls = certificates.acceptor()?;
     tokio::spawn(certificates.watch(RELOAD_INTERVAL));
     let compute = Compute::new(config.compute_url, config.edge_secret);
+    let routes = Routes::new(compute.clone());
+    refresh_routes_on_hangup(routes.clone())?;
     let session = SessionConfig {
         hostname: config.hostname,
         max_message_size: config.max_message_size,
@@ -44,15 +48,14 @@ async fn main() -> Result<()> {
         .context("cannot listen on HAKU_EDGE_JMAP_BIND")?;
     let origin = HeaderValue::from_str(&config.jmap_origin)
         .context("HAKU_EDGE_JMAP_ORIGIN must be a valid header value")?;
-    let smtp_compute = compute.clone();
     tokio::spawn(accept(
         smtp,
         "SMTP",
         move |stream, peer: std::net::SocketAddr| {
-            let compute = smtp_compute.clone();
+            let routes = routes.clone();
             let session = session.clone();
             let tls = tls.clone();
-            async move { smtp::serve(stream, peer.ip().to_canonical(), session, &compute, &tls).await }
+            async move { smtp::serve(stream, peer.ip().to_canonical(), session, &routes, &tls).await }
         },
     ));
     let jmap = axum::serve(jmap_listener, jmap::router(compute.clone(), origin));
@@ -85,4 +88,17 @@ where
             }
         });
     }
+}
+
+/// Refreshes the routing cache on SIGHUP, sent after a routing change, such as a domain moving to another instance.
+fn refresh_routes_on_hangup(routes: Routes) -> Result<()> {
+    let mut hangups = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
+        .context("cannot listen for SIGHUP")?;
+    tokio::spawn(async move {
+        while hangups.recv().await.is_some() {
+            tracing::info!("refreshing the routing cache");
+            routes.refresh();
+        }
+    });
+    Ok(())
 }

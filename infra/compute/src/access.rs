@@ -134,7 +134,7 @@ impl Compute {
                 credential.password_hash,
                 MailAccountAccess {
                     instance_id: instance_id.to_string(),
-                    mail_account_id: credential.mail_account_id.as_str().to_owned(),
+                    mail_account_id: credential.id.as_str().to_owned(),
                 },
             )
         }))
@@ -148,7 +148,10 @@ fn parse_access(access: &MailAccountAccess) -> Result<(InstanceId, MailAccountId
         .map_err(|_uuid_error| StatusCode::BAD_REQUEST)?;
     Ok((
         InstanceId::from(instance_id),
-        MailAccountId::new(access.mail_account_id.clone()),
+        access
+            .mail_account_id
+            .parse()
+            .map_err(|_invalid_id| StatusCode::BAD_REQUEST)?,
     ))
 }
 

@@ -14,9 +14,7 @@ use uuid::Uuid;
 
 pub use delivery::{DeliverMessageError, NewMessage, StoredMessage};
 pub use fingerprint::DeliveryFingerprint;
-pub use mailboxes::{
-    MailAccountCredential, MailAccountId, MailboxContents, MailboxEntry, ReadMailboxError,
-};
+pub use mailboxes::{MailboxContents, MailboxEntry, ReadMailboxError};
 pub use message_storage::{
     InvalidMessageObjectKey, MessageObjectKey, MessageStorage, MessageStorageError,
 };
@@ -33,6 +31,12 @@ pub struct InstanceId(Uuid);
 impl From<Uuid> for InstanceId {
     fn from(id: Uuid) -> Self {
         Self(id)
+    }
+}
+
+impl From<InstanceId> for Uuid {
+    fn from(id: InstanceId) -> Self {
+        id.0
     }
 }
 
