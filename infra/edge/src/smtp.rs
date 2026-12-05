@@ -503,7 +503,7 @@ mod tests {
                     "192.0.2.1".into(),
                     "mx.example.test".into(),
                     "client.example".into(),
-                    "sender@outside.example".into()
+                    String::new()
                 ],
                 b"x\r\n".to_vec()
             )]
