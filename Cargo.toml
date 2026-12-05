@@ -27,6 +27,9 @@ haku-core = { path = "crates/core" }
 haku-contract = { path = "crates/contract" }
 haku-protocol = { path = "crates/protocol" }
 haku-storage = { path = "crates/storage" }
+# The IMAP libraries are pinned exactly: their behavior is Haku's protocol behavior.
+imap-codec = "=2.0.0-alpha.10"
+imap-types = "=2.0.0-alpha.8"
 mail-parser = { version = "1", default-features = false, features = ["full_encoding"] }
 memchr = "2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
