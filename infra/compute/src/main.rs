@@ -1,5 +1,6 @@
 //! Compute service for mail operations.
 
+mod access;
 mod config;
 mod delivery;
 
@@ -16,8 +17,9 @@ use axum::{
     routing::post,
 };
 use haku_contract::{
-    CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH, CreateMailAccountRequest,
-    CreateMailAccountResponse, DELIVER_MESSAGE_PATH,
+    AUTHENTICATE_MAIL_ACCOUNT_PATH, CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH,
+    CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, LIST_MAILBOXES_PATH,
+    READ_MAILBOX_PATH, READ_MESSAGE_PATH,
 };
 use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
 use secrecy::{ExposeSecret, SecretString};
@@ -40,6 +42,8 @@ struct Compute {
     databases: InstanceDatabases,
     message_storage: MessageStorage,
     max_message_size: u64,
+    /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
+    stand_in_password_hash: String,
 }
 
 #[tokio::main]
@@ -54,11 +58,13 @@ async fn main() -> Result<()> {
         .connect_with(config.registry)
         .await
         .map_err(|_connection_error| anyhow::anyhow!("cannot connect using HAKU_REGISTRY_URL"))?;
+    let stand_in_password_hash = stand_in_password_hash().await?;
     let compute = Arc::new(Compute {
         registry,
         message_storage: MessageStorage::new(config.instance_directory.join("messages")),
         databases: InstanceDatabases::new(config.instance_directory),
         max_message_size: config.max_message_size,
+        stand_in_password_hash,
     });
     let control_plane = Router::new()
         .route(
@@ -76,6 +82,22 @@ async fn main() -> Result<()> {
                 .layer(DefaultBodyLimit::max(delivery::CHECK_RECIPIENT_BODY_LIMIT)),
         )
         .route(DELIVER_MESSAGE_PATH, post(delivery::deliver_message))
+        .route(
+            AUTHENTICATE_MAIL_ACCOUNT_PATH,
+            post(access::authenticate).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
+        .route(
+            LIST_MAILBOXES_PATH,
+            post(access::list_mailboxes).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
+        .route(
+            READ_MAILBOX_PATH,
+            post(access::read_mailbox).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
+        .route(
+            READ_MESSAGE_PATH,
+            post(access::read_message).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
         .route_layer(middleware::from_fn_with_state(
             config.edge_secret,
             authenticate_service,
@@ -161,6 +183,23 @@ impl Compute {
         .map(|instance| instance.map(InstanceId::from))
         .map_err(|_registry_error| internal_error("cannot resolve a domain route"))
     }
+}
+
+/// Hashes a random password once, to check sign-ins that name no mail account against.
+async fn stand_in_password_hash() -> Result<String> {
+    let mut password = [0; MAIL_PASSWORD_SALT_LENGTH];
+    let mut salt = [0; MAIL_PASSWORD_SALT_LENGTH];
+    getrandom::fill(&mut password).context("cannot generate a stand-in credential")?;
+    getrandom::fill(&mut salt).context("cannot generate a stand-in credential salt")?;
+    let password = SecretString::from(
+        uuid::Builder::from_random_bytes(password)
+            .into_uuid()
+            .to_string(),
+    );
+    tokio::task::spawn_blocking(move || hash_password(&password, &salt))
+        .await
+        .context("stand-in credential task failed")?
+        .map_err(|_hash_error| anyhow::anyhow!("cannot hash the stand-in credential"))
 }
 
 fn hash_password(
