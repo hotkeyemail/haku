@@ -21,7 +21,7 @@ export HAKU_SMTP_PORT=${HAKU_SMTP_PORT:-2525}
 HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem"; rmdir "$HAKU_TLS_DIRECTORY"' EXIT
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
   -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test \
   -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
   -out "$HAKU_TLS_DIRECTORY/chain.pem"
