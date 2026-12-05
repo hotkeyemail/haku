@@ -6,17 +6,59 @@
 
 ## Purpose
 
-This document records how Haku's services behave and work together. It describes the system as designed now. Terms are defined in the [glossary](../GLOSSARY.md), the product concept in the [README](../README.md), technology choices in the [stack](stack.md), the reasoning behind hard-to-reverse decisions in the [ADRs](adr/), and milestones and open decisions in the [roadmap](roadmap.md).
+This document records how Haku is shaped and how its services behave and work together, as designed now. It holds what stays true whichever library implements it. Terms are defined in the [glossary](../GLOSSARY.md), the product concept in the [README](../README.md), technology choices in the [stack](stack.md), the reasoning behind hard-to-reverse decisions in the [ADRs](adr/), and milestones and open decisions in the [roadmap](roadmap.md).
+
+## Principles
+
+- **Storage is durable, execution is temporary.** No instance has compute of its own while idle; shared Edge, coordination and storage stay up.
+- **Isolate data by instance, share execution.** Every instance has its own database and message storage, and the services serve all of them.
+- **One mail engine for every deployment.** Self-hosted Haku and Haku Cloud run the same code, and provider-specific code stays at the boundaries.
+- **Standard protocols and mature primitives**, and no new service without a clear need.
 
 ## Services
 
-| Service | Does | Instance databases | Message objects |
-| --- | --- | --- | --- |
-| Edge | Protocol connections, TLS, routing | No access | No direct access |
-| Compute | Authentication, mailbox operations, ingestion | The only service that opens them | Reads and writes |
-| Worker | Delivery, retries, maintenance | Through Compute | Reads directly |
+| Service | Does | Runs as | Instance databases | Message objects |
+| --- | --- | --- | --- | --- |
+| Edge | Protocol connections, TLS, routing, IMAP IDLE and JMAP push | Persistent native process | No access | No direct access |
+| Compute | Authentication, mailbox operations, ingestion and state changes | Native, or on demand | The only service that opens them | Reads and writes |
+| Worker | Delivery, retries, maintenance | Native, or event driven | Through Compute | Reads directly |
 
 Job handlers and retry rules live in `crates/jobs`; `infra/worker` only takes jobs from the queue and runs them ([ADR 0006](adr/0006-separate-worker-without-instance-database-access.md)).
+
+## Code layout
+
+```text
+haku/
+├── apps/
+│   ├── console/        # Management experience
+│   ├── api/            # Public management API
+│   ├── cli/            # Developer tooling
+│   └── www/            # Website and documentation
+├── packages/
+│   ├── ui/             # Shared UI components for console and www
+│   └── sdk/            # TypeScript client for the management API
+├── infra/
+│   ├── edge/           # Persistent protocol connections
+│   ├── compute/        # Mail operations
+│   └── worker/         # Background work and delivery
+├── crates/
+│   ├── core/           # Domain model and mail engine
+│   ├── protocol/       # Email protocol implementations
+│   ├── storage/        # Persistence and provider adapters
+│   ├── delivery/       # Outbound delivery mechanisms
+│   ├── jobs/           # Job handlers and retry rules
+│   ├── contract/       # Internal Compute API types
+│   └── auth/           # SPF, DKIM and DMARC checks
+├── deploy/
+│   ├── docker/         # Docker Compose, the default self-hosted setup
+│   ├── cloudflare/     # Cloudflare target, used by Haku Cloud
+│   └── aws/            # AWS target for self-hosters
+├── Cargo.toml          # Cargo workspace
+├── package.json        # bun workspaces
+└── compose.yaml
+```
+
+`apps` holds the control plane's applications and `packages` its shared libraries. `infra` holds the three services, and `crates` the mail engine they are built from, not more services. `crates/core` and `crates/protocol` do no I/O, so they run natively and on WebAssembly ([ADR 0004](adr/0004-portable-mail-engine-core.md)). `deploy` holds deployment targets.
 
 ## Communication between services
 
@@ -25,6 +67,12 @@ Job handlers and retry rules live in `crates/jobs`; `infra/worker` only takes jo
 - The control plane changes instance data, such as creating a mail account, through the same internal Compute API.
 - Each calling service authenticates with its own secret, sent over TLS whenever the call leaves a private network. Compute limits each caller to the operations it needs.
 - The instance is resolved from trusted routing and identity context.
+
+## Control plane
+
+The console, CLI and public API expose the same resource model. The API is declared once, and the server, the typed client in `packages/sdk` and the OpenAPI document are all derived from that declaration. The CLI shares that client with the console.
+
+Platform sign-in and mail account credentials are separate security domains: platform authentication manages users and organizations, never IMAP, SMTP or JMAP sign-in. The PostgreSQL schema and migrations, including the job queue, are owned by the control plane's Drizzle schema; Rust services only query it.
 
 ## Domains
 
@@ -43,6 +91,21 @@ Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with
 - Edge replies `250 OK` only after Compute has durably stored the message object and its metadata. Otherwise it replies with a temporary `4xx` so the sender retries. Edge keeps no spool ([ADR 0007](adr/0007-accept-mail-only-after-durable-storage.md)).
 - If storing succeeds for only some recipients, Edge replies `4xx`. On the retry, Compute recognises recipients that already have the message and does not deliver a second copy. It matches on the recipient and a hash of the message that ignores headers added on each attempt, within a limited time window.
 
+## Storage
+
+| Data | Self-hosted | Haku Cloud |
+| --- | --- | --- |
+| Organizations, instances, routing, job queue and notifications | PostgreSQL | PostgreSQL |
+| Mail accounts, mailboxes, message metadata and change history | SQLite, one database per instance | Cloudflare D1 or Turso, one database per instance |
+| Raw messages and attachments | Filesystem or S3-compatible storage | Cloudflare R2 |
+
+The platform registry knows where each instance's data lives; the mail engine does not need to know which provider hosts it.
+
+- Every instance database uses the same SQLite-compatible schema and migrations. Storage operations sit behind a small interface of domain operations and atomic writes, limited to what every backend supports ([ADR 0002](adr/0002-provider-agnostic-instance-metadata.md)).
+- A writable SQLite database is never mounted across networked hosts, and object storage is never used as a SQLite filesystem.
+- Raw RFC 5322 messages are stored apart from their metadata, behind one object interface for the filesystem and S3-compatible storage.
+- Instance-specific keys organize message storage, but isolation is enforced by authorization and scoped access, not by naming.
+
 ## Instance data
 
 - Mail metadata follows the JMAP model: a message has a stable ID, belongs to a thread and can be in several mailboxes, with IMAP UIDs kept for each ([ADR 0010](adr/0010-jmap-shaped-mail-data-model.md)).
@@ -51,7 +114,13 @@ Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with
 - Each mail account has one change counter and a change log, written in the same atomic batch as every change, with a guard that fails the batch if the counter moved. JMAP state strings, IMAP modification sequences, IDLE and push all derive from it ([ADR 0011](adr/0011-one-change-counter-per-mail-account.md)).
 - Writes are ordered by the instance database alone, through atomic conditional writes with retries on conflict ([ADR 0008](adr/0008-instance-database-is-the-serialization-point.md)).
 - Migrations are plain SQL in `crates/storage`. Compute applies them the first time it touches an out-of-date instance, so they must be safe to run concurrently.
-- The PostgreSQL schema and migrations, including the job queue, are owned by Drizzle. Rust services only query it.
+
+## Protocols
+
+- SMTP and ESMTP for inbound and outbound transport, and authenticated submission for mail clients.
+- JMAP and IMAP, with IDLE, for mailbox access and synchronization. Both are served by Edge from the first release.
+- MIME and RFC 5322 for messages.
+- SPF, DKIM and DMARC for mail authentication.
 
 ## JMAP access
 
@@ -87,7 +156,7 @@ Jobs hold references only, never message contents. A job is claimed for a limite
 
 ## Outbound mail
 
-Worker owns the delivery queue, retries and sending controls, and hands the final SMTP connection to a relay pool on hosts that allow outbound port 25 and reverse DNS ([ADR 0005](adr/0005-relay-pool-with-sending-controls.md)). In Haku Cloud, Worker applies these controls before mail reaches the relay:
+Worker owns the delivery queue, retries and sending controls. It sends through a delivery adapter, so the mail engine does not depend on the final SMTP transport, and hands the final SMTP connection to a relay pool on hosts that allow outbound port 25 and reverse DNS ([ADR 0005](adr/0005-relay-pool-with-sending-controls.md)). In Haku Cloud, Worker applies these controls before mail reaches the relay:
 
 - **IP pools:** probation for new instances, with low daily limits on separate IPs; standard after a clean sending history; dedicated IPs as a paid tier.
 - **Verified domains only:** an instance sends only from domains it has verified, with DKIM signing required.
@@ -97,6 +166,40 @@ Worker owns the delivery queue, retries and sending controls, and hands the fina
 - **Suppression lists** for each instance, and outbound spam scoring before relay.
 
 Instance owners see their sending status, rates and any pause reason in the console, and are notified by email and an API event when they approach a threshold or are paused. Self-hosted installs run the same controls with a single pool on the operator's own IPs, with the thresholds off by default.
+
+## Deployments
+
+### Self-hosted Haku
+
+Docker Compose is the default. Edge, Compute and Worker each build their own binary and image and run as separate containers, which Compose packages into one installable unit. PostgreSQL holds the platform registry. On a single host, Compute holds the volume with instance databases and message objects, and Worker only reads message objects. The control plane's applications run alongside them.
+
+```text
+Mail clients → Edge → Compute → SQLite + filesystem
+                      Worker ↗ (mail data through Compute)
+Console / API → PostgreSQL (registry and coordination)
+```
+
+A deployment across several hosts uses a remote database backend or explicit storage placement; a shared network mount is not a substitute for safe SQLite replication. `deploy/` also ships an AWS target, so self-hosters are not tied to one provider. Haku Cloud does not use it.
+
+### Haku Cloud
+
+The same services and mail engine, with provider-backed storage and on-demand execution. Cloudflare is the execution provider for Haku Cloud and never a requirement for self-hosting, and the instance databases stay provider-agnostic. A native Compute or Worker deployment remains a fallback. How Compute and Worker run on Workers is still open ([roadmap](roadmap.md#haku-cloud)).
+
+```text
+Mail clients → Persistent Edge → Compute (Workers) → D1 or Turso + R2
+                         Worker (Workers) ↗ (mail data through Compute)
+Console / API → PostgreSQL (registry and coordination)
+```
+
+Scale-to-zero means no instance has dedicated compute while idle. Shared Edge, coordination and storage still use resources and cost money.
+
+## Operational access
+
+Access to customer data by operators is restricted and audited. Separate instance databases do not by themselves guarantee that nobody can read mail. What logs may contain is set by the [coding standards](../CODING_STANDARDS.md#secrets-and-mail-content-never-reach-logs).
+
+## Non-goals
+
+No custom actor system, dedicated containers for each instance, mandatory Kubernetes, custom database replication, storage microservice, gRPC, service mesh, dedicated event broker or general-purpose event platform. Each is a non-goal until a measured need says otherwise.
 
 ---
 

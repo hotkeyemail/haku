@@ -41,7 +41,7 @@ Open while building it:
 
 No deployment is offered to real users until these are done.
 
-- [ ] Backup and restore of an instance, its database and message objects, with a tested restore ([stack](stack.md#security-and-operations)).
+- [ ] Backup and restore of an instance, its database and message objects, with a tested restore ([stack](stack.md#operations)).
 - [ ] Acting on SPF, DKIM and DMARC results: rejection and spam filtering.
 - [ ] Release tooling, version numbers, changelogs, issue templates and labels ([contributing](../CONTRIBUTING.md)).
 
@@ -58,8 +58,8 @@ No deployment is offered to real users until these are done.
 
 - [ ] Run the engine in a WebAssembly runtime and on Workers; `crates/core` and `crates/protocol` are only compile-checked ([ADR 0004](adr/0004-portable-mail-engine-core.md)).
 - [ ] Validate the D1 and Turso adapters: per-instance database access, transaction semantics, latency, limits and migrations ([ADR 0002](adr/0002-provider-agnostic-instance-metadata.md)).
-- [ ] Workers entry points, database access, triggers and PostgreSQL connectivity, chosen through prototypes ([stack](stack.md#haku-cloud)).
-- [ ] Deployment topology and operational cost ([stack](stack.md#haku-cloud)).
+- [ ] Workers entry points, database access, triggers and PostgreSQL connectivity, chosen through prototypes ([architecture](architecture.md#haku-cloud)).
+- [ ] Deployment topology and operational cost ([architecture](architecture.md#haku-cloud)).
 - [ ] Which DNS resolver Haku Cloud uses, since its operator can see sender domains.
 - [ ] The message size limit checked against managed platform limits ([architecture](architecture.md#inbound-mail)).
 - [ ] Confirm Cloudflare R2 for message objects ([stack](stack.md#at-a-glance)).
@@ -77,7 +77,7 @@ Not tied to a milestone. Each one starts when a user, a client or a measurement 
 - [ ] `CONDSTORE`, marked unfinished in the IMAP codec ([library research](research/mail-protocol-libraries.md)).
 - [ ] JMAP over WebSocket (RFC 8887), `JMAPACCESS` (RFC 9698) and the EmailPush draft ([JMAP research](research/jmap.md)).
 - [ ] Failed-login limits shared between Edges, once there is more than one ([architecture](architecture.md#imap-access)).
-- [ ] Attachment extraction and indexing ([stack](stack.md#message-objects)).
+- [ ] Attachment extraction and indexing ([architecture](architecture.md#storage)).
 - [ ] Bulk and marketing mail, as a separate product ([ADR 0005](adr/0005-relay-pool-with-sending-controls.md)).
 
 ### Product
@@ -88,16 +88,16 @@ Not tied to a milestone. Each one starts when a user, a client or a measurement 
 
 ### Self-hosting
 
-- [ ] Storage placement for multi-host self-hosted deployments ([stack](stack.md#self-hosted-haku)).
+- [ ] Storage placement for multi-host self-hosted deployments ([architecture](architecture.md#self-hosted-haku)).
 
 ### Project and tooling
 
-- [ ] Supported protocol extensions and interoperability requirements, in one protocol document ([stack](stack.md#protocols)).
+- [ ] Supported protocol extensions and interoperability requirements, in one protocol document ([architecture](architecture.md#protocols)).
 - [ ] Branch protection once the GitHub repository exists; required approvals and `CODEOWNERS` once there is a second maintainer ([contributing](../CONTRIBUTING.md)).
 - [ ] Exact pins on Effect's HttpApi and SQL modules and Drizzle 1.0, relaxed once they are stable ([stack](stack.md#control-plane)).
 - [ ] Turborepo, only if build orchestration becomes useful.
-- [ ] Dependabot or Renovate ([stack](stack.md#security-and-operations)).
-- [ ] Each library the stack marks Candidate: maintenance, license, protocol coverage and target compatibility reviewed before adoption ([stack](stack.md#rust-ecosystem)).
+- [ ] Dependabot or Renovate ([stack](stack.md#operations)).
+- [ ] Each library the stack marks Candidate: maintenance, license, protocol coverage and target compatibility reviewed before adoption ([stack](stack.md#purpose)).
 
 ## Watching
 
