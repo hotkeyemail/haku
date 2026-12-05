@@ -25,6 +25,13 @@ An internet domain connected to and verified for one **Instance**, under which *
 An email address with credentials that a mail client or application uses to send and receive over IMAP and SMTP, belonging to one **Instance**.
 _Avoid_: Account, user, mailbox
 
+**Message**:
+A single email held by a **Mail Account**, which keeps one identity while it is in one or more **Mailboxes**.
+
+**Thread**:
+The **Messages** of one **Mail Account** that belong to the same conversation.
+_Avoid_: Conversation
+
 **Mailbox**:
-A named folder of messages inside a **Mail Account**, such as INBOX or Sent.
+A named collection of **Messages** inside a **Mail Account**, such as INBOX or Sent.
 _Avoid_: Folder, inbox (except for INBOX itself)

@@ -58,7 +58,10 @@ haku/
 │   ├── core/           # Domain model and mail engine
 │   ├── protocol/       # Email protocol implementations
 │   ├── storage/        # Persistence and provider adapters
-│   └── delivery/       # Outbound delivery mechanisms
+│   ├── delivery/       # Outbound delivery mechanisms
+│   ├── jobs/           # Job handlers and retry rules
+│   ├── contract/       # Internal Compute API types
+│   └── auth/           # SPF, DKIM and DMARC checks
 ├── deploy/
 │   ├── docker/         # Docker Compose, the default self-hosted setup
 │   ├── cloudflare/     # Cloudflare target, used by Haku Cloud
@@ -98,6 +101,8 @@ The console, CLI and public API should expose the same resource model. The API i
 
 The CLI is TypeScript so it shares the generated SDK with the console instead of maintaining a second API client; `bun build --compile` produces standalone binaries for distribution. Better Auth uses its Drizzle adapter against the same PostgreSQL schema.
 
+Drizzle owns the PostgreSQL schema and migrations, including the job queue, from the first milestone. Rust services only query it, and CI checks their queries against the migrated schema.
+
 ## Mail infrastructure
 
 Rust is the foundation of the mail engine. It provides predictable resource usage, strong types and a path to both native and WebAssembly execution.
@@ -127,7 +132,9 @@ Rust is the foundation of the mail engine. It provides predictable resource usag
 | Cloudflare execution | workers-rs |
 | Tests | cargo test; integration tests against real services |
 
-Library selections are provisional. Review maintenance, licenses, protocol completeness and target compatibility before adoption. Native networking, Tokio-specific APIs, TLS and database drivers should remain outside the portable core where necessary. WASM support is a design constraint, not an already verified property of this stack: `crates/core` and `crates/protocol` stay free of Tokio and direct I/O, and CI checks that they build for `wasm32-unknown-unknown`.
+IMAP uses `imap-types`, `imap-codec` and `imap-next`, pinned exactly and kept behind Haku's own interfaces. MIME uses `mail-parser`, and `mail-builder` once Haku composes messages. SPF, DKIM and DMARC use `mail-auth` in `crates/auth`. The JMAP layer is built in this repository (see the [JMAP research](research/jmap.md)). SMTP protocol code starts as a copy of `smtp-proto` 0.2.5, keeping its notices, and is maintained in this repository. See the [library research](research/mail-protocol-libraries.md). The toolchain is pinned in `rust-toolchain.toml`.
+
+Other library selections are provisional. Review maintenance, licenses, protocol completeness and target compatibility before adoption. Native networking, Tokio-specific APIs, TLS and database drivers should remain outside the portable core where necessary. WASM support is a design constraint, not an already verified property of this stack: `crates/core` and `crates/protocol` stay free of Tokio and direct I/O, and CI checks that they build for `wasm32-unknown-unknown`.
 
 ### Protocols
 
@@ -136,7 +143,7 @@ Library selections are provisional. Review maintenance, licenses, protocol compl
 - IMAP for mailbox access and synchronization, including IDLE.
 - MIME and RFC 5322 for message representation.
 - SPF, DKIM and DMARC for mail authentication and policy.
-- JMAP as a possible later interface, not an MVP dependency.
+- JMAP for mailbox access, supported from the start and served by Edge.
 
 Prefer mature parsers and protocol libraries where they meet Haku's needs. Implement the Haku-specific session and mailbox behavior around them. The exact supported extensions and interoperability requirements belong in a separate protocol RFC.
 
@@ -160,6 +167,8 @@ Use a common SQLite-compatible mail schema and shared migrations. Keep storage o
 
 The storage layer is provider-agnostic: Cloudflare D1 and Turso are both supported managed targets behind the same interface, and neither is preferred. Each adapter still needs validation of dynamic database access, transaction semantics, latency, limits and migration workflows. Local SQLite should not depend on any managed provider. Do not mount writable SQLite databases across networked hosts or treat object storage as a writable SQLite filesystem.
 
+Migrations are plain SQL in `crates/storage`. How they are applied and how writes are ordered is described in the [architecture](architecture.md#instance-data).
+
 ### Message objects
 
 Store raw RFC 5322 messages separately from metadata. The filesystem and S3-compatible adapters should expose the same object-oriented interface. Keep attachment extraction and indexing optional until required.
@@ -168,29 +177,23 @@ Instance-specific keys are useful for organization, but isolation must be enforc
 
 ### Coordination
 
-PostgreSQL is the initial candidate for shared scheduling and notifications, using a durable SQL queue and LISTEN/NOTIFY where appropriate. Notifications are hints; persisted change history is authoritative. A recoverable handoff between instance databases and shared coordination is required. Managed queues can be evaluated later without changing the mail engine.
+PostgreSQL provides the durable job queue and IMAP change notifications through LISTEN/NOTIFY, self-hosted and managed. See [background work](architecture.md#background-work) and [IMAP IDLE](architecture.md#imap-idle).
 
 ## Communication
 
-Start with internal HTTP and typed request/response contracts between Edge and Compute. Stream raw message data rather than wrapping large payloads in JSON. Authenticate internal requests and resolve the instance from trusted routing and identity context.
+Internal HTTP with typed request and response contracts. See [communication between services](architecture.md#communication-between-services).
 
-Compute is the only writer of instance data. When the console, API or CLI changes instance data, such as creating a mail account, changing a password or deleting a mailbox, the control plane calls an internal Compute API instead of writing to the instance database. Schema rules, migrations and IMAP change notifications therefore live in one place. The control plane needs Compute to be reachable to change instance data.
-
-Edge keeps a local cache of the routing table (which domains and addresses belong to which instance) so it keeps accepting mail and IMAP logins during a short PostgreSQL outage. Routing changes, such as a domain moving to another instance, refresh the cache explicitly, and entries expire after a short time as a fallback.
-
-Workers should consume durable job references and load the relevant instance data. Edge owns long-lived connections; Compute does not need to remain alive for an idle IMAP session.
-
-Avoid introducing gRPC, a service mesh, a dedicated event broker or an actor runtime before there is a measured need. The precise notification transport, batching and retry semantics remain open.
+Avoid introducing gRPC, a service mesh, a dedicated event broker or an actor runtime before there is a measured need.
 
 ## Deployment
 
 ### Self-hosted Haku
 
-Docker Compose is the default deployment experience. Edge, Compute and Worker each build their own binary and image and run as separate containers; Compose is what packages them into one installable unit. PostgreSQL handles platform state and coordination. Compute and Worker share a local volume for instance databases and message objects on a single host. Product applications are deployed alongside them as needed.
+Docker Compose is the default deployment experience. Edge, Compute and Worker each build their own binary and image and run as separate containers; Compose is what packages them into one installable unit. PostgreSQL handles platform state and coordination. On a single host, Compute holds the volume with instance databases and message objects, and Worker only reads message objects. Product applications are deployed alongside them as needed.
 
 ```text
 Mail clients → Edge → Compute → SQLite + filesystem
-                         Worker ↗
+                      Worker ↗ (mail metadata through Compute)
 Console / API → PostgreSQL (registry and coordination)
 ```
 
@@ -204,7 +207,7 @@ The managed deployment uses the same service boundaries and mail engine, with pr
 
 ```text
 Mail clients → Persistent Edge → Compute (Workers) → D1 or Turso + R2
-                                  Worker (Workers) ↗
+                         Worker (Workers) ↗ (mail metadata through Compute)
 Console / API → PostgreSQL (registry and coordination)
 ```
 
@@ -247,7 +250,7 @@ Logs and telemetry should avoid message bodies, credentials, raw authorization h
 ## Development workflow
 
 - Cargo workspace for Rust services and libraries; bun workspace for TypeScript applications.
-- `rustfmt`, Clippy, Cargo tests and Biome in CI.
+- CI stays simple, clear and easy to extend. From the first commit it runs `rustfmt`, Clippy and Cargo tests, the `wasm32-unknown-unknown` build of `crates/core` and `crates/protocol`, Biome, Drizzle migrations with the Rust queries checked against them, and dependency licenses against an allowlist. End-to-end tests are added once the services exist. Code, commit and pull request conventions are defined separately.
 - Docker Compose for local integration environments.
 - Test real SMTP and IMAP client interoperability, concurrent mailbox writes, tenant isolation, retry behavior and restore workflows.
 - Use synthetic email fixtures instead of real customer mail.
@@ -259,14 +262,11 @@ No custom actor system, dedicated tenant containers, mandatory Kubernetes, custo
 
 ## To triage later
 
-- [ ] Rust native/WASM dependency compatibility.
-- [ ] Mail protocol libraries and supported extensions.
-- [ ] Durable job discovery and IMAP notification recovery.
+- [ ] Run the engine in a WebAssembly runtime and on Workers; the libraries are only compile-checked.
 - [ ] Relay hosting provider and exact bounce and complaint thresholds.
 - [ ] Public API contracts and CLI distribution.
-- [ ] Search strategy, backups and restore guarantees.
+- [ ] Full-text search, backups and restore guarantees.
 - [ ] Cloud deployment topology and operational cost.
-- [ ] Dependency license compatibility with AGPL-3.0 (project license decided in ADR 0003).
 
 Keep these decisions in focused RFCs as the project matures. The stack should evolve in service of the vision, not the other way around.
 

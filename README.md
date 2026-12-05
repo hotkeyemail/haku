@@ -95,12 +95,13 @@ flowchart TD
     Registry --> Compute
     Compute --> Storage[(Isolated instance storage)]
     Compute -. Background work .-> Worker
-    Worker --> Storage
+    Worker -- Mail data --> Compute
+    Worker -- Reads messages --> Storage
     Worker --> Delivery[Email delivery]
-    Storage -. Mailbox changes .-> Edge
+    Compute -. Mailbox changes .-> Edge
 ```
 
-The diagram describes responsibilities and logical flows, not a fixed network topology or event transport.
+The diagram describes responsibilities and logical flows, not a fixed network topology or event transport. How the services behave is described in [docs/architecture.md](docs/architecture.md).
 
 ### Edge
 
@@ -112,7 +113,7 @@ The execution layer. Compute handles mailbox operations, authentication, message
 
 ### Worker
 
-The background execution layer. Worker handles outgoing delivery, retries and maintenance. Work is durable and can be resumed independently of the request that created it.
+The background execution layer. Worker handles outgoing delivery, retries and maintenance. Work is durable and can be resumed independently of the request that created it. Worker reads message contents directly, but reads and changes mail data only through Compute.
 
 Together, these are Haku's three independently deployable infrastructure services. They share a common mail engine rather than duplicating business logic.
 
@@ -143,7 +144,7 @@ haku/
 ├── apps/       # Product layer: console, API, CLI, website
 ├── packages/   # Shared TypeScript: UI components, SDK
 ├── infra/      # Deployable services: edge, compute, worker
-├── crates/     # Shared Rust: mail engine, protocols, storage, delivery
+├── crates/     # Shared Rust: mail engine, protocols, storage, delivery, jobs
 └── deploy/     # Deployment targets: Docker, Cloudflare, AWS
 ```
 
@@ -163,7 +164,7 @@ Haku Cloud can take advantage of serverless providers, while self-hosted Haku ru
 
 ## Scope
 
-The initial product focuses on creating independent email instances, connecting domains, managing accounts, sending and receiving mail, and accessing mailboxes through standard protocols such as IMAP and SMTP. JMAP is a natural extension of the same model.
+The initial product focuses on creating independent email instances, connecting domains, managing accounts, sending and receiving mail, and accessing mailboxes through standard protocols: JMAP, IMAP and SMTP, with JMAP supported from the first release.
 
 Haku is infrastructure, not a webmail client, a marketing automation suite or a proprietary messaging ecosystem. Those products can be built on top of it.
 
@@ -171,7 +172,7 @@ Haku is infrastructure, not a webmail client, a marketing automation suite or a 
 
 Build the mail engine and self-hosted experience first, establish reliable isolation and email delivery, then bring the same experience to managed on-demand infrastructure.
 
-The first milestone is receiving mail end to end: SMTP in, stored in an instance, read over IMAP (including IDLE) in a real mail client. Until the control plane exists, instances, domains and mail accounts are seeded into the real platform registry and instance databases, so routing and lookups use the production path from day one. Sending and outbound delivery follow.
+The first milestone is receiving mail end to end: SMTP in, stored in an instance, read over IMAP (including IDLE) and JMAP in real mail clients. Until the control plane exists, instances, domains and mail accounts are seeded into the real platform registry and instance databases, so routing and lookups use the production path from day one. Sending and outbound delivery follow.
 
 Provider selection, database access, event coordination and operational guarantees belong in subsequent technical design documents. This concept deliberately leaves those details open for validation rather than treating them as settled decisions.
 
