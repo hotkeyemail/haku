@@ -8,7 +8,7 @@ use imap_types::{
     core::QuotedChar,
     mailbox::{ListMailbox, Mailbox},
     response::{Data, Response},
-    sequence::SequenceSet,
+    sequence::{Sequence, SequenceSet},
     status::{StatusDataItem, StatusDataItemName},
 };
 
@@ -78,9 +78,23 @@ impl MailboxSnapshot {
         let Some(largest) = largest else {
             return Vec::new();
         };
-        let mut wanted: Vec<u32> = set.iter(largest).map(NonZeroU32::get).collect();
-        wanted.sort_unstable();
-        wanted.dedup();
+        // A UID range can span billions of values while naming only a few messages.
+        let ranges: Vec<_> = set
+            .0
+            .as_ref()
+            .iter()
+            .map(|sequence| match sequence {
+                Sequence::Single(value) => {
+                    let value = value.expand(largest).get();
+                    value..=value
+                }
+                Sequence::Range(first, last) => {
+                    let first = first.expand(largest).get();
+                    let last = last.expand(largest).get();
+                    first.min(last)..=first.max(last)
+                }
+            })
+            .collect();
         targets
             .filter(|target| {
                 let key = if uid {
@@ -88,7 +102,7 @@ impl MailboxSnapshot {
                 } else {
                     target.sequence.get()
                 };
-                wanted.binary_search(&key).is_ok()
+                ranges.iter().any(|range| range.contains(&key))
             })
             .collect()
     }

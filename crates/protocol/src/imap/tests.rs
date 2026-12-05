@@ -358,6 +358,24 @@ fn uid_fetch_names_messages_by_uid_and_reports_the_uid() {
 }
 
 #[test]
+fn uid_fetch_resolves_a_wide_range_against_sparse_messages() {
+    let mut session = logged_in();
+    next(&mut session, "s SELECT INBOX\r\n");
+    session.mailbox_read(MailboxRead::Found(MailboxSnapshot {
+        messages: vec![summary(2, 0), summary(4_000_000_000, 0)],
+        uid_next: NonZeroU32::new(4_000_000_001).expect("UIDNEXT"),
+        ..snapshot()
+    }));
+    drain(&mut session);
+
+    let (_, text) = fetch(&mut session, "a UID FETCH *:1,2 UID\r\n");
+    assert_eq!(
+        text,
+        "* 1 FETCH (UID 2)\r\n* 2 FETCH (UID 4000000000)\r\na OK FETCH completed\r\n"
+    );
+}
+
+#[test]
 fn fetch_of_an_empty_set_completes_at_once() {
     let mut session = selected();
     assert_eq!(

@@ -82,6 +82,10 @@ _Avoid_: Blob store, object store
 The raw stored bytes of one email, shared by the **Mail Accounts** of one **Instance** that received it.
 _Avoid_: Blob (except in JMAP), raw message file
 
+**Delivery Fingerprint**:
+A hash of a received message that ignores the trace header fields added on each delivery attempt, used to recognise a sender's retry.
+_Avoid_: Dedupe key, message hash
+
 **Change Counter**:
 The number in each **Mail Account** that every change increments, from which JMAP states, IMAP modification sequences and push notifications derive.
 _Avoid_: Version, revision, modseq (except in IMAP)

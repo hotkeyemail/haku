@@ -1,0 +1,43 @@
+# Self-hosted Haku with Docker Compose
+
+[`compose.yaml`](../../compose.yaml) at the repository root runs Haku on one
+host. Copy [`.env.example`](../../.env.example) to `.env`, fill it in, then
+start it from the repository root.
+
+```sh
+docker compose up --build --detach
+```
+
+| Service | What it does |
+| --- | --- |
+| `postgres` | The platform registry, on the `registry-data` volume |
+| `migrate` | Applies the registry migrations, then exits |
+| `registry-roles` | Gives Compute its read-only `compute_reader` role, then exits |
+| `compute` | Mail operations; holds the `compute-data` volume with instance databases and message objects |
+| `seed` | Creates the seed instance, its domain and mail account through Compute, then exits |
+| `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), and IMAP on loopback at `HAKU_IMAP_PORT` (1143 by default) |
+
+Edge and Compute build from [`services.Dockerfile`](services.Dockerfile) into
+separate images. `migrate` and `seed` share the control plane's image, built
+from [`api.Dockerfile`](api.Dockerfile). Every setting and secret comes from the
+environment or `.env`; Compose refuses to start when a required one is missing.
+The one-shot services are safe to rerun, so `docker compose up` after an
+upgrade applies new migrations. The seed keeps the first password on reruns.
+
+Set `HAKU_TLS_DIRECTORY` to a directory containing `chain.pem` and `key.pem`
+for SMTP STARTTLS. Both files must be readable by the Edge container's non-root
+user (UID 65532). IMAP currently uses plaintext and is published only on the
+host's loopback interface.
+
+Compute listens only on the Compose network. Point the domain's MX record at the
+host and open port 25.
+
+## Test
+
+[`test.sh`](test.sh) starts the setup with fresh secrets under its own project
+name, sends a message through Edge and checks that it reached the seeded INBOX,
+then removes the containers and volumes. It needs Docker, OpenSSL and Python 3.
+
+```sh
+deploy/docker/test.sh
+```

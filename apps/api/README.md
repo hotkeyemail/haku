@@ -58,6 +58,16 @@ Start Edge in another terminal with the same `HAKU_EDGE_SECRET` as Compute.
 | `HAKU_COMPUTE_URL` | Private HTTP origin of Compute |
 | `HAKU_EDGE_SECRET` | Same token as Compute |
 | `HAKU_MAX_MESSAGE_SIZE` | Optional; the same limit as Compute |
+| `HAKU_TLS_CERTIFICATE` | PEM certificate chain for the deployment's shared hostnames |
+| `HAKU_TLS_KEY` | PEM private key of that certificate |
+
+For local testing, a self-signed pair will do:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 30 \
+  -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test \
+  -keyout key.pem -out chain.pem
+```
 
 ```sh
 cargo run --bin haku-edge

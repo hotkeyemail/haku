@@ -4,6 +4,7 @@ mod compute;
 mod config;
 mod imap;
 mod smtp;
+mod tls;
 
 use std::future::Future;
 
@@ -11,12 +12,20 @@ use anyhow::{Context, Result};
 use haku_protocol::smtp::SessionConfig;
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::{compute::Compute, config::Config};
+use crate::{
+    compute::Compute,
+    config::Config,
+    tls::{Certificates, RELOAD_INTERVAL},
+};
 
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().init();
     let config = Config::read()?;
+    let certificates = Certificates::load(config.certificate_files)
+        .context("cannot load HAKU_TLS_CERTIFICATE and HAKU_TLS_KEY")?;
+    let tls = certificates.acceptor()?;
+    tokio::spawn(certificates.watch(RELOAD_INTERVAL));
     let compute = Compute::new(config.compute_url, config.edge_secret);
     let session = SessionConfig {
         hostname: config.hostname,
@@ -32,7 +41,8 @@ async fn main() -> Result<()> {
     tokio::spawn(accept(smtp, "SMTP", move |stream| {
         let compute = smtp_compute.clone();
         let session = session.clone();
-        async move { smtp::serve(stream, session, &compute).await }
+        let tls = tls.clone();
+        async move { smtp::serve(stream, session, &compute, &tls).await }
     }));
     accept(imap, "IMAP", move |stream| {
         let compute = compute.clone();

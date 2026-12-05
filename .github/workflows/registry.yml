@@ -62,6 +62,11 @@ jobs:
           export HAKU_EDGE_SMTP_BIND=127.0.0.1:2525
           export HAKU_EDGE_IMAP_BIND=127.0.0.1:1143
           export HAKU_EDGE_HOSTNAME=mx.example.test
+          export HAKU_TLS_CERTIFICATE="$RUNNER_TEMP/chain.pem"
+          export HAKU_TLS_KEY="$RUNNER_TEMP/key.pem"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
+            -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test,IP:127.0.0.1 \
+            -keyout "$HAKU_TLS_KEY" -out "$HAKU_TLS_CERTIFICATE"
           export HAKU_SEED_MAIL_PASSWORD
           HAKU_SEED_MAIL_PASSWORD=$(openssl rand -hex 32)
 
@@ -94,6 +99,7 @@ jobs:
           python3 - <<'PYTHON'
           import os
           import smtplib
+          import ssl
           import sqlite3
           import time
           from pathlib import Path
@@ -106,9 +112,14 @@ jobs:
                   time.sleep(0.5)
           else:
               raise SystemExit("Edge did not start")
-          message = b"From: <sender@outside.example>\r\nSubject: Hello\r\nMessage-ID: <1@outside.example>\r\n\r\nHello\r\n"
+          message = b"From: <sender@outside.example>\r\nSubject: Hello\r\nMessage-ID: <1@outside.example>\r\n\r\nDelivered by SMTP\r\n"
           with smtp:
               smtp.ehlo("client.example")
+              assert smtp.has_extn("starttls")
+              tls = ssl.create_default_context(cafile=os.environ["HAKU_TLS_CERTIFICATE"])
+              smtp.starttls(context=tls)
+              smtp.ehlo("client.example")
+              assert not smtp.has_extn("starttls")
               smtp.mail("sender@outside.example")
               assert smtp.rcpt("nobody@example.test")[0] == 550
               assert smtp.rcpt("someone@elsewhere.example")[0] == 550
@@ -127,4 +138,4 @@ jobs:
           stored = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / os.environ["HAKU_SEED_INSTANCE_ID"] / key
           assert stored.read_bytes() == message
           PYTHON
-          scripts/himalaya-read-inbox.sh 127.0.0.1:1143 seed-mail@example.test Hello Hello
+          scripts/himalaya-read-inbox.sh 127.0.0.1:1143 seed-mail@example.test Hello "Delivered by SMTP"

@@ -28,6 +28,7 @@ fn replies(events: &[Event]) -> Vec<String> {
             | Event::MessageData(_)
             | Event::MessageEnded
             | Event::MessageAborted
+            | Event::StartTls
             | Event::Close => None,
         })
         .collect()
@@ -72,6 +73,7 @@ fn message_data(events: &[Event]) -> Vec<u8> {
             | Event::MessageStarted { .. }
             | Event::MessageEnded
             | Event::MessageAborted
+            | Event::StartTls
             | Event::Close => None,
         })
         .flatten()
@@ -209,4 +211,47 @@ fn quit_closes_the_session() {
     let events = feed(&mut session, "QUIT\r\n");
     assert_eq!(code(&replies(&events)[0]), "221");
     assert_eq!(events.last(), Some(&Event::Close));
+}
+
+#[test]
+fn ehlo_offers_starttls_until_tls_is_started() {
+    let mut session = session();
+    let events = feed(&mut session, "EHLO client.example\r\n");
+    assert!(replies(&events)[0].contains("250-STARTTLS\r\n"));
+    let events = feed(&mut session, "STARTTLS\r\n");
+    assert_eq!(code(&replies(&events)[0]), "220");
+    assert_eq!(events.last(), Some(&Event::StartTls));
+    session.tls_started();
+    let events = feed(&mut session, "EHLO client.example\r\n");
+    assert!(!replies(&events)[0].contains("STARTTLS"));
+    let events = feed(&mut session, "STARTTLS\r\n");
+    assert_eq!(code(&replies(&events)[0]), "503");
+}
+
+#[test]
+fn starttls_forgets_the_greeting_and_any_pipelined_input() {
+    let mut session = session();
+    let events = feed(
+        &mut session,
+        "EHLO client.example\r\nMAIL FROM:<a@outside.example>\r\nSTARTTLS\r\nMAIL FROM:<injected@outside.example>\r\n",
+    );
+    assert_eq!(events.last(), Some(&Event::StartTls));
+    session.tls_started();
+    assert_eq!(feed(&mut session, ""), []);
+    let events = feed(&mut session, "MAIL FROM:<sender@outside.example>\r\n");
+    assert_eq!(code(&replies(&events)[0]), "503");
+}
+
+#[test]
+fn input_waits_while_tls_is_negotiated() {
+    let mut session = session();
+    feed(&mut session, "EHLO client.example\r\nSTARTTLS\r\n");
+    assert_eq!(feed(&mut session, "NOOP\r\n"), []);
+}
+
+#[test]
+fn starttls_takes_no_parameters_and_needs_a_greeting() {
+    let mut session = session();
+    let events = feed(&mut session, "STARTTLS\r\n");
+    assert_eq!(code(&replies(&events)[0]), "503");
 }
