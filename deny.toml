@@ -22,6 +22,8 @@ allow = [
 
 [bans]
 multiple-versions = "deny"
+# Remove when tracing-attributes uses syn 3.
+skip = [{ name = "syn", version = "2", reason = "tracing-attributes requires syn 2 at build time" }]
 deny = [
     { name = "anyhow", wrappers = ["haku-edge", "haku-compute"] },
 ]

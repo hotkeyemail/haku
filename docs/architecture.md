@@ -66,15 +66,18 @@ haku/
 - The contract is defined once, as Rust types in `crates/contract`. The control plane will call it through a TypeScript client generated from an OpenAPI document derived from them ([roadmap](roadmap.md#product)).
 - The control plane changes instance data, such as creating a mail account, through the same internal Compute API.
 - Each calling service authenticates with its own secret, sent over TLS whenever the call leaves a private network. Compute limits each caller to the operations it needs.
-- The instance is resolved from trusted routing and identity context.
+- The instance is resolved from trusted routing and identity context. For mail account creation, Compute looks up the address's canonical domain in the registry's `domain_routes` view. The control-plane credential grants access to the mail account creation operation.
+- Mail account creation hashes the initial password with Argon2id and a fresh random salt. Retrying creation for the same address preserves the existing credential.
 
 ## Control plane
 
 The console, CLI and public API expose the same resource model. The API is declared once, and the server, the typed client in `packages/sdk` and the OpenAPI document are all derived from that declaration. The CLI shares that client with the console.
 
-Platform sign-in and mail account credentials are separate security domains: platform authentication manages users and organizations, never IMAP, SMTP or JMAP sign-in. The PostgreSQL schema and migrations, including the job queue, are owned by the control plane's Drizzle schema; Rust services only query it.
+Platform sign-in and mail account credentials are separate security domains: platform authentication manages users and organizations, never IMAP, SMTP or JMAP sign-in. The PostgreSQL schema and migrations, including the job queue, are owned by the control plane's Drizzle schema; Rust services only query it. The [seed command](../apps/api/README.md) registers an instance and its domain before calling Compute to create the mail account.
 
 ## Domains
+
+Every domain admitted to mail routing has one row in the registry's `domains` table. It references its owning instance, and the routing view projects that relationship.
 
 A domain is verified by at most one instance across the whole platform. Verification is proven through DNS, and when another instance proves ownership of an already verified domain, the domain moves to that instance and the previous one loses it.
 
@@ -113,7 +116,7 @@ The platform registry knows where each instance's data lives; the mail engine do
 - Recipients of one message in the same instance share one stored message object, never shared across instances. An object is deleted, by Worker, only when no mail account refers to it.
 - Each mail account has one change counter and a change log, written in the same atomic batch as every change, with a guard that fails the batch if the counter moved. JMAP state strings, IMAP modification sequences, IDLE and push all derive from it ([ADR 0011](adr/0011-one-change-counter-per-mail-account.md)).
 - Writes are ordered by the instance database alone, through atomic conditional writes with retries on conflict ([ADR 0008](adr/0008-instance-database-is-the-serialization-point.md)).
-- Migrations are plain SQL in `crates/storage`. Compute applies them the first time it touches an out-of-date instance, so they must be safe to run concurrently.
+- Migrations are plain SQL in `crates/storage`. Compute applies them the first time it touches an out-of-date instance, so they must be safe to run concurrently. Local SQLite reserves its write lock before reading the schema version and commits the schema changes with the new version.
 
 ## Protocols
 

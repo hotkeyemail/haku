@@ -28,7 +28,7 @@ Once a workspace exists, its manifest is the source of truth for versions. This 
 | Message storage | Filesystem or S3-compatible storage | Direction |
 | Managed message storage | Cloudflare R2 | Direction |
 | Managed execution | Cloudflare Workers | Candidate |
-| Native execution | Tokio, containers | Candidate |
+| Native execution | Tokio, containers | Direction |
 | Self-hosting | Docker Compose | Direction |
 | Outbound relay | A relay pool Haku runs | Decided ([ADR 0005](adr/0005-relay-pool-with-sending-controls.md)) |
 | License | AGPL-3.0-only; Apache-2.0 for `packages/sdk` | Decided ([ADR 0003](adr/0003-agpl-with-apache-sdk.md)) |
@@ -45,7 +45,7 @@ Once a workspace exists, its manifest is the source of truth for versions. This 
 | UI primitives | Base UI | Candidate |
 | Styling | Tailwind CSS | Candidate |
 | Authentication | Better Auth, mounted as a plain request handler, with its Drizzle adapter | Direction |
-| Database access | Drizzle ORM's Effect client: schema and migrations in Drizzle, queries in Effect | Candidate |
+| Database access | Drizzle ORM's Effect client: schema and migrations in Drizzle, queries through `@effect/sql-pg` | Direction |
 | CLI | Effect CLI (`effect/cli`) on `packages/sdk`, compiled with `bun build --compile` | Candidate |
 | Package management | bun workspaces | Direction |
 | Formatting | oxfmt | Direction |
@@ -53,7 +53,7 @@ Once a workspace exists, its manifest is the source of truth for versions. This 
 
 Constraints:
 
-- Effect's HttpApi and SQL modules are marked unstable, and Drizzle's Effect 4 client ships with Drizzle 1.0, a release candidate, so these are pinned exactly.
+- The control plane pins Effect, its PostgreSQL adapter and the matching Drizzle ORM and Drizzle Kit releases exactly while their integration matures.
 - Zod is never imported by Haku code ([ADR 0001](adr/0001-effect-for-the-control-plane.md)).
 - The CLI is TypeScript so it shares the generated SDK with the console instead of keeping a second API client.
 - A plain bun workspace is enough; no build orchestrator.
@@ -70,14 +70,14 @@ Constraints:
 | MIME parsing | `mail-parser` | Direction |
 | Mail composition | `mail-builder`, once Haku composes messages | Candidate |
 | SPF, DKIM and DMARC | `mail-auth`, in `crates/auth` | Direction |
-| Native async runtime | Tokio | Candidate |
-| Native HTTP services | Axum | Candidate |
+| Native async runtime | Tokio | Direction |
+| Native HTTP services | Axum | Direction |
 | HTTP client | reqwest, or a target-specific fetch adapter | Candidate |
-| TLS | rustls, tokio-rustls | Candidate |
-| Serialization | serde, serde_json | Candidate |
+| TLS | rustls for Compute’s PostgreSQL connection, tokio-rustls for future protocol services | Direction |
+| Serialization | serde and JSON for the internal Compute API | Direction |
 | Errors | thiserror in libraries, anyhow in services | Direction |
 | Logging and tracing | tracing, tracing-subscriber | Direction |
-| Databases | sqlx | Candidate |
+| Databases | sqlx for PostgreSQL and bundled SQLite | Direction |
 | Outbound SMTP | Undecided ([roadmap](roadmap.md#milestone-2-sending)) | Candidate |
 | Cloudflare execution | workers-rs | Candidate |
 

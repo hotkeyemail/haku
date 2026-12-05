@@ -1,5 +1,10 @@
 cognitive-complexity-threshold = 15
 
+# tracing-attributes still builds on syn 2 while other proc macros use syn 3.
+# Cargo also resolves the disabled rustls ring provider's getrandom and
+# windows-sys. cargo-deny still rejects duplicates in the active graph.
+allowed-duplicate-crates = ["getrandom", "syn", "windows-sys"]
+
 # These restriction lints are enabled by the portable crates.
 disallowed-types = [
     "std::fs::DirBuilder",
