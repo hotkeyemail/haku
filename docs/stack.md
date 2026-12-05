@@ -73,7 +73,8 @@ Constraints:
 | Native async runtime | Tokio | Direction |
 | Native HTTP services | Axum | Direction |
 | HTTP client | reqwest for Edge's calls to Compute, or a target-specific fetch adapter | Direction |
-| TLS | rustls for Compute’s PostgreSQL connection, tokio-rustls for future protocol services | Direction |
+| TLS | rustls with the aws-lc-rs provider, for Compute’s PostgreSQL connection and, through tokio-rustls, Edge’s protocol services | Direction |
+| Test certificates | rcgen 0.13, in tests only; 0.14 would add a second `base64` | Direction |
 | Serialization | serde and JSON for the internal Compute API | Direction |
 | Errors | thiserror in libraries, anyhow in services | Direction |
 | Logging and tracing | tracing, tracing-subscriber | Direction |

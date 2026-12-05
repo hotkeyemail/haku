@@ -85,7 +85,7 @@ A domain is verified by at most one instance across the whole platform. Verifica
 
 Edge keeps a local cache of which domains and addresses belong to which instance, so it keeps accepting mail and IMAP logins during a short PostgreSQL outage. Routing changes, such as a domain moving to another instance, refresh the cache explicitly, and entries expire after a short time as a fallback. While PostgreSQL is unreachable, Edge uses expired entries for up to one hour and then answers with temporary errors.
 
-Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with one certificate set. Edge loads certificate files provided by the operator and reloads them when they change. Custom hostnames for each domain and built-in ACME are on the [roadmap](roadmap.md#mail-access).
+Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with one certificate set. Edge loads the certificate chain and key files named by `HAKU_TLS_CERTIFICATE` and `HAKU_TLS_KEY`, refuses to start without a matching pair, and reads them again every minute. Changed files are used for new handshakes, while connections already in TLS keep theirs; files that fail to load are logged and the loaded pair stays in use. SMTP offers `STARTTLS`, and discards any plaintext the client pipelined after it. Custom hostnames for each domain and built-in ACME are on the [roadmap](roadmap.md#mail-access).
 
 ## Inbound mail
 

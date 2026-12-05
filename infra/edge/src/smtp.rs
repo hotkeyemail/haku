@@ -7,6 +7,7 @@ use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     time::timeout,
 };
+use tokio_rustls::TlsAcceptor;
 
 use crate::compute::{Compute, Upload};
 
@@ -16,27 +17,62 @@ const READ_TIMEOUT: Duration = Duration::from_mins(5);
 /// Size of each read from the connection.
 const READ_BUFFER_SIZE: usize = 16 * 1024;
 
+/// What the session asks of the connection after an event.
+enum Next {
+    Continue,
+    Close,
+    StartTls,
+}
+
 /// Serves one SMTP connection until the client quits, disconnects or times out.
 ///
 /// # Errors
 ///
-/// Returns an error if writing to or reading from the connection fails.
+/// Returns an error if writing to or reading from the connection fails, or if
+/// the TLS handshake the client asked for fails.
 pub(crate) async fn serve<S>(
     mut stream: S,
     config: SessionConfig,
     compute: &Compute,
+    tls: &TlsAcceptor,
 ) -> std::io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut session = Session::new(config);
     stream.write_all(session.greeting().as_bytes()).await?;
+    stream.flush().await?;
+    if matches!(
+        converse(&mut stream, &mut session, compute).await?,
+        Next::StartTls
+    ) {
+        let mut stream = tls.accept(stream).await?;
+        session.tls_started();
+        // The session never asks for TLS twice.
+        converse(&mut stream, &mut session, compute).await?;
+    }
+    Ok(())
+}
+
+/// Runs the session over `stream` until it closes or asks for TLS.
+async fn converse<S>(
+    stream: &mut S,
+    session: &mut Session,
+    compute: &Compute,
+) -> std::io::Result<Next>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let mut upload: Option<Upload> = None;
     let mut buffer = vec![0; READ_BUFFER_SIZE];
     loop {
         while let Some(event) = session.next_event() {
-            if handle(event, &mut stream, &mut session, &mut upload, compute).await? {
-                return stream.flush().await;
+            match handle(event, stream, session, &mut upload, compute).await? {
+                Next::Continue => {}
+                next @ (Next::Close | Next::StartTls) => {
+                    stream.flush().await?;
+                    return Ok(next);
+                }
             }
         }
         stream.flush().await?;
@@ -46,27 +82,28 @@ where
                 stream
                     .write_all(b"421 4.4.2 Idle too long, closing connection\r\n")
                     .await?;
-                return stream.flush().await;
+                stream.flush().await?;
+                return Ok(Next::Close);
             }
         };
         if read == 0 {
             if let Some(upload) = upload.take() {
                 upload.abort().await;
             }
-            return Ok(());
+            return Ok(Next::Close);
         }
         session.receive(&buffer[..read]);
     }
 }
 
-/// Acts on one session event; returns true when the connection should close.
+/// Acts on one session event.
 async fn handle<S>(
     event: Event,
     stream: &mut S,
     session: &mut Session,
     upload: &mut Option<Upload>,
     compute: &Compute,
-) -> std::io::Result<bool>
+) -> std::io::Result<Next>
 where
     S: AsyncWrite + Unpin,
 {
@@ -97,9 +134,10 @@ where
                 upload.abort().await;
             }
         }
-        Event::Close => return Ok(true),
+        Event::StartTls => return Ok(Next::StartTls),
+        Event::Close => return Ok(Next::Close),
     }
-    Ok(false)
+    Ok(Next::Continue)
 }
 
 #[cfg(test)]
@@ -121,7 +159,13 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     use super::serve;
-    use crate::compute::Compute;
+    use crate::{
+        compute::Compute,
+        tls::{
+            Certificates,
+            testing::{HOSTNAME, TestCertificate, connect},
+        },
+    };
 
     type Deliveries = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
@@ -169,15 +213,21 @@ mod tests {
         ))
     }
 
+    fn config() -> SessionConfig {
+        SessionConfig {
+            hostname: HOSTNAME.to_owned(),
+            max_message_size: LIMIT,
+        }
+    }
+
     /// Runs a client script against Edge and returns the reply codes in order.
     async fn converse(compute: &Compute, script: &[&str]) -> anyhow::Result<Vec<String>> {
         let (client, server) = tokio::io::duplex(64 * 1024);
-        let config = SessionConfig {
-            hostname: "mx.example.test".to_owned(),
-            max_message_size: LIMIT,
-        };
+        let directory = tempfile::tempdir()?;
+        let acceptor = Certificates::load(TestCertificate::generate()?.write(directory.path())?)?
+            .acceptor()?;
         let compute = compute.clone();
-        let edge = tokio::spawn(async move { serve(server, config, &compute).await });
+        let edge = tokio::spawn(async move { serve(server, config(), &compute, &acceptor).await });
         let (reader, mut writer) = tokio::io::split(client);
         let mut lines = BufReader::new(reader).lines();
         let mut codes = Vec::new();
@@ -281,6 +331,71 @@ mod tests {
         .await?;
         assert_eq!(codes[5], "552");
         assert_eq!(*deliveries.lock().expect("test lock is not poisoned"), []);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn message_is_received_after_starttls() -> anyhow::Result<()> {
+        let (compute, deliveries) = fake_compute(StatusCode::NO_CONTENT).await?;
+        let directory = tempfile::tempdir()?;
+        let certificate = TestCertificate::generate()?;
+        let acceptor = Certificates::load(certificate.write(directory.path())?)?.acceptor()?;
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let edge = tokio::spawn(async move { serve(server, config(), &compute, &acceptor).await });
+
+        let mut plain = BufReader::new(client);
+        let mut line = String::new();
+        plain.read_line(&mut line).await?;
+        assert!(line.starts_with("220 "));
+        plain
+            .get_mut()
+            .write_all(b"EHLO client.example\r\n")
+            .await?;
+        let mut offered = false;
+        loop {
+            line.clear();
+            plain.read_line(&mut line).await?;
+            offered |= line.trim_end() == "250-STARTTLS";
+            if line.as_bytes().get(3) == Some(&b' ') {
+                break;
+            }
+        }
+        assert!(offered);
+        plain.get_mut().write_all(b"STARTTLS\r\n").await?;
+        line.clear();
+        plain.read_line(&mut line).await?;
+        assert!(line.starts_with("220 "));
+
+        let secure = connect(plain.into_inner(), &certificate.der).await?;
+        let (reader, mut writer) = tokio::io::split(secure);
+        let mut lines = BufReader::new(reader).lines();
+        let mut codes = Vec::new();
+        for command in [
+            "EHLO client.example\r\n",
+            "MAIL FROM:<sender@outside.example>\r\n",
+            "RCPT TO:<mail@example.test>\r\n",
+            "DATA\r\n",
+            "secret\r\n.\r\n",
+            "QUIT\r\n",
+        ] {
+            writer.write_all(command.as_bytes()).await?;
+            writer.flush().await?;
+            loop {
+                let line = lines.next_line().await?.ok_or(anyhow::anyhow!("closed"))?;
+                assert!(!line.contains("STARTTLS"));
+                if line.as_bytes().get(3) != Some(&b'-') {
+                    codes.push(line[..3].to_owned());
+                    break;
+                }
+            }
+        }
+        assert_eq!(codes, ["250", "250", "250", "354", "250", "221"]);
+        drop(writer);
+        edge.await??;
+        assert_eq!(
+            *deliveries.lock().expect("test lock is not poisoned"),
+            [("mail@example.test".to_owned(), b"secret\r\n".to_vec())]
+        );
         Ok(())
     }
 }

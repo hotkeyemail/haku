@@ -31,7 +31,7 @@ Open while building it:
 - [ ] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)). Until then Edge asks Compute for every recipient.
 - [ ] Recognising a retried delivery after a partial failure, so a recipient that already has the message does not get a second copy ([architecture](architecture.md#inbound-mail)).
 - [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4), along with the SPF, DKIM and DMARC result header.
-- [ ] `STARTTLS` on inbound SMTP, with the operator's certificate files ([architecture](architecture.md#routing)).
+- [ ] TLS on the IMAP and JMAP listeners through Edge's shared certificate set, and refusing IMAP sign-in before TLS (`LOGINDISABLED`), once those listeners exist ([architecture](architecture.md#routing)).
 - [ ] CORS policy on Edge for JMAP clients served from another origin ([JMAP research](research/jmap.md)).
 - [ ] Memory use of IMAP responses for large messages, since the encoder works on in-memory values ([library research](research/mail-protocol-libraries.md)).
 - [ ] IMAP extensions beyond IMAP4rev1 and IDLE: only those Thunderbird and Apple Mail prove to need ([architecture](architecture.md#imap-access)).
