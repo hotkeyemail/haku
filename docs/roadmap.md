@@ -50,7 +50,6 @@ Open while building it:
 - [ ] Memory use of IMAP responses for large messages, since the encoder works on in-memory values ([library research](research/mail-protocol-libraries.md)).
 - [ ] IMAP extensions beyond IMAP4rev1 and IDLE: only those Thunderbird and Apple Mail prove to need ([architecture](architecture.md#imap-access)).
 - [x] The documented workaround for the clients' outgoing server while Haku cannot send (in [Compose README](../deploy/docker/README.md#outgoing-mail-workaround)).
-- [x] The pinned `jmap-test-suite` commit (`0f2c117`) and its list of expected failures. The suite has no license, so it is pinned, not vendored ([JMAP research](research/jmap.md)). CI job added; requires Mailbox/set, Email/import, and blob upload (issue #12) to run past seeding.
 
 ## Before real users
 

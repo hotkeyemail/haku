@@ -49,6 +49,16 @@ needs Docker, OpenSSL, Python 3 and Himalaya 3.0.0.
 deploy/docker/test.sh
 ```
 
+[`jmap-test-suite.sh`](jmap-test-suite.sh) runs [`jmapio/jmap-test-suite`](https://github.com/jmapio/jmap-test-suite)
+against the Compose stack and checks the JSON report with [`check-jmap-report.py`](check-jmap-report.py)
+against [`jmap-expected-failures.json`](jmap-expected-failures.json), failing on any
+unexpected failure or unexpected pass. The suite has no license file, so the script
+fetches it at pinned commit `0f2c117dc5f3621bfa50cb0b8b4d4ac87a4154be` instead of
+vendoring it. It needs Node.js 22+, npm, Git, Docker, OpenSSL and Python 3. In CI
+([`.github/workflows/compose.yml`](../../.github/workflows/compose.yml)), `smee.io`
+is mapped to loopback in `/etc/hosts` so the suite skips its external push-webhook
+callback tests.
+
 ## Outgoing mail (workaround)
 
 Haku Milestone 1 only receives mail; sending is implemented in Milestone 2.

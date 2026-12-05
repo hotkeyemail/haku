@@ -264,6 +264,19 @@ async fn mailbox_set_create_update_query_and_destroy_work_end_to_end() -> Result
     assert_eq!(created[2][1]["list"][1]["id"], parent_id);
     assert_eq!(created[2][1]["list"][2]["parentId"], parent_id);
 
+    // Duplicate sibling name returns alreadyExists.
+    let duplicate = fixture
+        .request(json!([[
+            "Mailbox/set",
+            {"accountId": account, "create": {"dup": {"name": "Work"}}},
+            "dup"
+        ]]))
+        .await?;
+    assert_eq!(
+        duplicate[0][1]["notCreated"]["dup"]["type"],
+        "alreadyExists"
+    );
+
     // State mismatch rejects before mutating.
     let mismatch = fixture
         .request(json!([[
@@ -357,7 +370,14 @@ async fn blob_upload_email_import_and_email_set_update_and_destroy() -> Result<(
         .as_str()
         .context("imported id")?
         .to_owned();
-    assert_eq!(responses[1][1]["notCreated"]["bad"]["type"], "blobNotFound");
+    assert_eq!(
+        responses[1][1]["notCreated"]["bad"]["type"],
+        "invalidProperties"
+    );
+    assert_eq!(
+        responses[1][1]["notCreated"]["bad"]["properties"],
+        json!(["blobId"])
+    );
     assert_eq!(responses[2][1]["list"][0]["subject"], "Imported thread");
     assert_eq!(
         responses[2][1]["list"][0]["keywords"],

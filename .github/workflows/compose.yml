@@ -25,10 +25,6 @@ jobs:
 
   jmap-test-suite:
     runs-on: ubuntu-latest
-    # The jmap-test-suite requires Mailbox/set, Email/import, and blob upload
-    # which are not yet implemented (see issue #12). This job is allowed to fail
-    # until those methods are implemented.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +32,6 @@ jobs:
           node-version: "22"
       - name: Block smee.io (used by push subscription tests)
         run: |
-          echo "127.0.0.1 smee.io" | sudo tee -a /etc/hosts
+          printf '127.0.0.1 smee.io\n::1 smee.io\n' | sudo tee -a /etc/hosts
       - name: Run JMAP conformance test suite through Docker Compose
         run: deploy/docker/jmap-test-suite.sh
