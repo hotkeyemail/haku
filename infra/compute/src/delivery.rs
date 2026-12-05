@@ -107,7 +107,7 @@ async fn read_message_body(compute: &Arc<Compute>, body: Body) -> Result<Vec<u8>
         .map_err(|_body_error| StatusCode::BAD_REQUEST)
 }
 
-fn received_at() -> Option<i64> {
+pub(crate) fn received_at() -> Option<i64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -161,13 +161,15 @@ async fn store(
     Ok(())
 }
 
-fn new_message_id() -> Result<MessageId, StatusCode> {
+pub(crate) fn new_uuid() -> Result<uuid::Uuid, StatusCode> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes)
-        .map_err(|_random_error| internal_error("cannot generate a message ID"))?;
-    Ok(MessageId::from(
-        uuid::Builder::from_random_bytes(bytes).into_uuid(),
-    ))
+        .map_err(|_random_error| internal_error("cannot generate a random identifier"))?;
+    Ok(uuid::Builder::from_random_bytes(bytes).into_uuid())
+}
+
+fn new_message_id() -> Result<MessageId, StatusCode> {
+    Ok(MessageId::from(new_uuid()?))
 }
 
 /// The SMTP details Edge sends with a message.
@@ -207,14 +209,14 @@ fn recipients(headers: &HeaderMap) -> Option<Vec<DeliveryRecipient>> {
 
 /// The headers that place a message in a thread.
 #[derive(Debug, Default, Eq, PartialEq)]
-struct ThreadingHeaders {
-    subject: Option<String>,
-    message_id: Option<String>,
-    references: Vec<String>,
+pub(crate) struct ThreadingHeaders {
+    pub(crate) subject: Option<String>,
+    pub(crate) message_id: Option<String>,
+    pub(crate) references: Vec<String>,
 }
 
 impl ThreadingHeaders {
-    fn parse(message: &[u8]) -> Self {
+    pub(crate) fn parse(message: &[u8]) -> Self {
         let Some(parsed) = MessageParser::new().parse_headers(message) else {
             return Self::default();
         };

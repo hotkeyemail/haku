@@ -164,6 +164,8 @@ pub enum MethodErrorKind {
     UnsupportedSort,
     /// The query's anchor is not in the results.
     AnchorNotFound,
+    /// A `/set` or `/import` `ifInState` did not match the server's current state.
+    StateMismatch,
 }
 
 impl MethodErrorKind {
@@ -181,6 +183,7 @@ impl MethodErrorKind {
             Self::UnsupportedFilter => "unsupportedFilter",
             Self::UnsupportedSort => "unsupportedSort",
             Self::AnchorNotFound => "anchorNotFound",
+            Self::StateMismatch => "stateMismatch",
         }
     }
 }

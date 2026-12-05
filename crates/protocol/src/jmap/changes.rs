@@ -47,6 +47,8 @@ pub struct LoggedChange {
     pub created_at: Option<u64>,
     /// Whether only the object's counts changed, not its own properties.
     pub counts_only: bool,
+    /// Whether this entry destroyed the object.
+    pub destroyed: bool,
 }
 
 /// One page of changes, ready to become a `/changes` response.
@@ -145,12 +147,17 @@ fn summarize(
 ) -> ChangesPage {
     let mut created = Vec::new();
     let mut updated = Vec::new();
+    let mut destroyed = Vec::new();
     let mut seen = BTreeSet::new();
     for entry in entries.iter().rev() {
         if !seen.insert(entry.entity_id.as_str()) {
             continue;
         }
-        if created_since(entry, since) {
+        if entry.destroyed {
+            if !created_since(entry, since) {
+                destroyed.push(entry.entity_id.clone());
+            }
+        } else if created_since(entry, since) {
             created.push(entry.entity_id.clone());
         } else {
             updated.push(entry.entity_id.clone());
@@ -158,10 +165,11 @@ fn summarize(
     }
     created.reverse();
     updated.reverse();
+    destroyed.reverse();
     let counts_only = !updated.is_empty()
         && entries
             .iter()
-            .filter(|entry| !created_since(entry, since))
+            .filter(|entry| !entry.destroyed && !created_since(entry, since))
             .all(|entry| entry.counts_only);
     ChangesPage {
         old_state: since,
@@ -169,7 +177,7 @@ fn summarize(
         has_more_changes,
         created,
         updated,
-        destroyed: Vec::new(),
+        destroyed,
         counts_only,
     }
 }
@@ -214,6 +222,7 @@ mod tests {
             entity_id: entity_id.into(),
             created_at: Some(created_at),
             counts_only: false,
+            destroyed: false,
         }
     }
 
@@ -290,6 +299,28 @@ mod tests {
         let arguments = page(State::new(1), State::new(3), &[counts, renamed], None)?
             .into_arguments("acc", Some(&["totalEmails"]));
         assert_eq!(arguments["updatedProperties"], serde_json::Value::Null);
+        Ok(())
+    }
+
+    #[test]
+    fn destroyed_objects_report_destroyed_unless_created_in_window()
+    -> Result<(), super::MethodError> {
+        let log = [
+            entry(2, "kept", 1),
+            LoggedChange {
+                destroyed: true,
+                ..entry(3, "existing", 1)
+            },
+            entry(4, "ephemeral", 4),
+            LoggedChange {
+                destroyed: true,
+                ..entry(5, "ephemeral", 4)
+            },
+        ];
+        let result = page(State::new(1), State::new(5), &log, None)?;
+        assert_eq!(result.created, Vec::<String>::new());
+        assert_eq!(result.updated, ["kept"]);
+        assert_eq!(result.destroyed, ["existing"]);
         Ok(())
     }
 }

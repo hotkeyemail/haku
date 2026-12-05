@@ -16,7 +16,7 @@ use haku_core::{email_address::EmailAddress, message::Uid};
 use haku_protocol::imap::{Credentials, MailboxRead, MailboxSnapshot, MessageSummary};
 use reqwest::{
     Body, Client, Method, Url,
-    header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
+    header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderValue},
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Serialize, de::DeserializeOwned};
@@ -252,7 +252,7 @@ impl Compute {
         path: &str,
         client_headers: &HeaderMap,
         origin: Option<&HeaderValue>,
-        body: axum::body::Bytes,
+        body: impl Into<Body>,
     ) -> Result<reqwest::Response, reqwest::Error> {
         let (path, query) = path
             .split_once('?')
@@ -269,6 +269,9 @@ impl Compute {
         }
         if let Some(content_type) = client_headers.get(CONTENT_TYPE) {
             request = request.header(CONTENT_TYPE, content_type);
+        }
+        if let Some(content_length) = client_headers.get(CONTENT_LENGTH) {
+            request = request.header(CONTENT_LENGTH, content_length);
         }
         if let Some(id) = client_headers.get("last-event-id") {
             request = request.header("last-event-id", id);

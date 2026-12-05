@@ -1,5 +1,9 @@
 //! The JMAP methods, run for one signed-in mail account of one instance.
 
+mod write;
+
+use std::collections::{HashMap, HashSet};
+
 use haku_core::message::{MessageId, ThreadId};
 use haku_protocol::jmap::{
     CORE_CAPABILITY, Limits, MAIL_CAPABILITY,
@@ -14,6 +18,7 @@ use haku_protocol::jmap::{
         resolve_references,
     },
     session::COLLATION,
+    set::resolve_creation_id,
     state::State,
 };
 use haku_storage::{
@@ -53,6 +58,7 @@ const THREAD_PROPERTIES: [&str; 2] = ["id", "emailIds"];
 pub(crate) struct Reader<'a> {
     pub(crate) databases: &'a InstanceDatabases,
     pub(crate) message_storage: &'a MessageStorage,
+    pub(crate) registry: Option<&'a sqlx::PgPool>,
     pub(crate) instance_id: InstanceId,
     pub(crate) mail_account_id: &'a MailAccountId,
     pub(crate) limits: &'a Limits,
@@ -68,10 +74,16 @@ pub(crate) async fn execute(
         core: request.uses(CORE_CAPABILITY),
         mail: request.uses(MAIL_CAPABILITY),
     };
+    let had_created_ids = request.created_ids.is_some();
+    let mut created_ids = request.created_ids.unwrap_or_default();
+    let initial_created_len = created_ids.len();
     let mut responses: Vec<Invocation> = Vec::with_capacity(request.method_calls.len());
     for call in request.method_calls {
         let result = match resolve_references(call.arguments, &responses) {
-            Ok(arguments) => mail.call(&call.name, arguments, using).await,
+            Ok(arguments) => {
+                mail.call(&call.name, arguments, using, &mut created_ids)
+                    .await
+            }
             Err(error) => Err(error),
         };
         responses.push(match result {
@@ -83,9 +95,11 @@ pub(crate) async fn execute(
             Err(error) => error.into_invocation(call.call_id),
         });
     }
+    let created_ids =
+        (had_created_ids || created_ids.len() > initial_created_len).then_some(created_ids);
     Response {
         method_responses: responses,
-        created_ids: request.created_ids,
+        created_ids,
         session_state,
     }
 }
@@ -103,12 +117,14 @@ impl Reader<'_> {
         name: &str,
         arguments: Arguments,
         using: Using,
+        created_ids: &mut Map<String, Value>,
     ) -> Result<Arguments, MethodError> {
         // RFC 8620 section 3.6.2: a method whose capability is not in `using` is unknown.
         let available = match name {
             "Core/echo" => using.core,
-            "Mailbox/get" | "Mailbox/changes" | "Mailbox/query" | "Thread/get"
-            | "Thread/changes" | "Email/get" | "Email/changes" | "Email/query" => using.mail,
+            "Mailbox/get" | "Mailbox/changes" | "Mailbox/query" | "Mailbox/set" | "Thread/get"
+            | "Thread/changes" | "Email/get" | "Email/changes" | "Email/query" | "Email/set"
+            | "Email/import" => using.mail,
             _ => false,
         };
         if !available {
@@ -116,24 +132,48 @@ impl Reader<'_> {
         }
         match name {
             "Core/echo" => Ok(arguments),
-            "Mailbox/get" => self.mailbox_get(decode_arguments(arguments)?).await,
+            "Mailbox/get" => {
+                self.mailbox_get(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
             "Mailbox/changes" => {
                 let arguments = decode_arguments(arguments)?;
                 self.changes(&arguments, DataType::Mailbox, Some(&MAILBOX_COUNTS))
                     .await
             }
-            "Mailbox/query" => self.mailbox_query(decode_arguments(arguments)?).await,
+            "Mailbox/query" => {
+                self.mailbox_query(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
+            "Mailbox/set" => {
+                self.mailbox_set(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
             "Thread/get" => self.thread_get(decode_arguments(arguments)?).await,
             "Thread/changes" => {
                 self.changes(&decode_arguments(arguments)?, DataType::Thread, None)
                     .await
             }
-            "Email/get" => self.email_get(decode_arguments(arguments)?).await,
+            "Email/get" => {
+                self.email_get(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
             "Email/changes" => {
                 self.changes(&decode_arguments(arguments)?, DataType::Email, None)
                     .await
             }
-            "Email/query" => self.email_query(decode_arguments(arguments)?).await,
+            "Email/query" => {
+                self.email_query(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
+            "Email/set" => {
+                self.email_set(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
+            "Email/import" => {
+                self.email_import(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
             _ => Err(MethodError::new(MethodErrorKind::UnknownMethod)),
         }
     }
@@ -157,7 +197,11 @@ impl Reader<'_> {
         Ok(())
     }
 
-    async fn mailbox_get(&self, arguments: GetArguments) -> Result<Arguments, MethodError> {
+    async fn mailbox_get(
+        &self,
+        arguments: GetArguments,
+        created_ids: &Map<String, Value>,
+    ) -> Result<Arguments, MethodError> {
         self.check_account(&arguments.account_id)?;
         self.check_get_size(arguments.ids.as_ref())?;
         let properties = properties(arguments.properties, &MAILBOX_PROPERTIES)?;
@@ -171,10 +215,11 @@ impl Reader<'_> {
             None => snapshot.mailboxes.iter().collect(),
             Some(ids) => ids
                 .iter()
-                .filter_map(|id| {
-                    let row = snapshot.mailboxes.iter().find(|row| &row.id == id);
+                .filter_map(|raw_id| {
+                    let resolved = resolve_creation_id(raw_id, created_ids);
+                    let row = snapshot.mailboxes.iter().find(|row| row.id == resolved);
                     if row.is_none() {
-                        not_found.push(id.clone());
+                        not_found.push(raw_id.clone());
                     }
                     row
                 })
@@ -192,7 +237,11 @@ impl Reader<'_> {
         ))
     }
 
-    async fn mailbox_query(&self, arguments: QueryArguments) -> Result<Arguments, MethodError> {
+    async fn mailbox_query(
+        &self,
+        arguments: QueryArguments,
+        created_ids: &Map<String, Value>,
+    ) -> Result<Arguments, MethodError> {
         self.check_account(&arguments.account_id)?;
         let filter = arguments
             .filter
@@ -205,23 +254,30 @@ impl Reader<'_> {
             .mailboxes(self.instance_id, self.mail_account_id)
             .await
             .map_err(|_storage_error| server_fail("cannot read mailboxes"))?;
+        let by_id: HashMap<&str, &MailboxRow> = snapshot
+            .mailboxes
+            .iter()
+            .map(|row| (row.id.as_str(), row))
+            .collect();
         let mut rows: Vec<&MailboxRow> = snapshot
             .mailboxes
             .iter()
             .filter(|row| {
-                filter
-                    .as_ref()
-                    .is_none_or(|filter| mailbox_matches(row, filter))
+                filter.as_ref().is_none_or(|filter| {
+                    if arguments.filter_as_tree {
+                        mailbox_matches_tree(row, filter, &by_id, created_ids)
+                    } else {
+                        mailbox_matches(row, filter, created_ids)
+                    }
+                })
             })
             .collect();
-        // Every Mailbox has sortOrder 0 and no parent, so only the name orders them.
-        if let Some(ascending) = sort {
-            rows.sort_by_key(|row| row.name.to_ascii_lowercase());
-            if !ascending {
-                rows.reverse();
-            }
-        }
-        let ids = rows.into_iter().map(|row| row.id.clone()).collect();
+        let ids = if arguments.sort_as_tree {
+            sort_mailboxes_as_tree(&rows, &sort)
+        } else {
+            sort_mailbox_slice(&mut rows, &sort);
+            rows.into_iter().map(|row| row.id.clone()).collect()
+        };
         Ok(arguments.window(ids)?.into_arguments(
             &arguments.account_id,
             State::new(snapshot.change_counter),
@@ -272,14 +328,22 @@ impl Reader<'_> {
         ))
     }
 
-    async fn email_get(&self, arguments: EmailGetArguments) -> Result<Arguments, MethodError> {
+    async fn email_get(
+        &self,
+        arguments: EmailGetArguments,
+        created_ids: &Map<String, Value>,
+    ) -> Result<Arguments, MethodError> {
         self.check_account(&arguments.account_id)?;
         self.check_get_size(arguments.ids.as_ref())?;
         let projection = arguments.projection()?;
-        let ids = arguments.ids.as_ref().ok_or_else(|| {
+        let raw_ids = arguments.ids.as_ref().ok_or_else(|| {
             MethodError::described(MethodErrorKind::RequestTooLarge, "list the Email IDs")
         })?;
-        let (message_ids, mut not_found) = parse_ids(ids, MessageId::from);
+        let resolved_ids: Vec<String> = raw_ids
+            .iter()
+            .map(|id| resolve_creation_id(id, created_ids))
+            .collect();
+        let (message_ids, mut not_found) = parse_ids(&resolved_ids, MessageId::from);
         let snapshot = self
             .databases
             .emails(self.instance_id, self.mail_account_id, &message_ids)
@@ -314,6 +378,7 @@ impl Reader<'_> {
                 blob_id: row.message_object.as_str(),
                 thread_id: &thread_id,
                 mailbox_ids: &row.mailbox_ids,
+                keywords: &row.keywords,
                 size: row.size,
                 received_at: row.received_at,
             };
@@ -327,14 +392,18 @@ impl Reader<'_> {
         ))
     }
 
-    async fn email_query(&self, arguments: QueryArguments) -> Result<Arguments, MethodError> {
+    async fn email_query(
+        &self,
+        arguments: QueryArguments,
+        created_ids: &Map<String, Value>,
+    ) -> Result<Arguments, MethodError> {
         self.check_account(&arguments.account_id)?;
         let filter = arguments
             .filter
             .clone()
             .map(parse_filter::<EmailCondition>)
             .transpose()?
-            .map(|filter| email_filter(&filter))
+            .map(|filter| email_filter(&filter, created_ids))
             .transpose()?;
         let sort = arguments
             .sort
@@ -392,6 +461,7 @@ impl Reader<'_> {
                 entity_id: entry.entity_id,
                 created_at: entry.created_at,
                 counts_only: entry.counts_only,
+                destroyed: entry.destroyed,
             })
             .collect();
         Ok(page(
@@ -466,18 +536,17 @@ fn get_response(
 }
 
 fn mailbox_object(row: &MailboxRow) -> Value {
-    let has_role = row.role.is_some();
-    // Keywords are not stored yet, so every message counts as unread.
+    let is_inbox = row.role.as_deref() == Some("inbox");
     json!({
         "id": row.id,
         "name": row.name,
-        "parentId": null,
+        "parentId": row.parent_id,
         "role": row.role,
-        "sortOrder": 0,
+        "sortOrder": row.sort_order,
         "totalEmails": row.total_emails,
-        "unreadEmails": row.total_emails,
+        "unreadEmails": row.unread_emails,
         "totalThreads": row.total_threads,
-        "unreadThreads": row.total_threads,
+        "unreadThreads": row.unread_threads,
         "myRights": {
             "mayReadItems": true,
             "mayAddItems": true,
@@ -485,21 +554,48 @@ fn mailbox_object(row: &MailboxRow) -> Value {
             "maySetSeen": true,
             "maySetKeywords": true,
             "mayCreateChild": true,
-            "mayRename": !has_role,
-            "mayDelete": !has_role,
+            "mayRename": !is_inbox,
+            "mayDelete": !is_inbox,
             "maySubmit": true,
         },
-        "isSubscribed": true,
+        "isSubscribed": row.is_subscribed,
     })
 }
 
-fn mailbox_matches(row: &MailboxRow, filter: &Filter<MailboxCondition>) -> bool {
+fn mailbox_matches_tree(
+    row: &MailboxRow,
+    filter: &Filter<MailboxCondition>,
+    by_id: &HashMap<&str, &MailboxRow>,
+    created_ids: &Map<String, Value>,
+) -> bool {
+    let mut cursor = Some(row);
+    let mut visited = HashSet::new();
+    while let Some(current) = cursor {
+        if !visited.insert(current.id.as_str()) {
+            return false;
+        }
+        if !mailbox_matches(current, filter, created_ids) {
+            return false;
+        }
+        cursor = current
+            .parent_id
+            .as_deref()
+            .and_then(|parent_id| by_id.get(parent_id).copied());
+    }
+    true
+}
+
+fn mailbox_matches(
+    row: &MailboxRow,
+    filter: &Filter<MailboxCondition>,
+    created_ids: &Map<String, Value>,
+) -> bool {
     match filter {
         Filter::Operator(operator) => {
             let mut matches = operator
                 .conditions
                 .iter()
-                .map(|filter| mailbox_matches(row, filter));
+                .map(|filter| mailbox_matches(row, filter, created_ids));
             match operator.operator {
                 Operator::And => matches.all(|matched| matched),
                 Operator::Or => matches.any(|matched| matched),
@@ -507,8 +603,13 @@ fn mailbox_matches(row: &MailboxRow, filter: &Filter<MailboxCondition>) -> bool 
             }
         }
         Filter::Condition(condition) => {
-            // Every Mailbox is top level and subscribed.
-            condition.parent_id.as_ref().is_none_or(Option::is_none)
+            let parent_matches = condition.parent_id.as_ref().is_none_or(|expected| {
+                let resolved = expected
+                    .as_deref()
+                    .map(|id| resolve_creation_id(id, created_ids));
+                row.parent_id.as_deref() == resolved.as_deref()
+            });
+            parent_matches
                 && condition.name.as_ref().is_none_or(|name| {
                     row.name
                         .to_ascii_lowercase()
@@ -521,23 +622,103 @@ fn mailbox_matches(row: &MailboxRow, filter: &Filter<MailboxCondition>) -> bool 
                 && condition
                     .has_any_role
                     .is_none_or(|has_role| row.role.is_some() == has_role)
-                && condition.is_subscribed.is_none_or(|subscribed| subscribed)
+                && condition
+                    .is_subscribed
+                    .is_none_or(|subscribed| row.is_subscribed == subscribed)
         }
     }
 }
 
-/// Returns whether to sort by name ascending, descending, or not at all.
-fn mailbox_sort(sort: &[Comparator]) -> Result<Option<bool>, MethodError> {
-    let mut by_name = None;
+#[derive(Clone, Copy)]
+enum MailboxSortField {
+    SortOrder,
+    Name,
+}
+
+#[derive(Clone, Copy)]
+struct MailboxSortCriterion {
+    field: MailboxSortField,
+    is_ascending: bool,
+}
+
+fn mailbox_sort(sort: &[Comparator]) -> Result<Vec<MailboxSortCriterion>, MethodError> {
+    let mut criteria = Vec::with_capacity(sort.len());
     for comparator in sort {
         check_collation(comparator)?;
-        match comparator.property.as_str() {
-            "name" => by_name = by_name.or(Some(comparator.is_ascending)),
-            "sortOrder" => {}
+        let field = match comparator.property.as_str() {
+            "sortOrder" => MailboxSortField::SortOrder,
+            "name" => MailboxSortField::Name,
             _ => return Err(unsupported_sort(&comparator.property)),
+        };
+        criteria.push(MailboxSortCriterion {
+            field,
+            is_ascending: comparator.is_ascending,
+        });
+    }
+    Ok(criteria)
+}
+
+fn sort_mailbox_slice(rows: &mut [&MailboxRow], criteria: &[MailboxSortCriterion]) {
+    if criteria.is_empty() {
+        return;
+    }
+    rows.sort_by(|left, right| compare_mailboxes(left, right, criteria));
+}
+
+fn compare_mailboxes(
+    left: &MailboxRow,
+    right: &MailboxRow,
+    criteria: &[MailboxSortCriterion],
+) -> std::cmp::Ordering {
+    for criterion in criteria {
+        let ordering = match criterion.field {
+            MailboxSortField::SortOrder => left.sort_order.cmp(&right.sort_order),
+            MailboxSortField::Name => left
+                .name
+                .to_ascii_lowercase()
+                .cmp(&right.name.to_ascii_lowercase()),
+        };
+        let ordering = if criterion.is_ascending {
+            ordering
+        } else {
+            ordering.reverse()
+        };
+        if ordering != std::cmp::Ordering::Equal {
+            return ordering;
         }
     }
-    Ok(by_name)
+    left.name.cmp(&right.name)
+}
+
+fn sort_mailboxes_as_tree(rows: &[&MailboxRow], criteria: &[MailboxSortCriterion]) -> Vec<String> {
+    let included: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    let mut by_parent: HashMap<Option<&str>, Vec<&MailboxRow>> = HashMap::new();
+    for row in rows {
+        let parent = row
+            .parent_id
+            .as_deref()
+            .filter(|parent| included.contains(parent));
+        by_parent.entry(parent).or_default().push(*row);
+    }
+    for siblings in by_parent.values_mut() {
+        sort_mailbox_slice(siblings, criteria);
+    }
+    let mut ordered = Vec::with_capacity(rows.len());
+    let mut stack: Vec<&MailboxRow> = Vec::new();
+    if let Some(roots) = by_parent.get(&None) {
+        for root in roots.iter().rev() {
+            stack.push(*root);
+        }
+    }
+    while let Some(node) = stack.pop() {
+        ordered.push(node.id.clone());
+        if let Some(children) = by_parent.get(&Some(node.id.as_str())) {
+            for child in children.iter().rev() {
+                stack.push(*child);
+            }
+        }
+    }
+    ordered
 }
 
 fn email_sort(comparator: &Comparator) -> Result<EmailSort, MethodError> {
@@ -572,13 +753,16 @@ fn unsupported_sort(property: &str) -> MethodError {
     )
 }
 
-fn email_filter(filter: &Filter<EmailCondition>) -> Result<EmailFilter, MethodError> {
+fn email_filter(
+    filter: &Filter<EmailCondition>,
+    created_ids: &Map<String, Value>,
+) -> Result<EmailFilter, MethodError> {
     match filter {
         Filter::Operator(operator) => {
             let filters = operator
                 .conditions
                 .iter()
-                .map(email_filter)
+                .map(|child| email_filter(child, created_ids))
                 .collect::<Result<_, _>>()?;
             Ok(match operator.operator {
                 Operator::And => EmailFilter::And(filters),
@@ -586,18 +770,28 @@ fn email_filter(filter: &Filter<EmailCondition>) -> Result<EmailFilter, MethodEr
                 Operator::Not => EmailFilter::Not(filters),
             })
         }
-        Filter::Condition(condition) => email_condition(condition),
+        Filter::Condition(condition) => email_condition(condition, created_ids),
     }
 }
 
 /// A condition with several properties matches when all of them do (RFC 8621 section 4.4.1).
-fn email_condition(condition: &EmailCondition) -> Result<EmailFilter, MethodError> {
+fn email_condition(
+    condition: &EmailCondition,
+    created_ids: &Map<String, Value>,
+) -> Result<EmailFilter, MethodError> {
     let mut all = Vec::new();
     if let Some(mailbox_id) = &condition.in_mailbox {
-        all.push(EmailFilter::InMailbox(mailbox_id.clone()));
+        all.push(EmailFilter::InMailbox(resolve_creation_id(
+            mailbox_id,
+            created_ids,
+        )));
     }
     if let Some(mailbox_ids) = &condition.in_mailbox_other_than {
-        all.push(EmailFilter::InMailboxOtherThan(mailbox_ids.clone()));
+        let resolved = mailbox_ids
+            .iter()
+            .map(|id| resolve_creation_id(id, created_ids))
+            .collect();
+        all.push(EmailFilter::InMailboxOtherThan(resolved));
     }
     if let Some(before) = &condition.before {
         all.push(EmailFilter::Before(parse_utc_date(before)?));

@@ -10,11 +10,11 @@ use uuid::Uuid;
 
 use crate::{DataType, DeliveryFingerprint, InstanceDatabases, InstanceId, MessageObjectKey};
 
-/// How many times a delivery rereads and retries after another write moved the change counter.
+/// How many times a write rereads and retries after another write moved the change counter.
 ///
 /// Each conflict means another write to the same mail account committed, so
-/// this bounds the deliveries one message can lose to during a burst.
-const MAX_DELIVERY_ATTEMPTS: usize = 64;
+/// this bounds the writes one operation can lose to during a burst.
+pub(crate) const MAX_DELIVERY_ATTEMPTS: usize = 64;
 
 /// How long a sender's retry is recognised as the same delivery, in seconds.
 ///
@@ -201,8 +201,24 @@ async fn find_thread(
     mail_account_id: &str,
     message: &NewMessage,
 ) -> Result<Option<ThreadId>, sqlx::Error> {
-    let subject = base_subject(message.subject.as_deref().unwrap_or_default());
-    for key in thread_keys(message) {
+    let keys: Vec<&str> = thread_keys(message).collect();
+    find_thread_by_keys(
+        connection,
+        mail_account_id,
+        message.subject.as_deref(),
+        &keys,
+    )
+    .await
+}
+
+pub(crate) async fn find_thread_by_keys(
+    connection: &mut SqliteConnection,
+    mail_account_id: &str,
+    subject: Option<&str>,
+    keys: &[&str],
+) -> Result<Option<ThreadId>, sqlx::Error> {
+    let subject = base_subject(subject.unwrap_or_default());
+    for key in keys {
         let thread = sqlx::query_scalar::<_, String>(
             "SELECT m.thread_id FROM message_thread_keys k
              JOIN messages m ON m.id = k.message_id
@@ -210,7 +226,7 @@ async fn find_thread(
              ORDER BY m.rowid LIMIT 1",
         )
         .bind(mail_account_id)
-        .bind(key)
+        .bind(*key)
         .bind(&subject)
         .fetch_optional(&mut *connection)
         .await?;
@@ -256,11 +272,11 @@ async fn write_batch(
     }
 
     insert_message(&mut transaction, snapshot, message, &message_id).await?;
-    insert_thread_keys(
+    insert_thread_key_list(
         &mut transaction,
         &snapshot.mail_account_id,
         &message_id,
-        message,
+        &thread_keys(message).collect::<Vec<_>>(),
     )
     .await?;
     insert_mailbox_message(
@@ -286,7 +302,7 @@ async fn write_batch(
     )))
 }
 
-async fn increment_change_counter(
+pub(crate) async fn increment_change_counter(
     transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     mail_account_id: &str,
     expected_counter: i64,
@@ -306,8 +322,18 @@ async fn increment_uid_next(
     inbox_id: &str,
     expected_uid: i64,
 ) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
-    sqlx::query("UPDATE mailboxes SET uid_next = uid_next + 1 WHERE id = ? AND uid_next = ?")
-        .bind(inbox_id)
+    increment_uid_next_by(transaction, inbox_id, expected_uid, 1).await
+}
+
+pub(crate) async fn increment_uid_next_by(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    mailbox_id: &str,
+    expected_uid: i64,
+    count: i64,
+) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
+    sqlx::query("UPDATE mailboxes SET uid_next = uid_next + ? WHERE id = ? AND uid_next = ?")
+        .bind(count)
+        .bind(mailbox_id)
         .bind(expected_uid)
         .execute(&mut **transaction)
         .await
@@ -341,19 +367,19 @@ async fn insert_message(
     Ok(())
 }
 
-async fn insert_thread_keys(
+pub(crate) async fn insert_thread_key_list(
     transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     mail_account_id: &str,
     message_id: &str,
-    message: &NewMessage,
+    keys: &[&str],
 ) -> Result<(), sqlx::Error> {
-    for key in thread_keys(message) {
+    for key in keys {
         sqlx::query(
             "INSERT INTO message_thread_keys (mail_account_id, header_message_id, message_id)
              VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
         )
         .bind(mail_account_id)
-        .bind(key)
+        .bind(*key)
         .bind(message_id)
         .execute(&mut **transaction)
         .await?;
@@ -361,7 +387,7 @@ async fn insert_thread_keys(
     Ok(())
 }
 
-async fn insert_mailbox_message(
+pub(crate) async fn insert_mailbox_message(
     transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     inbox_id: &str,
     message_id: &str,

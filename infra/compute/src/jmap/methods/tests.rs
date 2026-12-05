@@ -93,6 +93,7 @@ impl Fixture {
         let mail = Reader {
             databases: &self.databases,
             message_storage: &self.message_storage,
+            registry: None,
             instance_id: instance(),
             mail_account_id: &self.mail_account_id,
             limits: &Limits::DEFAULT,
@@ -218,5 +219,190 @@ async fn email_get_reports_unknown_ids_as_not_found() -> Result<()> {
         .await?;
     assert_eq!(responses[0][1]["list"].as_array().map(Vec::len), Some(1));
     assert_eq!(responses[0][1]["notFound"], json!(["not-an-id", missing]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn mailbox_set_create_update_query_and_destroy_work_end_to_end() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    let account = fixture.account();
+    let created = fixture
+        .request(json!([
+            ["Mailbox/set", {
+                "accountId": account,
+                "ifInState": "0",
+                "create": {
+                    "child": {"name": "Projects", "parentId": "#parent", "sortOrder": 2},
+                    "parent": {"name": "Work", "role": "archive", "sortOrder": 1, "isSubscribed": true}
+                }
+            }, "s1"],
+            ["Mailbox/query", {
+                "accountId": account,
+                "sort": [{"property": "sortOrder", "isAscending": true}],
+                "sortAsTree": true
+            }, "q1"],
+            ["Mailbox/get", {
+                "accountId": account,
+                "#ids": {"resultOf": "q1", "name": "Mailbox/query", "path": "/ids"}
+            }, "g1"]
+        ]))
+        .await?;
+
+    assert_eq!(created[0][1]["oldState"], "0");
+    assert_eq!(created[0][1]["newState"], "1");
+    let parent_id = created[0][1]["created"]["parent"]["id"]
+        .as_str()
+        .context("parent id")?
+        .to_owned();
+    let child_id = created[0][1]["created"]["child"]["id"]
+        .as_str()
+        .context("child id")?
+        .to_owned();
+    assert_eq!(created[0][1]["created"]["child"]["isSubscribed"], false);
+    assert_eq!(created[2][1]["list"][1]["id"], parent_id);
+    assert_eq!(created[2][1]["list"][2]["parentId"], parent_id);
+
+    // State mismatch rejects before mutating.
+    let mismatch = fixture
+        .request(json!([[
+            "Mailbox/set",
+            {"accountId": account, "ifInState": "0", "destroy": [child_id]},
+            "m"
+        ]]))
+        .await?;
+    assert_eq!(mismatch[0][1]["type"], "stateMismatch");
+
+    // Update name and destroy child then parent.
+    let updated = fixture
+        .request(json!([
+            ["Mailbox/set", {
+                "accountId": account,
+                "update": { &child_id: {"name": "Active"} },
+                "destroy": [&parent_id, &child_id]
+            }, "u1"]
+        ]))
+        .await?;
+    assert_eq!(
+        updated[0][1]["notUpdated"][&child_id]["type"],
+        "willDestroy"
+    );
+    assert_eq!(updated[0][1]["destroyed"], json!([child_id, parent_id]));
+    Ok(())
+}
+
+async fn seed_upload(fixture: &Fixture, raw: &[u8]) -> Result<String> {
+    let blob_key = fixture.message_storage.put(instance(), raw).await?;
+    let now = crate::delivery::received_at().context("system clock")?;
+    fixture
+        .databases
+        .record_upload(
+            instance(),
+            &fixture.mail_account_id,
+            &blob_key,
+            u64::try_from(raw.len())?,
+            "message/rfc822",
+            now,
+        )
+        .await?;
+    Ok(blob_key.as_str().to_owned())
+}
+
+#[tokio::test]
+async fn blob_upload_email_import_and_email_set_update_and_destroy() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    let account = fixture.account();
+    let blob_key = seed_upload(
+        &fixture,
+        b"From: Ada <ada@outside.test>\r\n\
+          Subject: Imported thread\r\n\
+          Message-ID: <imp-1@outside.test>\r\n\r\nHello import\r\n",
+    )
+    .await?;
+
+    let responses = fixture
+        .request(json!([
+            ["Mailbox/set", {
+                "accountId": account,
+                "create": { "arch": {"name": "Archive", "role": "archive"} }
+            }, "m1"],
+            ["Email/import", {
+                "accountId": account,
+                "emails": {
+                    "e1": {
+                        "blobId": blob_key,
+                        "mailboxIds": { "#arch": true },
+                        "keywords": { "$seen": true }
+                    },
+                    "bad": {
+                        "blobId": "0".repeat(64),
+                        "mailboxIds": { "#arch": true }
+                    }
+                }
+            }, "i1"],
+            ["Email/get", {
+                "accountId": account,
+                "ids": ["#e1"],
+                "properties": ["subject", "keywords", "mailboxIds"]
+            }, "g1"]
+        ]))
+        .await?;
+
+    let archive_id = responses[0][1]["created"]["arch"]["id"]
+        .as_str()
+        .context("archive id")?
+        .to_owned();
+    let imported_id = responses[1][1]["created"]["e1"]["id"]
+        .as_str()
+        .context("imported id")?
+        .to_owned();
+    assert_eq!(responses[1][1]["notCreated"]["bad"]["type"], "blobNotFound");
+    assert_eq!(responses[2][1]["list"][0]["subject"], "Imported thread");
+    assert_eq!(
+        responses[2][1]["list"][0]["keywords"],
+        json!({"$seen": true})
+    );
+    assert_eq!(
+        responses[2][1]["list"][0]["mailboxIds"],
+        json!({ &archive_id: true })
+    );
+
+    let state_before_set = responses[1][1]["newState"]
+        .as_str()
+        .context("state")?
+        .to_owned();
+    let patched = fixture
+        .request(json!([
+            ["Email/set", {
+                "accountId": account,
+                "ifInState": state_before_set,
+                "update": {
+                    &imported_id: {
+                        "keywords/$seen": null,
+                        "keywords/$flagged": true
+                    }
+                }
+            }, "p1"],
+            ["Email/get", {
+                "accountId": account,
+                "ids": [&imported_id],
+                "properties": ["keywords"]
+            }, "g2"],
+            ["Email/set", {
+                "accountId": account,
+                "destroy": [&imported_id]
+            }, "d1"],
+            ["Email/changes", {
+                "accountId": account,
+                "sinceState": state_before_set
+            }, "c1"]
+        ]))
+        .await?;
+
+    assert_eq!(
+        patched[1][1]["list"][0]["keywords"],
+        json!({"$flagged": true})
+    );
+    assert_eq!(patched[2][1]["destroyed"], json!([imported_id]));
+    assert_eq!(patched[3][1]["destroyed"], json!([imported_id]));
     Ok(())
 }

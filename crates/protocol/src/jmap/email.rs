@@ -216,6 +216,8 @@ pub struct EmailRecord<'a> {
     pub thread_id: &'a str,
     /// The Mailboxes holding the Email.
     pub mailbox_ids: &'a [String],
+    /// The keywords set on the Email.
+    pub keywords: &'a [String],
     /// Size of the message in octets.
     pub size: u64,
     /// When the message was received, in seconds since the Unix epoch.
@@ -363,8 +365,13 @@ fn metadata(record: &EmailRecord<'_>, property: &str) -> Option<Value> {
                 .map(|id| (id.clone(), Value::Bool(true)))
                 .collect(),
         ),
-        // Keywords are not stored yet, so every Email reads as unflagged and unseen.
-        "keywords" => json!({}),
+        "keywords" => Value::Object(
+            record
+                .keywords
+                .iter()
+                .map(|keyword| (keyword.clone(), Value::Bool(true)))
+                .collect(),
+        ),
         "size" => record.size.into(),
         "receivedAt" => utc_date(record.received_at).into(),
         _ => return None,
@@ -485,6 +492,7 @@ AAEC\r\n\
             blob_id: "k",
             thread_id: "t1",
             mailbox_ids: &[],
+            keywords: &[],
             size: 10,
             received_at: 1_700_000_000,
         }
@@ -570,5 +578,19 @@ AAEC\r\n\
         assert_eq!(split_blob_id(&part_blob_id("k", 7)), ("k", Some(7)));
         assert_eq!(split_blob_id("k"), ("k", None));
         assert_eq!(split_blob_id("k_07"), ("k_07", None));
+    }
+
+    #[test]
+    fn email_includes_stored_keywords() -> Result<(), Box<dyn std::error::Error>> {
+        let keywords = ["$seen".to_owned(), "$flagged".to_owned()];
+        let record = EmailRecord {
+            keywords: &keywords,
+            ..record()
+        };
+        let projection =
+            get(json!({"accountId": "a", "properties": ["keywords"]}))?.projection()?;
+        let email = projection.email(&record, None);
+        assert_eq!(email["keywords"], json!({"$seen": true, "$flagged": true}));
+        Ok(())
     }
 }

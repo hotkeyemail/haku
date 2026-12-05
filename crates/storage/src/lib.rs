@@ -2,6 +2,7 @@
 
 mod delivery;
 mod fingerprint;
+mod jmap_write;
 mod mailboxes;
 mod message_storage;
 mod read;
@@ -14,6 +15,12 @@ use uuid::Uuid;
 
 pub use delivery::{DeliverMessageError, NewMessage, StoredMessage};
 pub use fingerprint::DeliveryFingerprint;
+pub use jmap_write::{
+    CreateMailboxInput, EmailImportFailure, EmailImportResult, EmailPatchInput, EmailSetFailure,
+    EmailSetRequest, EmailSetResult, ImportEmailInput, ImportedEmail, JmapWriteError,
+    MailboxSetFailure, MailboxSetRequest, MailboxSetResult, UPLOAD_RETENTION_SECONDS,
+    UpdateEmailInput, UpdateMailboxInput,
+};
 pub use mailboxes::{MailboxContents, MailboxEntry, ReadMailboxError};
 pub use message_storage::{
     InvalidMessageObjectKey, MessageObjectKey, MessageStorage, MessageStorageError,
@@ -68,6 +75,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_messages.sql"),
     include_str!("../migrations/0003_delivery_fingerprints.sql"),
     include_str!("../migrations/0004_change_kinds.sql"),
+    include_str!("../migrations/0005_jmap_organise.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.

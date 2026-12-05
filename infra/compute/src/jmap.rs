@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use axum::{
     Json,
-    body::Bytes,
+    body::{Body, Bytes, to_bytes},
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
@@ -95,6 +95,7 @@ pub(crate) async fn api(
     let mail = methods::Reader {
         databases: &compute.databases,
         message_storage: &compute.message_storage,
+        registry: Some(&compute.registry),
         instance_id: signed_in.instance_id,
         mail_account_id: &signed_in.mail_account_id,
         limits: &LIMITS,
@@ -130,11 +131,26 @@ pub(crate) async fn download(
     }
     let (message_blob, part) = split_blob_id(&blob_id);
     let key: MessageObjectKey = message_blob.parse().map_err(|_invalid_key| not_found())?;
-    let owned = compute
-        .databases
-        .mail_account_has_message_object(signed_in.instance_id, &signed_in.mail_account_id, &key)
-        .await
-        .map_err(|_storage_error| internal_error("cannot look up a blob").into_response())?;
+    let owned = if part.is_some() {
+        compute
+            .databases
+            .mail_account_has_message_object(
+                signed_in.instance_id,
+                &signed_in.mail_account_id,
+                &key,
+            )
+            .await
+            .map_err(|_storage_error| internal_error("cannot look up a blob").into_response())?
+    } else {
+        let now = crate::delivery::received_at().ok_or_else(|| {
+            internal_error("system clock is before the Unix epoch").into_response()
+        })?;
+        compute
+            .databases
+            .mail_account_has_blob(signed_in.instance_id, &signed_in.mail_account_id, &key, now)
+            .await
+            .map_err(|_storage_error| internal_error("cannot look up a blob").into_response())?
+    };
     if !owned {
         return Err(not_found());
     }
@@ -164,6 +180,94 @@ pub(crate) async fn download(
         HeaderValue::from_static("private, immutable, max-age=31536000"),
     );
     Ok(response)
+}
+
+pub(crate) async fn upload(
+    State(compute): State<Arc<Compute>>,
+    Path(account_id): Path<String>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Response> {
+    let signed_in = sign_in(&compute, &headers).await?;
+    if account_id != signed_in.mail_account_id.as_str() {
+        return Err(StatusCode::NOT_FOUND.into_response());
+    }
+    if declared_content_length(&headers).is_some_and(|len| len > LIMITS.max_size_upload) {
+        return Err(upload_too_large());
+    }
+    let limit = usize::try_from(LIMITS.max_size_upload).unwrap_or(usize::MAX);
+    let bytes = to_bytes(body, limit.saturating_add(1))
+        .await
+        .map_err(|_body_error| StatusCode::BAD_REQUEST.into_response())?;
+    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    if size > LIMITS.max_size_upload {
+        return Err(upload_too_large());
+    }
+    let media_type = upload_media_type(&headers);
+    let key = compute
+        .message_storage
+        .put(signed_in.instance_id, &bytes)
+        .await
+        .map_err(|_storage_error| internal_error("cannot store uploaded blob").into_response())?;
+    let uploaded_at = crate::delivery::received_at()
+        .ok_or_else(|| internal_error("system clock is before the Unix epoch").into_response())?;
+    compute
+        .databases
+        .record_upload(
+            signed_in.instance_id,
+            &signed_in.mail_account_id,
+            &key,
+            size,
+            media_type,
+            uploaded_at,
+        )
+        .await
+        .map_err(|_storage_error| internal_error("cannot record uploaded blob").into_response())?;
+    let response = (
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "accountId": signed_in.mail_account_id.as_str(),
+            "blobId": key.as_str(),
+            "type": media_type,
+            "size": size,
+        })),
+    )
+        .into_response();
+    Ok(no_store(response))
+}
+
+fn declared_content_length(headers: &HeaderMap) -> Option<u64> {
+    headers
+        .get(header::CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+fn upload_media_type(headers: &HeaderMap) -> &str {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("application/octet-stream")
+}
+
+fn upload_too_large() -> Response {
+    let problem = serde_json::json!({
+        "type": "urn:ietf:params:jmap:error:limit",
+        "status": 413,
+        "detail": "the upload exceeds the server's maxSizeUpload limit",
+        "limit": "maxSizeUpload",
+    });
+    let mut response = (StatusCode::PAYLOAD_TOO_LARGE, Json(problem)).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/problem+json"),
+    );
+    response
 }
 
 /// A `Content-Disposition` naming the file, with RFC 8187 encoding for any non-ASCII name.
@@ -298,5 +402,19 @@ mod tests {
         let disposition = attachment_disposition("a\"b\r\nc é.txt");
         assert!(disposition.starts_with("attachment; filename=\"a_b__c _.txt\""));
         assert!(disposition.ends_with("filename*=UTF-8''a%22b%0D%0Ac%20%C3%A9.txt"));
+    }
+
+    #[test]
+    fn upload_media_type_falls_back_to_octet_stream() {
+        assert_eq!(
+            super::upload_media_type(&HeaderMap::new()),
+            "application/octet-stream"
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::CONTENT_TYPE,
+            HeaderValue::from_static("message/rfc822"),
+        );
+        assert_eq!(super::upload_media_type(&headers), "message/rfc822");
     }
 }

@@ -21,8 +21,8 @@ use axum::{
 use haku_contract::{
     AUTHENTICATE_MAIL_ACCOUNT_PATH, CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH,
     CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, JMAP_API_PATH,
-    JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH, JMAP_SESSION_PATH, LIST_MAILBOXES_PATH,
-    READ_MAILBOX_PATH, READ_MESSAGE_PATH,
+    JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH, JMAP_SESSION_PATH, JMAP_UPLOAD_PATH,
+    LIST_MAILBOXES_PATH, READ_MAILBOX_PATH, READ_MESSAGE_PATH,
 };
 use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
 use secrecy::{ExposeSecret, SecretString};
@@ -122,6 +122,14 @@ async fn main() -> Result<()> {
         .route(
             &format!("{JMAP_DOWNLOAD_PATH}/{{account_id}}/{{blob_id}}/{{name}}"),
             get(jmap::download),
+        )
+        .route(
+            &format!("{JMAP_UPLOAD_PATH}/{{account_id}}"),
+            post(jmap::upload).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            &format!("{JMAP_UPLOAD_PATH}/{{account_id}}/"),
+            post(jmap::upload).layer(DefaultBodyLimit::disable()),
         )
         .route_layer(middleware::from_fn_with_state(
             config.edge_secret,

@@ -37,11 +37,11 @@ Open while building it:
 - [ ] `SEARCH` and `UID SEARCH` over metadata and headers ([architecture](architecture.md#imap-access)).
 - [ ] Stored `ENVELOPE` and `BODYSTRUCTURE`, so listing a mailbox does not read every message object. Until then Edge fetches and parses each message the listing asks about.
 - [x] CORS policy on Edge for JMAP clients served from another origin ([ADR 0012](adr/0012-jmap-cors-allows-any-origin.md)).
-- [ ] Keywords on messages. Until they are stored, every Email has no keywords and Mailbox unread counts equal the totals.
+- [x] Keywords on messages over JMAP (`Email/set`, `Email/get`, `Email/import` and Mailbox unread counts). IMAP flag storage and `STORE` remain open above.
 - [ ] JMAP reads beyond the first slice: the Email `headers` and `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
 - [ ] Enforcing `maxConcurrentRequests` and `maxConcurrentUpload`, which the session advertises.
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
-- [ ] Serving the upload URL the session already advertises.
+- [x] Serving the upload URL the session already advertises.
 - [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4).
 - [ ] A retry whose `Authentication-Results` header differs from the earlier attempt's stores a new message object for the recipients it adds. The delivery fingerprint covers the message as received, so it should then also pick the earlier attempt's object; the same holds once each attempt carries its own trace header.
 - [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.

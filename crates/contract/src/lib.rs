@@ -287,6 +287,9 @@ pub const JMAP_API_PATH: &str = "/internal/jmap/api";
 /// The Edge operation that downloads a blob, followed by `/{accountId}/{blobId}/{name}`.
 pub const JMAP_DOWNLOAD_PATH: &str = "/internal/jmap/download";
 
+/// The Edge operation that uploads a blob, followed by `/{accountId}/`, sent as the raw body.
+pub const JMAP_UPLOAD_PATH: &str = "/internal/jmap/upload";
+
 /// The header carrying the client's own `Authorization` value, since Edge's
 /// secret occupies `Authorization` on calls to Compute.
 pub const MAIL_AUTHORIZATION_HEADER: &str = "haku-mail-authorization";

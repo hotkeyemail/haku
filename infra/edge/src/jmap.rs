@@ -20,11 +20,11 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use haku_contract::{
     JMAP_API_PATH, JMAP_BASIC_CHALLENGE, JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH,
-    JMAP_SESSION_PATH,
+    JMAP_SESSION_PATH, JMAP_UPLOAD_PATH,
 };
 use haku_protocol::jmap::{
     Limits,
-    session::{API_PATH, DOWNLOAD_PATH, EVENT_SOURCE_PATH, WELL_KNOWN_PATH},
+    session::{API_PATH, DOWNLOAD_PATH, EVENT_SOURCE_PATH, UPLOAD_PATH, WELL_KNOWN_PATH},
 };
 
 use crate::{compute::Compute, sign_in::SignInLimits};
@@ -57,6 +57,10 @@ pub(crate) fn router(compute: Compute, origin: HeaderValue, limits: SignInLimits
             post(api).layer(DefaultBodyLimit::max(request_limit)),
         )
         .route(&format!("{DOWNLOAD_PATH}/{{*blob}}"), get(download))
+        .route(
+            &format!("{UPLOAD_PATH}/{{*rest}}"),
+            post(upload).layer(DefaultBodyLimit::disable()),
+        )
         .route(EVENT_SOURCE_PATH, get(event_source))
         .with_state(Jmap { compute, origin })
         .layer(middleware::from_fn_with_state(limits, limit_sign_in))
@@ -142,6 +146,22 @@ async fn download(State(jmap): State<Jmap>, uri: Uri, headers: HeaderMap) -> Res
     relay(
         jmap.compute
             .jmap(Method::GET, &path, &headers, None, Bytes::new())
+            .await,
+    )
+}
+
+async fn upload(State(jmap): State<Jmap>, uri: Uri, headers: HeaderMap, body: Body) -> Response {
+    let Some(rest) = uri.path().strip_prefix(UPLOAD_PATH) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let path = match uri.query() {
+        Some(query) => format!("{JMAP_UPLOAD_PATH}{rest}?{query}"),
+        None => format!("{JMAP_UPLOAD_PATH}{rest}"),
+    };
+    let streamed = reqwest::Body::wrap_stream(body.into_data_stream());
+    relay(
+        jmap.compute
+            .jmap(Method::POST, &path, &headers, None, streamed)
             .await,
     )
 }
@@ -260,6 +280,10 @@ mod tests {
             .route(
                 "/internal/jmap/download/{*rest}",
                 get(record(Arc::clone(&seen))),
+            )
+            .route(
+                "/internal/jmap/upload/{*rest}",
+                post(record(Arc::clone(&seen))),
             );
         let compute_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let compute_url = format!("http://{}", compute_listener.local_addr()?).parse()?;
@@ -325,6 +349,25 @@ mod tests {
             seen[1].0,
             "/internal/jmap/download/a1/b2/notes.txt?type=text/plain"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn upload_requests_are_proxied_to_compute() -> anyhow::Result<()> {
+        let (edge, seen) = edge().await?;
+        let response = reqwest::Client::new()
+            .post(format!("{edge}/jmap/upload/a1/"))
+            .header(header::AUTHORIZATION, "Basic abc")
+            .header(header::CONTENT_TYPE, "message/rfc822")
+            .body("Subject: hi\r\n\r\nbody")
+            .send()
+            .await?
+            .error_for_status()?;
+        assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        let seen = seen.lock().expect("test lock is not poisoned");
+        assert_eq!(seen[0].0, "/internal/jmap/upload/a1/");
+        assert_eq!(seen[0].1, "Basic abc|");
+        assert_eq!(seen[0].2, "Subject: hi\r\n\r\nbody");
         Ok(())
     }
 

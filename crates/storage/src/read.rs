@@ -95,12 +95,22 @@ pub struct MailboxRow {
     pub id: String,
     /// The mailbox's name.
     pub name: String,
+    /// The parent mailbox's ID, if nested.
+    pub parent_id: Option<String>,
     /// The special-use role (RFC 8457), lowercase, such as `inbox`.
     pub role: Option<String>,
+    /// Client display sort order.
+    pub sort_order: i64,
+    /// Whether the client subscribed to the mailbox.
+    pub is_subscribed: bool,
     /// Messages in the mailbox.
     pub total_emails: u64,
+    /// Unread messages in the mailbox (lacking `$seen`).
+    pub unread_emails: u64,
     /// Threads with a message in the mailbox.
     pub total_threads: u64,
+    /// Threads with an unread message in the mailbox.
+    pub unread_threads: u64,
 }
 
 /// A mail account's mailboxes at one change counter.
@@ -127,6 +137,8 @@ pub struct EmailRow {
     pub received_at: i64,
     /// The mailboxes holding it.
     pub mailbox_ids: Vec<String>,
+    /// The keywords set on it.
+    pub keywords: Vec<String>,
 }
 
 /// Messages of a mail account at one change counter.
@@ -158,6 +170,8 @@ pub struct LoggedChangeRow {
     pub created_at: Option<u64>,
     /// Whether only the object's counts changed.
     pub counts_only: bool,
+    /// Whether this entry destroyed the object.
+    pub destroyed: bool,
 }
 
 /// A data type's change log after a change counter value.
@@ -285,13 +299,37 @@ impl InstanceDatabases {
         let mut connection = self.open(instance_id).await?;
         let mut transaction = connection.begin().await?;
         let change_counter = change_counter(&mut transaction, mail_account_id).await?;
-        let rows = sqlx::query_as::<_, (String, String, Option<String>, i64, i64)>(
-            "SELECT b.id, b.name, b.role, count(mm.message_id), count(DISTINCT m.thread_id)
+        let rows = sqlx::query_as::<
+            _,
+            (
+                String,
+                String,
+                Option<String>,
+                Option<String>,
+                i64,
+                bool,
+                i64,
+                i64,
+                i64,
+                i64,
+            ),
+        >(
+            "SELECT b.id, b.name, b.parent_id, b.role, b.sort_order, b.is_subscribed,
+                    count(mm.message_id),
+                    count(CASE WHEN mm.message_id IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM message_keywords mk
+                        WHERE mk.message_id = mm.message_id AND mk.keyword = '$seen'
+                    ) THEN 1 END),
+                    count(DISTINCT m.thread_id),
+                    count(DISTINCT CASE WHEN mm.message_id IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM message_keywords mk
+                        WHERE mk.message_id = mm.message_id AND mk.keyword = '$seen'
+                    ) THEN m.thread_id END)
              FROM mailboxes b
              LEFT JOIN mailbox_messages mm ON mm.mailbox_id = b.id
              LEFT JOIN messages m ON m.id = mm.message_id
              WHERE b.mail_account_id = ?
-             GROUP BY b.id ORDER BY b.name",
+             GROUP BY b.id ORDER BY b.sort_order, b.name",
         )
         .bind(mail_account_id.as_str())
         .fetch_all(&mut *transaction)
@@ -299,15 +337,33 @@ impl InstanceDatabases {
         transaction.commit().await?;
         let mailboxes = rows
             .into_iter()
-            .map(|(id, name, role, total_emails, total_threads)| {
-                Ok(MailboxRow {
+            .map(
+                |(
                     id,
                     name,
+                    parent_id,
                     role,
-                    total_emails: count(total_emails)?,
-                    total_threads: count(total_threads)?,
-                })
-            })
+                    sort_order,
+                    is_subscribed,
+                    total_emails,
+                    unread_emails,
+                    total_threads,
+                    unread_threads,
+                )| {
+                    Ok(MailboxRow {
+                        id,
+                        name,
+                        parent_id,
+                        role,
+                        sort_order,
+                        is_subscribed,
+                        total_emails: count(total_emails)?,
+                        unread_emails: count(unread_emails)?,
+                        total_threads: count(total_threads)?,
+                        unread_threads: count(unread_threads)?,
+                    })
+                },
+            )
             .collect::<Result<_, sqlx::Error>>()?;
         Ok(MailboxSnapshot {
             change_counter,
@@ -343,7 +399,8 @@ impl InstanceDatabases {
         let mut mailboxes = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT mm.message_id, mm.mailbox_id FROM mailbox_messages mm
              JOIN mailboxes b ON b.id = mm.mailbox_id
-             WHERE b.mail_account_id = ? AND mm.message_id IN ({list})"
+             WHERE b.mail_account_id = ? AND mm.message_id IN ({list})
+             ORDER BY mm.mailbox_id"
         )))
         .bind(mail_account_id.as_str());
         for id in &ids {
@@ -356,11 +413,32 @@ impl InstanceDatabases {
                 .or_default()
                 .push(row.try_get(1)?);
         }
+        let mut keywords_query = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT mk.message_id, mk.keyword FROM message_keywords mk
+             JOIN messages m ON m.id = mk.message_id
+             WHERE m.mail_account_id = ? AND mk.message_id IN ({list})
+             ORDER BY mk.keyword"
+        )))
+        .bind(mail_account_id.as_str());
+        for id in &ids {
+            keywords_query = keywords_query.bind(id);
+        }
+        let mut keywords: HashMap<String, Vec<String>> = HashMap::new();
+        for row in keywords_query.fetch_all(&mut *transaction).await? {
+            keywords
+                .entry(row.try_get(0)?)
+                .or_default()
+                .push(row.try_get(1)?);
+        }
         transaction.commit().await?;
         let mut found: HashMap<String, EmailRow> = HashMap::new();
         for row in rows {
             let id: String = row.try_get(0)?;
-            let email = email_row(&row, mailbox_ids.remove(&id).unwrap_or_default())?;
+            let email = email_row(
+                &row,
+                mailbox_ids.remove(&id).unwrap_or_default(),
+                keywords.remove(&id).unwrap_or_default(),
+            )?;
             found.insert(id, email);
         }
         let emails = ids.iter().filter_map(|id| found.remove(id)).collect();
@@ -426,12 +504,13 @@ impl InstanceDatabases {
         let mut connection = self.open(instance_id).await?;
         let mut transaction = connection.begin().await?;
         let change_counter = change_counter(&mut transaction, mail_account_id).await?;
-        let rows = sqlx::query_as::<_, (i64, String, Option<i64>, bool)>(
+        let rows = sqlx::query_as::<_, (i64, String, Option<i64>, bool, bool)>(
             "SELECT c.change, c.entity_id,
                     (SELECT min(f.change) FROM changes f
                      WHERE f.mail_account_id = c.mail_account_id AND f.data_type = c.data_type
                        AND f.entity_id = c.entity_id AND f.kind = 'created'),
-                    c.kind = 'counts'
+                    c.kind = 'counts',
+                    c.kind = 'destroyed'
              FROM changes c
              WHERE c.mail_account_id = ? AND c.data_type = ? AND c.change > ?
              ORDER BY c.change, c.entity_id",
@@ -444,12 +523,13 @@ impl InstanceDatabases {
         transaction.commit().await?;
         let entries = rows
             .into_iter()
-            .map(|(change, entity_id, created_at, counts_only)| {
+            .map(|(change, entity_id, created_at, counts_only, destroyed)| {
                 Ok(LoggedChangeRow {
                     change: count(change)?,
                     entity_id,
                     created_at: created_at.map(count).transpose()?,
                     counts_only,
+                    destroyed,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()?;
@@ -586,7 +666,11 @@ async fn change_counter(
     count(counter)
 }
 
-fn email_row(row: &SqliteRow, mailbox_ids: Vec<String>) -> Result<EmailRow, sqlx::Error> {
+fn email_row(
+    row: &SqliteRow,
+    mailbox_ids: Vec<String>,
+    keywords: Vec<String>,
+) -> Result<EmailRow, sqlx::Error> {
     Ok(EmailRow {
         id: MessageId::from(uuid(&row.try_get::<String, _>(0)?)?),
         thread_id: ThreadId::from(uuid(&row.try_get::<String, _>(1)?)?),
@@ -594,6 +678,7 @@ fn email_row(row: &SqliteRow, mailbox_ids: Vec<String>) -> Result<EmailRow, sqlx
         size: count(row.try_get(3)?)?,
         received_at: row.try_get(4)?,
         mailbox_ids,
+        keywords,
     })
 }
 

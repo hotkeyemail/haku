@@ -12,6 +12,7 @@ pub mod email;
 pub mod query;
 pub mod request;
 pub mod session;
+pub mod set;
 pub mod state;
 
 /// The capability of the Core protocol (RFC 8620 section 2).
