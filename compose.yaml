@@ -25,7 +25,7 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/api.Dockerfile
-    image: haku-api
+    image: ${COMPOSE_PROJECT_NAME:-haku}-api
     command: ["bun", "src/migrate.ts"]
     environment: *registry-admin
     depends_on:
@@ -56,7 +56,7 @@ services:
       context: .
       dockerfile: deploy/docker/services.Dockerfile
       target: compute
-    image: haku-compute
+    image: ${COMPOSE_PROJECT_NAME:-haku}-compute
     environment:
       HAKU_COMPUTE_BIND: 0.0.0.0:8081
       HAKU_REGISTRY_URL: postgres://compute_reader:${HAKU_COMPUTE_REGISTRY_PASSWORD:?set HAKU_COMPUTE_REGISTRY_PASSWORD}@postgres:5432/haku
@@ -72,7 +72,7 @@ services:
     restart: unless-stopped
 
   seed:
-    image: haku-api
+    image: ${COMPOSE_PROJECT_NAME:-haku}-api
     command: ["bun", "src/seed.ts"]
     environment:
       <<: *registry-admin
@@ -94,7 +94,7 @@ services:
       context: .
       dockerfile: deploy/docker/services.Dockerfile
       target: edge
-    image: haku-edge
+    image: ${COMPOSE_PROJECT_NAME:-haku}-edge
     environment:
       HAKU_EDGE_SMTP_BIND: 0.0.0.0:2525
       HAKU_EDGE_IMAP_BIND: 0.0.0.0:1143

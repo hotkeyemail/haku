@@ -9,7 +9,7 @@ COPY crates crates
 COPY infra infra
 # Git worktrees can supply source files older than artifacts in the cache.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+    --mount=type=cache,target=/src/target,sharing=locked \
     find crates infra -type f -exec touch {} + \
     && cargo build --locked --release --bin haku-edge --bin haku-compute \
     && mkdir -p /out/instances \

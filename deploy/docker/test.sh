@@ -4,7 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-project=haku-compose-test
+project=${COMPOSE_PROJECT_NAME:-haku-compose-test}
 export COMPOSE_PROJECT_NAME=$project
 export HAKU_POSTGRES_PASSWORD HAKU_COMPUTE_REGISTRY_PASSWORD HAKU_CONTROL_PLANE_SECRET \
   HAKU_EDGE_SECRET HAKU_SEED_MAIL_PASSWORD
