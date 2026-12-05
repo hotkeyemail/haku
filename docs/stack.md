@@ -63,6 +63,7 @@ Constraints:
 | Concern | Technology | Status |
 | --- | --- | --- |
 | Toolchain | Rust, pinned in `rust-toolchain.toml` | Decided |
+| Dependency checks | `cargo-deny`, pinned in the [Rust workflow](../.github/workflows/rust.yml) | Direction |
 | IMAP | `imap-types`, `imap-codec`, `imap-next` | Direction |
 | SMTP protocol | Haku's own copy of `smtp-proto` 0.2.5, keeping its notices | Direction |
 | JMAP | Built in this repository | Direction |

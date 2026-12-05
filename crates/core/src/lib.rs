@@ -1,0 +1,3 @@
+//! Domain model and mail engine.
+
+#![deny(clippy::disallowed_methods, clippy::disallowed_types)]

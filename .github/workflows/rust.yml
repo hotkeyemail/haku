@@ -1,0 +1,40 @@
+name: Rust
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace --all-features
+      - name: Build Edge and Compute
+        run: cargo build --locked --bin haku-edge --bin haku-compute
+      - name: Build the portable crates for WebAssembly
+        run: cargo build --locked --target wasm32-unknown-unknown -p haku-core -p haku-protocol --all-features
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version '=0.22.3' --locked
+      - name: Check workspace dependencies
+        run: cargo deny --locked check advisories bans licenses
+      - name: Check portable dependencies
+        run: |
+          cargo deny --locked --manifest-path crates/core/Cargo.toml --config deny-portable.toml check bans
+          cargo deny --locked --manifest-path crates/protocol/Cargo.toml --config deny-portable.toml check bans

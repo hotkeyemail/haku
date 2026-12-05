@@ -1,0 +1,11 @@
+[package]
+name = "haku-compute"
+version = "0.1.0"
+description = "Compute service for mail operations"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

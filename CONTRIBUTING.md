@@ -12,6 +12,8 @@ This document holds the conventions for commits, branches and pull requests in H
 
 Run `bun install` once after cloning. It installs the development tools and, through the `prepare` script, the git hooks defined in [`lefthook.yml`](lefthook.yml).
 
+Install Rust with rustup. In the repository root, run `rustup toolchain install` to install the toolchain, components and WebAssembly target specified in [`rust-toolchain.toml`](rust-toolchain.toml).
+
 ## Sign-off
 
 Haku accepts contributions under the [Developer Certificate of Origin](https://developercertificate.org/), not a contributor license agreement ([ADR 0003](docs/adr/0003-agpl-with-apache-sdk.md)). Every commit carries a `Signed-off-by` line with the name and email of its author, which `git commit -s` adds. By signing off, you certify that you have the right to submit the change under the project's license. The sign-off is always made by the human responsible for the change, including when a tool or agent wrote it.
@@ -57,14 +59,16 @@ Enforced by: the pre-commit hook and the `conventions` workflow. While the repos
 
 CI runs on every pull request. Besides the conventions in this document, it runs these checks as each workspace is added:
 
-- `rustfmt`, Clippy and Cargo tests.
+- `rustfmt`, Clippy, Cargo tests and native builds of Edge and Compute.
 - The `wasm32-unknown-unknown` build of `crates/core` and `crates/protocol`.
 - oxfmt, oxlint and the TypeScript type check.
 - The Drizzle migrations, with the Rust services' PostgreSQL queries checked against the migrated schema.
-- Dependency licenses against an allowlist.
+- Rust dependency licenses, advisories and bans with `cargo-deny`, including dependency bans specific to the portable crates.
 - End-to-end tests against Docker Compose, once the services exist.
 
 A failing check blocks the merge. The rules behind the lints are in the [coding standards](CODING_STANDARDS.md).
+
+The [Rust workflow](.github/workflows/rust.yml) contains the commands to run the Rust checks locally, including the pinned `cargo-deny` installation command. [`deny.toml`](deny.toml) holds the workspace policy and [`deny-portable.toml`](deny-portable.toml) holds the portable dependency bans.
 
 ## Issues
 
