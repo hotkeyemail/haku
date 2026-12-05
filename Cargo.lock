@@ -546,14 +546,18 @@ dependencies = [
 name = "haku-contract"
 version = "0.1.0"
 dependencies = [
+ "haku-core",
  "secrecy",
  "serde",
- "thiserror",
 ]
 
 [[package]]
 name = "haku-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
 
 [[package]]
 name = "haku-edge"
@@ -567,6 +571,7 @@ version = "0.1.0"
 name = "haku-storage"
 version = "0.1.0"
 dependencies = [
+ "haku-core",
  "sqlx",
  "tempfile",
  "thiserror",

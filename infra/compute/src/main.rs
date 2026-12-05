@@ -30,6 +30,8 @@ const CONTROL_PLANE_SECRET_LENGTH: usize = 64;
 const CREATE_MAIL_ACCOUNT_BODY_LIMIT: usize = 16 * 1024;
 /// Limit the amount of data fed to the password hasher.
 const MAX_MAIL_PASSWORD_LENGTH: usize = 1024;
+/// RFC 9106 recommends a fresh 128-bit random salt per credential.
+const MAIL_PASSWORD_SALT_LENGTH: usize = 16;
 
 struct Compute {
     registry: sqlx::PgPool,
@@ -114,13 +116,17 @@ async fn create_mail_account(
     .map(InstanceId::from)
     .ok_or(StatusCode::NOT_FOUND)?;
 
-    let password_hash = tokio::task::spawn_blocking(move || hash_password(&request.password))
-        .await
-        .map_err(|_join_error| internal_error("mail credential hashing task failed"))?
-        .ok_or_else(|| internal_error("cannot hash mail credential"))?;
+    let mut salt = [0; MAIL_PASSWORD_SALT_LENGTH];
+    getrandom::fill(&mut salt)
+        .map_err(|_random_error| internal_error("cannot generate a mail credential salt"))?;
+    let password_hash =
+        tokio::task::spawn_blocking(move || hash_password(&request.password, &salt))
+            .await
+            .map_err(|_join_error| internal_error("mail credential hashing task failed"))?
+            .map_err(|_hash_error| internal_error("cannot hash mail credential"))?;
     let created = compute
         .databases
-        .create_mail_account(instance_id, request.address.as_str(), &password_hash)
+        .create_mail_account(instance_id, &request.address, &password_hash)
         .await
         .map_err(|_storage_error| internal_error("cannot store mail account"))?;
     let status = if created {
@@ -131,13 +137,12 @@ async fn create_mail_account(
     Ok((status, Json(CreateMailAccountResponse { created })))
 }
 
-fn hash_password(password: &SecretString) -> Option<String> {
-    // A fresh 128-bit random salt per credential, as recommended by RFC 9106.
-    let mut salt_bytes = [0; 16];
-    getrandom::fill(&mut salt_bytes).ok()?;
+fn hash_password(
+    password: &SecretString,
+    salt: &[u8; MAIL_PASSWORD_SALT_LENGTH],
+) -> argon2::password_hash::Result<String> {
     Argon2::default()
-        .hash_password_with_salt(password.expose_secret().as_bytes(), &salt_bytes)
-        .ok()
+        .hash_password_with_salt(password.expose_secret().as_bytes(), salt)
         .map(|hash| hash.to_string())
 }
 
@@ -148,17 +153,16 @@ fn internal_error(message: &'static str) -> StatusCode {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::Context;
     use argon2::{ARGON2ID_IDENT, Argon2, PasswordHash, PasswordVerifier};
     use secrecy::{ExposeSecret, SecretString};
 
-    use super::hash_password;
+    use super::{MAIL_PASSWORD_SALT_LENGTH, hash_password};
 
     #[test]
     fn stored_credential_is_salted_argon2id_and_verifies() -> anyhow::Result<()> {
         let password = SecretString::from("synthetic credential");
-        let first = hash_password(&password).context("could not hash first credential")?;
-        let second = hash_password(&password).context("could not hash second credential")?;
+        let first = hash_password(&password, &[1; MAIL_PASSWORD_SALT_LENGTH])?;
+        let second = hash_password(&password, &[2; MAIL_PASSWORD_SALT_LENGTH])?;
         let hash = PasswordHash::new(&first)?;
         assert_eq!(hash.algorithm, ARGON2ID_IDENT);
         assert_ne!(hash.salt, PasswordHash::new(&second)?.salt);

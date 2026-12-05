@@ -1,0 +1,77 @@
+name: Registry
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd 'pg_isready -U postgres'
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      HAKU_REGISTRY_URL: postgres://postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: bun run --filter @haku/api format:check
+      - run: bun run --filter @haku/api lint
+      - run: bun run --filter @haku/api typecheck
+      - run: rustup toolchain install --no-self-update
+      - run: cargo build --locked --bin haku-compute
+      - name: Apply the registry migrations and provision through Compute
+        run: |
+          bun run --filter @haku/api db:migrate
+          psql "$HAKU_REGISTRY_URL" -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE compute_reader LOGIN' \
+            -c 'GRANT SELECT ON domain_routes TO compute_reader'
+
+          export HAKU_COMPUTE_BIND=127.0.0.1:8081
+          export HAKU_COMPUTE_URL=http://127.0.0.1:8081
+          export HAKU_INSTANCE_DIRECTORY="$RUNNER_TEMP/instances"
+          export HAKU_SEED_INSTANCE_ID=ddd38c02-be36-4a2e-a537-b104ddebeea0
+          export HAKU_SEED_MAIL_ADDRESS=seed-mail@EXAMPLE.test
+          export HAKU_CONTROL_PLANE_SECRET
+          HAKU_CONTROL_PLANE_SECRET=$(openssl rand -hex 32)
+          export HAKU_SEED_MAIL_PASSWORD
+          HAKU_SEED_MAIL_PASSWORD=$(openssl rand -hex 32)
+
+          HAKU_REGISTRY_URL=postgres://compute_reader@127.0.0.1:5432/postgres \
+            target/debug/haku-compute &
+          compute_pid=$!
+          trap 'kill "$compute_pid"' EXIT
+          status=$(curl --silent --show-error --retry 10 --retry-connrefused \
+            --retry-delay 1 --max-time 2 --output /dev/null --write-out '%{http_code}' \
+            --request POST "$HAKU_COMPUTE_URL/internal/mail-accounts")
+          test "$status" = 401
+
+          bun run --filter @haku/api seed
+          bun run --filter @haku/api seed
+          test "$(psql "$HAKU_REGISTRY_URL" -At -c \
+            'SELECT (SELECT count(*) FROM instances), (SELECT count(*) FROM domain_routes)')" = '1|1'
+          python3 - <<'PYTHON'
+          import os
+          import sqlite3
+          from pathlib import Path
+
+          path = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / (os.environ["HAKU_SEED_INSTANCE_ID"] + ".sqlite3")
+          with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+              [(address, digest)] = db.execute("SELECT address, password_hash FROM mail_accounts")
+              assert address == "seed-mail@example.test"
+              assert digest.startswith("$argon2id$")
+          PYTHON

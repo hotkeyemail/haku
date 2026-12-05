@@ -10,6 +10,7 @@ import { Registry, registryLayer } from "./database";
 
 class RegistryMigrationFailed extends Data.TaggedError("RegistryMigrationFailed")<{
   message: string;
+  cause: unknown;
 }> {}
 
 const migrateRegistry = Effect.gen(function* () {
@@ -18,8 +19,9 @@ const migrateRegistry = Effect.gen(function* () {
     migrationsFolder: fileURLToPath(new URL("../drizzle/", import.meta.url)),
   }).pipe(
     Effect.mapError(
-      () =>
+      (cause) =>
         new RegistryMigrationFailed({
+          cause,
           message: "Could not apply the platform registry migrations",
         }),
     ),

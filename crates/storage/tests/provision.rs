@@ -9,18 +9,18 @@ async fn concurrent_first_writes_migrate_once_and_keep_the_first_credential()
     let directory = tempfile::tempdir()?;
     let databases = InstanceDatabases::new(directory.path().to_owned());
     let instance = InstanceId::from(uuid::Uuid::from_u128(1));
-    let address = "mail@example.test";
+    let address = "mail@example.test".parse()?;
 
     let (first, second) = tokio::join!(
-        databases.create_mail_account(instance, address, "first"),
-        databases.create_mail_account(instance, address, "second"),
+        databases.create_mail_account(instance, &address, "first"),
+        databases.create_mail_account(instance, &address, "second"),
     );
 
     let first = first?;
     assert_ne!(first, second?);
     assert!(
         !databases
-            .create_mail_account(instance, address, "retry")
+            .create_mail_account(instance, &address, "retry")
             .await?
     );
 
@@ -34,7 +34,7 @@ async fn concurrent_first_writes_migrate_once_and_keep_the_first_credential()
     let other_instance = InstanceId::from(uuid::Uuid::from_u128(2));
     assert!(
         databases
-            .create_mail_account(other_instance, address, "other")
+            .create_mail_account(other_instance, &address, "other")
             .await?
     );
     Ok(())

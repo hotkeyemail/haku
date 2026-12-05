@@ -8,9 +8,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+haku-core.workspace = true
 secrecy.workspace = true
 serde.workspace = true
-thiserror.workspace = true
 
 [lints]
 workspace = true

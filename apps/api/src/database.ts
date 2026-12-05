@@ -6,6 +6,7 @@ import { Context, Data, Effect, Layer, Redacted } from "effect";
 
 class RegistryUnavailable extends Data.TaggedError("RegistryUnavailable")<{
   message: string;
+  cause: unknown;
 }> {}
 
 /** The PostgreSQL client used by control-plane commands. */
@@ -18,11 +19,12 @@ export class Registry extends Context.Service<
 export const registryLayer = (url: Redacted.Redacted<string>) =>
   Layer.effect(Registry, makeWithDefaults()).pipe(
     Layer.provide(PgClient.layer({ url })),
-    Layer.catch(() =>
+    Layer.catch((cause) =>
       Layer.effect(
         Registry,
         Effect.fail(
           new RegistryUnavailable({
+            cause,
             message: "Could not connect to PostgreSQL using HAKU_REGISTRY_URL",
           }),
         ),

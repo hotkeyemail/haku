@@ -7,7 +7,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun src/migrate.ts",
     "seed": "bun src/seed.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "format:check": "oxfmt --check src drizzle.config.ts package.json tsconfig.json",
+    "lint": "oxlint --type-aware src drizzle.config.ts"
   },
   "dependencies": {
     "@effect/sql-pg": "4.2.0",
@@ -17,6 +19,9 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "drizzle-kit": "1.0.0-rc.6",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "^6.0.0"
   }
 }

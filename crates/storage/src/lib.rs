@@ -2,6 +2,7 @@
 
 use std::{fmt, path::PathBuf, time::Duration};
 
+use haku_core::email_address::EmailAddress;
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
@@ -55,7 +56,7 @@ impl InstanceDatabases {
     pub async fn create_mail_account(
         &self,
         instance_id: InstanceId,
-        address: &str,
+        address: &EmailAddress,
         password_hash: &str,
     ) -> Result<bool, CreateMailAccountError> {
         let options = SqliteConnectOptions::new()
@@ -69,14 +70,14 @@ impl InstanceDatabases {
         let version = sqlx::query_scalar::<_, i32>("PRAGMA user_version")
             .fetch_one(&mut *transaction)
             .await?;
-        let applied = usize::try_from(version)
+        let pending = usize::try_from(version)
             .ok()
             .and_then(|version| MIGRATIONS.get(version..))
             .ok_or_else(|| sqlx::Error::Protocol("unsupported instance schema version".into()))?;
-        for migration in applied {
+        for migration in pending {
             sqlx::raw_sql(*migration).execute(&mut *transaction).await?;
         }
-        if !applied.is_empty() {
+        if !pending.is_empty() {
             sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
                 "PRAGMA user_version = {}",
                 MIGRATIONS.len()
@@ -88,7 +89,7 @@ impl InstanceDatabases {
             "INSERT INTO mail_accounts (address, password_hash) VALUES (?, ?)
              ON CONFLICT (address) DO NOTHING",
         )
-        .bind(address)
+        .bind(address.as_str())
         .bind(password_hash)
         .execute(&mut *transaction)
         .await?;

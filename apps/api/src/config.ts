@@ -2,11 +2,16 @@
 
 import { Config, Data, Effect, Schema } from "effect";
 
-class InvalidSetting extends Data.TaggedError("InvalidSetting")<{ message: string }> {}
+class InvalidSetting extends Data.TaggedError("InvalidSetting")<{
+  message: string;
+  cause: unknown;
+}> {}
 
 const setting = <A>(name: string, schema: Schema.ConstraintCodec<A, unknown>) =>
   Config.schema(schema, name).pipe(
-    Effect.mapError(() => new InvalidSetting({ message: `Missing or invalid setting ${name}` })),
+    Effect.mapError(
+      (cause) => new InvalidSetting({ message: `Missing or invalid setting ${name}`, cause }),
+    ),
   );
 
 /** The registry connection URL, including any credentials. */

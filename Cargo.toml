@@ -21,6 +21,7 @@ anyhow = "1"
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "password-hash"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 getrandom = "0.4"
+haku-core = { path = "crates/core" }
 haku-contract = { path = "crates/contract" }
 haku-storage = { path = "crates/storage" }
 secrecy = { version = "0.10", features = ["serde"] }
