@@ -23,8 +23,9 @@ export HAKU_EDGE_JMAP_ORIGIN=http://127.0.0.1:$HAKU_JMAP_PORT
 HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -rf "$HAKU_TLS_DIRECTORY"' EXIT
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-  -subj /CN=mx.example.test -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+  -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test \
+  -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
   -out "$HAKU_TLS_DIRECTORY/chain.pem"
 # The distroless image runs Edge as a non-root user.
 chmod 755 "$HAKU_TLS_DIRECTORY"
