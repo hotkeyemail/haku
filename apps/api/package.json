@@ -1,0 +1,22 @@
+{
+  "name": "@haku/api",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun src/migrate.ts",
+    "seed": "bun src/seed.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/sql-pg": "4.2.0",
+    "drizzle-orm": "1.0.0-rc.6",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "drizzle-kit": "1.0.0-rc.6",
+    "typescript": "^6.0.0"
+  }
+}

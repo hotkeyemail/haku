@@ -1,0 +1,52 @@
+/** Validated deployment settings for the control-plane commands. */
+
+import { Config, Data, Effect, Schema } from "effect";
+
+class InvalidSetting extends Data.TaggedError("InvalidSetting")<{ message: string }> {}
+
+const setting = <A>(name: string, schema: Schema.ConstraintCodec<A, unknown>) =>
+  Config.schema(schema, name).pipe(
+    Effect.mapError(() => new InvalidSetting({ message: `Missing or invalid setting ${name}` })),
+  );
+
+/** The registry connection URL, including any credentials. */
+export const registryUrl = setting(
+  "HAKU_REGISTRY_URL",
+  Schema.Redacted(Schema.String.check(Schema.isPattern(/^postgres(?:ql)?:\/\//))),
+);
+
+const atom = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
+const label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+const emailAddress = Schema.String.check(
+  Schema.isMaxLength(254),
+  Schema.isPattern(
+    new RegExp(`^(?=.{1,64}@)${atom}(?:\\.${atom})*@${label}(?:\\.${label})*(?![\\s\\S])`),
+  ),
+);
+
+const computeUrl = Schema.URLFromString.check(
+  Schema.makeFilter(
+    (url) =>
+      (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password,
+  ),
+);
+
+/** All seed inputs, decoded before the registry transaction starts. */
+export const seedConfig = Effect.all({
+  instanceId: setting("HAKU_SEED_INSTANCE_ID", Schema.String.check(Schema.isUUID())),
+  address: setting("HAKU_SEED_MAIL_ADDRESS", emailAddress),
+  computeUrl: setting("HAKU_COMPUTE_URL", computeUrl),
+  secret: setting(
+    "HAKU_CONTROL_PLANE_SECRET",
+    Schema.Redacted(Schema.String.check(Schema.isPattern(/^[a-fA-F0-9]{64}(?![\s\S])/))),
+  ),
+  password: setting(
+    "HAKU_SEED_MAIL_PASSWORD",
+    Schema.Redacted(
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.makeFilter((password) => new TextEncoder().encode(password).length <= 1024),
+      ),
+    ),
+  ),
+});
