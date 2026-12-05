@@ -1,0 +1,14 @@
+# Git hooks. Installed by `bun install` through the `prepare` script.
+# CI runs the same checks, so skipping a hook gains nothing.
+
+pre-commit:
+  jobs:
+    - name: branch name
+      run: scripts/check-branch-name.sh
+
+commit-msg:
+  jobs:
+    - name: commit format
+      run: node_modules/.bin/commitlint --edit {1}
+    - name: dco sign-off
+      run: scripts/check-signoff.sh {1}
