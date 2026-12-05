@@ -66,19 +66,23 @@ CI runs on every pull request. Besides the conventions in this document, it runs
 
 A failing check blocks the merge. The rules behind the lints are in the [coding standards](CODING_STANDARDS.md).
 
+## Issues
+
+Bugs, feature requests and specs are GitHub issues on `hotkeyemail/haku`. Each triaged issue carries one category label and one state label, listed with their meanings in [triage labels](docs/agents/triage-labels.md). A pull request that resolves an issue links it with `Closes #<number>`.
+
 ## Pull requests
 
 ### What a pull request contains
 
 - **One concern.** A pull request that does two unrelated things is two pull requests.
-- **Its documentation.** A change that alters a decision updates the ADR, architecture or stack document in the same pull request. A new term used in code is added to the [glossary](GLOSSARY.md) in the same pull request. Work or a decision left for later is added to the [roadmap](docs/roadmap.md), and one the change settles is removed from it.
+- **Its documentation**, updated as [Documentation](#documentation) describes.
 - **A size someone can review in one sitting.** There is no line limit, but a change too large to hold in your head is split into pull requests that each leave `main` working.
 
 Enforced by: review.
 
 ### Title and description
 
-The title is a Conventional Commit subject, such as `fix(compute): keep UIDs increasing after expunge`, because it becomes the squash commit's subject. The description follows the [template](.github/pull_request_template.md): a Summary that shows the change in the smallest useful view, Evidence that it works, and its Merge Danger. A pull request that resolves an issue links it with `Closes #<number>`.
+The title is a Conventional Commit subject, such as `fix(compute): keep UIDs increasing after expunge`, because it becomes the squash commit's subject. The description follows the [template](.github/pull_request_template.md): a Summary that shows the change in the smallest useful view, Evidence that it works, and its Merge Danger.
 
 Enforced by: the `conventions` workflow for the title, and review for the description.
 
@@ -92,6 +96,37 @@ Enforced by: the `conventions` workflow for the title, and review for the descri
   - the `Signed-off-by` line of everyone who committed to the pull request.
 
 Enforced by: branch protection once the GitHub repository exists, and the merger for the squash message.
+
+## Documentation
+
+Each document answers one question, and each fact lives in the one document that owns it. Other documents link to that fact instead of restating it.
+
+| Document | Answers |
+| --- | --- |
+| [README](README.md) | What Haku is, and why |
+| [AGENTS.md](AGENTS.md) | What an agent needs beyond this document |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How a change gets into `main` |
+| [Coding standards](CODING_STANDARDS.md), with [TypeScript](docs/typescript.md) and [Rust](docs/rust.md) | How code is written |
+| [Glossary](GLOSSARY.md) | Which words to use |
+| [Architecture](docs/architecture.md) | How Haku is shaped and how it behaves |
+| [Stack](docs/stack.md) | Which technologies, and how settled each choice is |
+| [ADRs](docs/adr/) | Why a hard-to-reverse decision was made |
+| [Roadmap](docs/roadmap.md) | What comes next, and every decision left for later |
+| [Research](docs/research/) | Dated evidence behind a decision. The documents above override it |
+| [Agent configuration](docs/agents/) | How the agent skills use the issue tracker and its labels |
+
+A pull request updates the document that owns what it changes:
+
+- A change to how Haku behaves, stores data or deploys updates the architecture.
+- A hard-to-reverse decision, made or reversed, gets an ADR.
+- A dependency added, replaced or changing status updates the stack.
+- A new term used in code is added to the glossary.
+- Work or a decision left for later is added to the roadmap. One the change settles is removed from it and recorded in the document that owns it.
+- A new or renamed label updates the [triage labels](docs/agents/triage-labels.md) and the labels on GitHub together.
+
+`docs/agents/` holds only the configuration the agent skills need: [issue-tracker.md](docs/agents/issue-tracker.md) and [triage-labels.md](docs/agents/triage-labels.md). Both started from the `setup-matt-pocock-skills` skill and are edited by hand since; running that skill again rewrites them and the `## Agent skills` section of AGENTS.md, so review its diff. Anything else about the project goes in the document above that owns it, not in `docs/agents/`.
+
+Enforced by: review.
 
 ---
 

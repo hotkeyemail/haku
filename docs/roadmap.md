@@ -43,7 +43,7 @@ No deployment is offered to real users until these are done.
 
 - [ ] Backup and restore of an instance, its database and message objects, with a tested restore ([stack](stack.md#operations)).
 - [ ] Acting on SPF, DKIM and DMARC results: rejection and spam filtering.
-- [ ] Release tooling, version numbers, changelogs, issue templates and labels ([contributing](../CONTRIBUTING.md)).
+- [ ] Release tooling, version numbers, changelogs and issue templates.
 
 ## Milestone 2: sending
 
