@@ -33,6 +33,8 @@ fn message(value: u128, subject: &str, received_at: i64, references: &[&str]) ->
         subject: Some(subject.to_owned()),
         header_message_id: Some(format!("{value}@x")),
         references: references.iter().map(|&id| id.to_owned()).collect(),
+        headers: Vec::new(),
+        sent_date: None,
     }
 }
 

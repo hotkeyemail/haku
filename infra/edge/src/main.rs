@@ -34,9 +34,10 @@ async fn main() -> Result<()> {
     let compute = Compute::new(config.compute_url, config.edge_secret);
     let routes = Routes::new(compute.clone());
     refresh_routes_on_hangup(routes.clone())?;
+    let max_message_size = config.max_message_size;
     let session = SessionConfig {
         hostname: config.hostname,
-        max_message_size: config.max_message_size,
+        max_message_size,
     };
     let smtp = TcpListener::bind(config.smtp_bind)
         .await
@@ -71,7 +72,7 @@ async fn main() -> Result<()> {
         move |stream, peer: std::net::SocketAddr| {
             let compute = compute.clone();
             let limits = limits.clone();
-            async move { imap::serve(stream, &compute, peer.ip(), &limits).await }
+            async move { imap::serve(stream, &compute, peer.ip(), &limits, max_message_size).await }
         },
     ));
     jmap.await.context("JMAP listener failed")?;

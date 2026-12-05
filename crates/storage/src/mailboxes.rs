@@ -1,5 +1,7 @@
 //! Reading a mail account's credential, mailboxes and their messages.
 
+use std::collections::HashMap;
+
 use haku_core::message::Uid;
 
 use crate::{InstanceDatabases, InstanceId, MailAccountId, MessageObjectKey};
@@ -20,7 +22,7 @@ pub struct MailboxContents {
 }
 
 /// One message in a mailbox.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MailboxEntry {
     /// The message's UID in the mailbox.
     pub uid: Uid,
@@ -28,6 +30,10 @@ pub struct MailboxEntry {
     pub size: u64,
     /// When the message was received, in seconds since the Unix epoch.
     pub received_at: i64,
+    /// Whether the message carries `\Deleted` in this mailbox.
+    pub deleted: bool,
+    /// Keywords stored on this message (e.g. `$seen`, `$flagged`).
+    pub keywords: Vec<String>,
 }
 
 /// A mailbox could not be read.
@@ -83,18 +89,35 @@ impl InstanceDatabases {
         else {
             return Ok(None);
         };
-        let rows = sqlx::query_as::<_, (i64, i64, i64)>(
-            "SELECT mm.uid, m.size, m.received_at
+        let rows = sqlx::query_as::<_, (String, i64, i64, i64, bool)>(
+            "SELECT mm.message_id, mm.uid, m.size, m.received_at, mm.deleted != 0
              FROM mailbox_messages mm JOIN messages m ON m.id = mm.message_id
              WHERE mm.mailbox_id = ? ORDER BY mm.uid",
         )
         .bind(&id)
         .fetch_all(&mut *transaction)
         .await?;
+        let keyword_rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT mk.message_id, mk.keyword
+             FROM message_keywords mk
+             JOIN mailbox_messages mm ON mm.message_id = mk.message_id
+             WHERE mm.mailbox_id = ?
+             ORDER BY mk.keyword",
+        )
+        .bind(&id)
+        .fetch_all(&mut *transaction)
+        .await?;
         transaction.commit().await?;
+        let mut keywords_by_message: HashMap<String, Vec<String>> = HashMap::new();
+        for (message_id, keyword) in keyword_rows {
+            keywords_by_message
+                .entry(message_id)
+                .or_default()
+                .push(keyword);
+        }
         let messages = rows
             .into_iter()
-            .map(|(uid, size, received_at)| {
+            .map(|(message_id, uid, size, received_at, deleted)| {
                 Ok(MailboxEntry {
                     uid: u32::try_from(uid)
                         .ok()
@@ -102,6 +125,8 @@ impl InstanceDatabases {
                         .ok_or_else(invalid)?,
                     size: u64::try_from(size).map_err(|_size_error| invalid())?,
                     received_at,
+                    deleted,
+                    keywords: keywords_by_message.remove(&message_id).unwrap_or_default(),
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()?;

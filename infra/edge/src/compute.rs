@@ -2,18 +2,33 @@
 
 use std::{io, net::IpAddr, num::NonZeroU32};
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::stream;
 use haku_contract::{
-    AUTHENTICATE_MAIL_ACCOUNT_PATH, AuthenticateMailAccountRequest,
-    AuthenticateMailAccountResponse, CHECK_RECIPIENT_PATH, CLIENT_IP_HEADER, CheckRecipientRequest,
-    CheckRecipientResponse, DELIVER_MESSAGE_PATH, DeliveryRecipient, HELO_HEADER,
-    JMAP_ORIGIN_HEADER, LIST_MAILBOXES_PATH, ListMailboxesRequest, ListMailboxesResponse,
-    MAIL_AUTHORIZATION_HEADER, MAIL_FROM_HEADER, MailAccountAccess, READ_MAILBOX_PATH,
-    READ_MESSAGE_PATH, RECEIVED_BY_HEADER, RECIPIENTS_HEADER, ReadMailboxRequest,
-    ReadMailboxResponse, ReadMessageRequest, RecipientCheck, format_recipients,
+    APPEND_MESSAGE_PATH, APPEND_REQUEST_HEADER, AUTHENTICATE_MAIL_ACCOUNT_PATH,
+    AppendMessageRequest, AppendOutcome, AuthenticateMailAccountRequest,
+    AuthenticateMailAccountResponse, CHECK_RECIPIENT_PATH, CLIENT_IP_HEADER, COPY_MESSAGES_PATH,
+    CREATE_MAILBOX_PATH, CheckRecipientRequest, CheckRecipientResponse, CreateMailboxRequest,
+    DELETE_MAILBOX_PATH, DELIVER_MESSAGE_PATH, DeleteMailboxRequest, DeliveryRecipient,
+    EXPUNGE_MAILBOX_PATH, ExpungeMailboxRequest, ExpungeMailboxResponse,
+    FlagUpdateMode as ContractFlagMode, HELO_HEADER, JMAP_ORIGIN_HEADER, LIST_MAILBOXES_PATH,
+    LIST_SUBSCRIBED_MAILBOXES_PATH, ListMailboxesRequest, ListMailboxesResponse,
+    ListSubscribedMailboxesResponse, MAIL_AUTHORIZATION_HEADER, MAIL_FROM_HEADER,
+    MOVE_MESSAGES_PATH, MailAccountAccess, MailboxMutationOutcome, MailboxMutationResponse,
+    MailboxSearch, READ_MAILBOX_PATH, READ_MESSAGE_PATH, RECEIVED_BY_HEADER, RECIPIENTS_HEADER,
+    RENAME_MAILBOX_PATH, ReadMailboxRequest, ReadMailboxResponse, ReadMessageRequest,
+    RecipientCheck, RenameMailboxRequest, SEARCH_MAILBOX_PATH, STORE_FLAGS_PATH,
+    SUBSCRIBE_MAILBOX_PATH, SearchMailboxRequest, SearchMailboxResponse, StoreFlagsRequest,
+    StoreFlagsResponse, SubscribeMailboxRequest, TransferMessagesRequest, TransferOutcome,
+    format_recipients,
 };
 use haku_core::{email_address::EmailAddress, message::Uid};
-use haku_protocol::imap::{Credentials, MailboxRead, MailboxSnapshot, MessageSummary};
+use haku_protocol::imap::{
+    AppendRequest, AppendResult, Credentials, ExpungeRequest, ExpungeResult, FlagUpdateMode,
+    MailboxMutationResult, MailboxRead, MailboxSnapshot, MessageSummary, SearchCriteria,
+    SearchRequest, SearchResult, StoreRequest, StoreResult, StoredFlags, SubscribedMailbox,
+    TransferRequest, TransferResult,
+};
 use reqwest::{
     Body, Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
@@ -146,6 +161,93 @@ impl Compute {
             .map(|response| response.names)
     }
 
+    /// Lists the mail account's subscribed mailboxes; `None` when Compute could not answer.
+    pub(crate) async fn list_subscribed_mailboxes(
+        &self,
+        access: &MailAccountAccess,
+    ) -> Option<Vec<SubscribedMailbox>> {
+        let request = ListMailboxesRequest {
+            mail_account: access.clone(),
+        };
+        let response = self
+            .call::<_, ListSubscribedMailboxesResponse>(LIST_SUBSCRIBED_MAILBOXES_PATH, &request)
+            .await
+            .ok()?;
+        Some(
+            response
+                .mailboxes
+                .into_iter()
+                .map(|entry| SubscribedMailbox {
+                    name: entry.name,
+                    selectable: entry.selectable,
+                })
+                .collect(),
+        )
+    }
+
+    /// Creates a mailbox for the mail account.
+    pub(crate) async fn create_mailbox(
+        &self,
+        access: &MailAccountAccess,
+        name: String,
+    ) -> MailboxMutationResult {
+        let request = CreateMailboxRequest {
+            mail_account: access.clone(),
+            name,
+        };
+        self.mutate_mailbox(CREATE_MAILBOX_PATH, &request).await
+    }
+
+    /// Deletes a mailbox of the mail account.
+    pub(crate) async fn delete_mailbox(
+        &self,
+        access: &MailAccountAccess,
+        name: String,
+    ) -> MailboxMutationResult {
+        let request = DeleteMailboxRequest {
+            mail_account: access.clone(),
+            name,
+        };
+        self.mutate_mailbox(DELETE_MAILBOX_PATH, &request).await
+    }
+
+    /// Renames a mailbox of the mail account.
+    pub(crate) async fn rename_mailbox(
+        &self,
+        access: &MailAccountAccess,
+        from: String,
+        to: String,
+    ) -> MailboxMutationResult {
+        let request = RenameMailboxRequest {
+            mail_account: access.clone(),
+            from,
+            to,
+        };
+        self.mutate_mailbox(RENAME_MAILBOX_PATH, &request).await
+    }
+
+    /// Subscribes or unsubscribes a mailbox name.
+    pub(crate) async fn subscribe_mailbox(
+        &self,
+        access: &MailAccountAccess,
+        name: String,
+        subscribed: bool,
+    ) -> MailboxMutationResult {
+        let request = SubscribeMailboxRequest {
+            mail_account: access.clone(),
+            name,
+            subscribed,
+        };
+        self.mutate_mailbox(SUBSCRIBE_MAILBOX_PATH, &request).await
+    }
+
+    async fn mutate_mailbox<Q: Serialize>(&self, path: &str, request: &Q) -> MailboxMutationResult {
+        let Ok(response) = self.call::<_, MailboxMutationResponse>(path, request).await else {
+            return MailboxMutationResult::Unavailable;
+        };
+        map_mutation_outcome(response.outcome)
+    }
+
     /// Reads a mailbox of the mail account by name.
     pub(crate) async fn read_mailbox(
         &self,
@@ -175,6 +277,8 @@ impl Compute {
                     uid: Uid::new(message.uid)?,
                     size: message.size,
                     received_at: message.received_at,
+                    deleted: message.deleted,
+                    keywords: message.keywords.clone(),
                 })
             })
             .collect();
@@ -216,6 +320,188 @@ impl Compute {
                 None
             }
         }
+    }
+
+    /// Updates flags on a set of UIDs in a mailbox.
+    pub(crate) async fn store_flags(
+        &self,
+        access: &MailAccountAccess,
+        request: &StoreRequest,
+    ) -> StoreResult {
+        let body = StoreFlagsRequest {
+            mail_account: access.clone(),
+            mailbox_id: request.mailbox_id.clone(),
+            uids: request.uids.iter().copied().map(Uid::get).collect(),
+            mode: match request.mode {
+                FlagUpdateMode::Replace => ContractFlagMode::Replace,
+                FlagUpdateMode::Add => ContractFlagMode::Add,
+                FlagUpdateMode::Remove => ContractFlagMode::Remove,
+            },
+            deleted: request.deleted,
+            keywords: request.keywords.clone(),
+        };
+        let Ok(response) = self
+            .call::<_, StoreFlagsResponse>(STORE_FLAGS_PATH, &body)
+            .await
+        else {
+            return StoreResult::Unavailable;
+        };
+        if !response.found {
+            return StoreResult::NotFound;
+        }
+        let Some(messages) = response
+            .messages
+            .into_iter()
+            .map(|entry| {
+                Some(StoredFlags {
+                    uid: Uid::new(entry.uid)?,
+                    deleted: entry.deleted,
+                    keywords: entry.keywords,
+                })
+            })
+            .collect()
+        else {
+            tracing::warn!("Compute returned an invalid stored UID");
+            return StoreResult::Unavailable;
+        };
+        StoreResult::Completed {
+            change_counter: response.change_counter,
+            messages,
+        }
+    }
+
+    /// Copies messages from a selected mailbox to another mailbox.
+    pub(crate) async fn copy_messages(
+        &self,
+        access: &MailAccountAccess,
+        request: &TransferRequest,
+    ) -> TransferResult {
+        self.transfer_messages(COPY_MESSAGES_PATH, access, request)
+            .await
+    }
+
+    /// Moves messages from a selected mailbox to another mailbox.
+    pub(crate) async fn move_messages(
+        &self,
+        access: &MailAccountAccess,
+        request: &TransferRequest,
+    ) -> TransferResult {
+        self.transfer_messages(MOVE_MESSAGES_PATH, access, request)
+            .await
+    }
+
+    async fn transfer_messages(
+        &self,
+        path: &str,
+        access: &MailAccountAccess,
+        request: &TransferRequest,
+    ) -> TransferResult {
+        let body = TransferMessagesRequest {
+            mail_account: access.clone(),
+            source_mailbox_id: request.source_mailbox_id.clone(),
+            destination_name: request.destination_name.clone(),
+            uids: request.uids.iter().copied().map(Uid::get).collect(),
+        };
+        let Ok(outcome) = self.call::<_, TransferOutcome>(path, &body).await else {
+            return TransferResult::Unavailable;
+        };
+        map_transfer_outcome(outcome)
+    }
+
+    /// Expunges `\Deleted` messages from a mailbox.
+    pub(crate) async fn expunge_mailbox(
+        &self,
+        access: &MailAccountAccess,
+        request: &ExpungeRequest,
+    ) -> ExpungeResult {
+        let body = ExpungeMailboxRequest {
+            mail_account: access.clone(),
+            mailbox_id: request.mailbox_id.clone(),
+            uids: request
+                .uids
+                .as_ref()
+                .map(|uids| uids.iter().copied().map(Uid::get).collect()),
+        };
+        let Ok(response) = self
+            .call::<_, ExpungeMailboxResponse>(EXPUNGE_MAILBOX_PATH, &body)
+            .await
+        else {
+            return ExpungeResult::Unavailable;
+        };
+        if !response.found {
+            return ExpungeResult::NotFound;
+        }
+        let Some(expunged_uids) = parse_uids(response.expunged_uids) else {
+            tracing::warn!("Compute returned an invalid expunged UID");
+            return ExpungeResult::Unavailable;
+        };
+        ExpungeResult::Completed {
+            change_counter: response.change_counter,
+            expunged_uids,
+        }
+    }
+
+    /// Appends a message to a mailbox.
+    pub(crate) async fn append_message(
+        &self,
+        access: &MailAccountAccess,
+        request: AppendRequest,
+    ) -> AppendResult {
+        let metadata = AppendMessageRequest {
+            mail_account: access.clone(),
+            mailbox_name: request.mailbox_name,
+            received_at: request.received_at,
+            deleted: request.deleted,
+            keywords: request.keywords,
+        };
+        let Ok(header_json) = serde_json::to_vec(&metadata) else {
+            tracing::warn!("cannot encode append metadata");
+            return AppendResult::Unavailable;
+        };
+        let response = self
+            .client
+            .post(self.endpoint(APPEND_MESSAGE_PATH))
+            .header(AUTHORIZATION, self.authorization())
+            .header(APPEND_REQUEST_HEADER, STANDARD.encode(header_json))
+            .body(request.message)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status);
+        let outcome = match response {
+            Ok(response) => response.json::<AppendOutcome>().await,
+            Err(error) => Err(error),
+        };
+        let Ok(outcome) = outcome else {
+            return AppendResult::Unavailable;
+        };
+        map_append_outcome(outcome)
+    }
+
+    /// Searches a mailbox using metadata and headers.
+    pub(crate) async fn search_mailbox(
+        &self,
+        access: &MailAccountAccess,
+        request: &SearchRequest,
+    ) -> SearchResult {
+        let body = SearchMailboxRequest {
+            mail_account: access.clone(),
+            mailbox_id: request.mailbox_id.clone(),
+            criteria: map_search(&request.criteria),
+        };
+        let Ok(response) = self
+            .call::<_, SearchMailboxResponse>(SEARCH_MAILBOX_PATH, &body)
+            .await
+        else {
+            return SearchResult::Unavailable;
+        };
+        if !response.found {
+            return SearchResult::NotFound;
+        }
+        let Some(uids) = parse_uids(response.uids) else {
+            tracing::warn!("Compute returned an invalid search UID");
+            return SearchResult::Unavailable;
+        };
+        SearchResult::Found(uids)
     }
 
     async fn call<Q: Serialize, R: DeserializeOwned>(
@@ -333,5 +619,116 @@ fn route(response: &CheckRecipientResponse) -> Option<Route> {
         }
         (RecipientCheck::UnknownMailAccount, _) => Some(Route::UnknownMailAccount),
         (RecipientCheck::NotRouted, _) => Some(Route::NotRouted),
+    }
+}
+
+fn parse_uids(uids: Vec<u32>) -> Option<Vec<Uid>> {
+    uids.into_iter().map(Uid::new).collect()
+}
+
+fn map_mutation_outcome(outcome: MailboxMutationOutcome) -> MailboxMutationResult {
+    match outcome {
+        MailboxMutationOutcome::Ok => MailboxMutationResult::Ok,
+        MailboxMutationOutcome::AlreadyExists => MailboxMutationResult::AlreadyExists,
+        MailboxMutationOutcome::NotFound => MailboxMutationResult::NotFound,
+        MailboxMutationOutcome::InvalidName => MailboxMutationResult::InvalidName,
+        MailboxMutationOutcome::CannotCreateInbox => MailboxMutationResult::CannotCreateInbox,
+        MailboxMutationOutcome::CannotDeleteInbox => MailboxMutationResult::CannotDeleteInbox,
+        MailboxMutationOutcome::CannotRenameToInbox => MailboxMutationResult::CannotRenameToInbox,
+    }
+}
+
+fn map_transfer_outcome(outcome: TransferOutcome) -> TransferResult {
+    match outcome {
+        TransferOutcome::Completed {
+            destination_uid_validity,
+            source_uids,
+            destination_uids,
+            change_counter,
+        } => {
+            if let (Some(destination_uid_validity), Some(source_uids), Some(destination_uids)) = (
+                NonZeroU32::new(destination_uid_validity),
+                parse_uids(source_uids),
+                parse_uids(destination_uids),
+            ) {
+                TransferResult::Completed {
+                    destination_uid_validity,
+                    source_uids,
+                    destination_uids,
+                    change_counter,
+                }
+            } else {
+                tracing::warn!("Compute returned invalid transfer UIDs");
+                TransferResult::Unavailable
+            }
+        }
+        TransferOutcome::SourceNotFound => TransferResult::SourceNotFound,
+        TransferOutcome::DestinationNotFound => TransferResult::DestinationNotFound,
+    }
+}
+
+fn map_append_outcome(outcome: AppendOutcome) -> AppendResult {
+    match outcome {
+        AppendOutcome::Appended {
+            uid_validity,
+            uid,
+            change_counter,
+            size,
+            received_at,
+            deleted,
+            keywords,
+        } => {
+            if let (Some(uid_validity), Some(uid)) = (NonZeroU32::new(uid_validity), Uid::new(uid))
+            {
+                AppendResult::Appended {
+                    uid_validity,
+                    uid,
+                    change_counter,
+                    size,
+                    received_at,
+                    deleted,
+                    keywords,
+                }
+            } else {
+                tracing::warn!("Compute returned invalid append UIDs");
+                AppendResult::Unavailable
+            }
+        }
+        AppendOutcome::MailboxNotFound => AppendResult::MailboxNotFound,
+        AppendOutcome::MessageTooLarge => AppendResult::MessageTooLarge,
+    }
+}
+
+fn map_search(criteria: &SearchCriteria) -> MailboxSearch {
+    match criteria {
+        SearchCriteria::All => MailboxSearch::All,
+        SearchCriteria::And(children) => {
+            MailboxSearch::And(children.iter().map(map_search).collect())
+        }
+        SearchCriteria::Or(left, right) => {
+            MailboxSearch::Or(Box::new(map_search(left)), Box::new(map_search(right)))
+        }
+        SearchCriteria::Not(inner) => MailboxSearch::Not(Box::new(map_search(inner))),
+        SearchCriteria::UidRanges(ranges) => MailboxSearch::UidRanges(ranges.clone()),
+        SearchCriteria::Deleted(deleted) => MailboxSearch::Deleted(*deleted),
+        SearchCriteria::Keyword { keyword, present } => MailboxSearch::Keyword {
+            keyword: keyword.clone(),
+            present: *present,
+        },
+        SearchCriteria::Larger(octets) => MailboxSearch::Larger(*octets),
+        SearchCriteria::Smaller(octets) => MailboxSearch::Smaller(*octets),
+        SearchCriteria::ReceivedBefore(bound) => MailboxSearch::ReceivedBefore(*bound),
+        SearchCriteria::ReceivedOn { start, end } => MailboxSearch::ReceivedOn {
+            start: *start,
+            end: *end,
+        },
+        SearchCriteria::ReceivedSince(bound) => MailboxSearch::ReceivedSince(*bound),
+        SearchCriteria::SentBefore(date) => MailboxSearch::SentBefore(date.clone()),
+        SearchCriteria::SentOn(date) => MailboxSearch::SentOn(date.clone()),
+        SearchCriteria::SentSince(date) => MailboxSearch::SentSince(date.clone()),
+        SearchCriteria::Header { name, value } => MailboxSearch::Header {
+            name: name.clone(),
+            value: value.clone(),
+        },
     }
 }

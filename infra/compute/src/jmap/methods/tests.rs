@@ -71,6 +71,8 @@ impl Fixture {
                     subject: Some(subject.to_owned()),
                     header_message_id: Some(format!("{id}@outside.test")),
                     references: Vec::new(),
+                    headers: Vec::new(),
+                    sent_date: None,
                 },
             )
             .await?

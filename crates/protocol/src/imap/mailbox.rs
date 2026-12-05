@@ -1,11 +1,12 @@
 //! Mailbox names, listings and the snapshot a selected mailbox is served from.
 
-use std::num::NonZeroU32;
+use std::{collections::BTreeSet, num::NonZeroU32};
 
 use haku_core::message::Uid;
 use imap_codec::{ResponseCodec, encode::Encoder};
 use imap_types::{
     core::QuotedChar,
+    flag::{Flag, FlagNameAttribute},
     mailbox::{ListMailbox, Mailbox},
     response::{Data, Response},
     sequence::{Sequence, SequenceSet},
@@ -33,7 +34,7 @@ pub struct MailboxSnapshot {
 }
 
 /// What a mailbox snapshot knows about one message.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MessageSummary {
     /// The message's UID in the mailbox.
     pub uid: Uid,
@@ -41,6 +42,29 @@ pub struct MessageSummary {
     pub size: u64,
     /// When the message was received, in seconds since the Unix epoch.
     pub received_at: i64,
+    /// Whether `\Deleted` is set in this mailbox.
+    pub deleted: bool,
+    /// Persistent keywords on the message.
+    pub keywords: Vec<String>,
+}
+
+impl MessageSummary {
+    /// Whether the message has the `\Seen` flag (`$seen` keyword).
+    #[must_use]
+    pub fn has_seen(&self) -> bool {
+        self.keywords
+            .iter()
+            .any(|keyword| keyword.eq_ignore_ascii_case("$seen"))
+    }
+}
+
+/// One entry in a mail account's IMAP subscription list.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SubscribedMailbox {
+    /// The subscribed mailbox name.
+    pub name: String,
+    /// Whether an active mailbox with this name currently exists.
+    pub selectable: bool,
 }
 
 /// The answer to an [`Event::ReadMailbox`](super::Event::ReadMailbox).
@@ -64,7 +88,7 @@ impl MailboxSnapshot {
             .filter_map(|(message, sequence)| {
                 NonZeroU32::new(sequence).map(|sequence| FetchTarget {
                     sequence,
-                    message: *message,
+                    message: message.clone(),
                 })
             });
         let Some(last) = self.messages.last() else {
@@ -110,12 +134,114 @@ impl MailboxSnapshot {
     }
 }
 
-/// Returns a mailbox name in Haku's form, with INBOX in capitals.
+/// Returns a mailbox name in Haku's form, with INBOX prefix in capitals and no trailing slash.
 pub(super) fn name(mailbox: &Mailbox<'_>) -> Option<String> {
-    match mailbox {
-        Mailbox::Inbox => Some("INBOX".to_owned()),
-        Mailbox::Other(other) => std::str::from_utf8(other.as_ref()).ok().map(str::to_owned),
+    let raw = match mailbox {
+        Mailbox::Inbox => return Some("INBOX".to_owned()),
+        Mailbox::Other(other) => std::str::from_utf8(other.as_ref()).ok()?,
+    };
+    let trimmed = raw.strip_suffix(DELIMITER).unwrap_or(raw);
+    if let Some(rest) = trimmed
+        .get(..5)
+        .filter(|head| head.eq_ignore_ascii_case("INBOX"))
+        .map(|_| &trimmed[5..])
+        && (rest.is_empty() || rest.starts_with(DELIMITER))
+    {
+        return Some(format!("INBOX{rest}"));
     }
+    Some(trimmed.to_owned())
+}
+
+/// Translates IMAP flags into `(deleted, keywords)` for storage.
+pub(super) fn parse_flags(flags: &[Flag<'_>]) -> (bool, Vec<String>) {
+    let mut deleted = false;
+    let mut keywords = Vec::new();
+    for flag in flags {
+        match flag {
+            Flag::Answered => push_unique_keyword(&mut keywords, "$answered"),
+            Flag::Deleted => deleted = true,
+            Flag::Draft => push_unique_keyword(&mut keywords, "$draft"),
+            Flag::Flagged => push_unique_keyword(&mut keywords, "$flagged"),
+            Flag::Seen => push_unique_keyword(&mut keywords, "$seen"),
+            Flag::Keyword(atom) => {
+                if let Ok(name) = std::str::from_utf8(atom.as_ref().as_bytes()) {
+                    push_unique_keyword(&mut keywords, name);
+                }
+            }
+            Flag::Extension(_) => {}
+        }
+    }
+    (deleted, keywords)
+}
+
+fn push_unique_keyword(keywords: &mut Vec<String>, candidate: &str) {
+    if !keywords
+        .iter()
+        .any(|existing| existing.eq_ignore_ascii_case(candidate))
+    {
+        keywords.push(candidate.to_owned());
+    }
+}
+
+/// Formats `(deleted, keywords)` as an IMAP flag list body (without outer parentheses).
+pub(super) fn format_flags(deleted: bool, keywords: &[String]) -> String {
+    let mut flags = Vec::with_capacity(keywords.len() + usize::from(deleted));
+    let mut custom = Vec::new();
+    let mut answered = false;
+    let mut flagged = false;
+    let mut seen = false;
+    let mut draft = false;
+    for keyword in keywords {
+        match keyword.to_ascii_lowercase().as_str() {
+            "$answered" => answered = true,
+            "$flagged" => flagged = true,
+            "$seen" => seen = true,
+            "$draft" => draft = true,
+            _ => custom.push(keyword.as_str()),
+        }
+    }
+    if answered {
+        flags.push("\\Answered");
+    }
+    if flagged {
+        flags.push("\\Flagged");
+    }
+    if deleted {
+        flags.push("\\Deleted");
+    }
+    if seen {
+        flags.push("\\Seen");
+    }
+    if draft {
+        flags.push("\\Draft");
+    }
+    custom.sort_unstable();
+    flags.extend(custom);
+    flags.join(" ")
+}
+
+/// Collects all distinct flag names present in a mailbox snapshot for `SELECT`'s `* FLAGS`.
+pub(super) fn mailbox_flags(snapshot: &MailboxSnapshot) -> String {
+    let mut flags = vec![
+        "\\Answered".to_owned(),
+        "\\Flagged".to_owned(),
+        "\\Deleted".to_owned(),
+        "\\Seen".to_owned(),
+        "\\Draft".to_owned(),
+    ];
+    let mut custom = BTreeSet::new();
+    for message in &snapshot.messages {
+        for keyword in &message.keywords {
+            match keyword.to_ascii_lowercase().as_str() {
+                "$answered" | "$flagged" | "$seen" | "$draft" => {}
+                _ => {
+                    custom.insert(keyword.clone());
+                }
+            }
+        }
+    }
+    flags.extend(custom);
+    flags.join(" ")
 }
 
 /// A `LIST` or `LSUB` reference and pattern (RFC 3501 section 6.3.8).
@@ -147,6 +273,10 @@ impl ListPattern {
         self.pattern.is_empty()
     }
 
+    pub(super) fn ends_with_percent(&self) -> bool {
+        self.pattern.last() == Some(&b'%')
+    }
+
     pub(super) fn matches(&self, name: &str) -> bool {
         // INBOX is case-insensitive (RFC 3501 section 5.1).
         let name = name.as_bytes();
@@ -169,6 +299,56 @@ fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
             .split_first()
             .is_some_and(|(first, name)| first == byte && wildcard_match(rest, name)),
     }
+}
+
+pub(super) fn lsub_responses(pattern: &ListPattern, entries: &[SubscribedMailbox]) -> Vec<Vec<u8>> {
+    let mut responses = Vec::new();
+    let mut emitted = BTreeSet::new();
+    for entry in entries {
+        if pattern.matches(&entry.name) && emitted.insert(entry.name.clone()) {
+            let items = if entry.selectable {
+                Vec::new()
+            } else {
+                vec![FlagNameAttribute::Noselect]
+            };
+            responses.push(encode_lsub(items, &entry.name));
+        }
+    }
+    if pattern.ends_with_percent() {
+        for entry in entries {
+            if let Some(parent) = matching_hierarchy_parent(pattern, &entry.name)
+                && emitted.insert(parent.clone())
+            {
+                responses.push(encode_lsub(vec![FlagNameAttribute::Noselect], &parent));
+            }
+        }
+    }
+    responses
+}
+
+fn matching_hierarchy_parent(pattern: &ListPattern, name: &str) -> Option<String> {
+    for (index, ch) in name.char_indices() {
+        if ch == DELIMITER {
+            let prefix = &name[..index];
+            if pattern.matches(prefix) {
+                return Some(prefix.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn encode_lsub(items: Vec<FlagNameAttribute<'static>>, name: &str) -> Vec<u8> {
+    let Ok(mailbox) = Mailbox::try_from(name) else {
+        return Vec::new();
+    };
+    ResponseCodec::default()
+        .encode(&Response::Data(Data::Lsub {
+            items,
+            delimiter: QuotedChar::try_from(DELIMITER).ok(),
+            mailbox,
+        }))
+        .dump()
 }
 
 pub(super) fn list_response(command: &str, name: &str) -> Vec<u8> {
@@ -204,6 +384,22 @@ pub(super) fn status_response(
     names: &[StatusDataItemName],
 ) -> Vec<u8> {
     let messages = u32::try_from(snapshot.messages.len()).unwrap_or(u32::MAX);
+    let unseen = u32::try_from(
+        snapshot
+            .messages
+            .iter()
+            .filter(|message| !message.has_seen())
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
+    let deleted = u32::try_from(
+        snapshot
+            .messages
+            .iter()
+            .filter(|message| message.deleted)
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
     let items: Vec<StatusDataItem> = names
         .iter()
         .filter_map(|name| match name {
@@ -213,9 +409,8 @@ pub(super) fn status_response(
             StatusDataItemName::UidValidity => {
                 Some(StatusDataItem::UidValidity(snapshot.uid_validity))
             }
-            // No message has been seen yet: flags are not stored.
-            StatusDataItemName::Unseen => Some(StatusDataItem::Unseen(messages)),
-            StatusDataItemName::Deleted => Some(StatusDataItem::Deleted(0)),
+            StatusDataItemName::Unseen => Some(StatusDataItem::Unseen(unseen)),
+            StatusDataItemName::Deleted => Some(StatusDataItem::Deleted(deleted)),
             StatusDataItemName::DeletedStorage => None,
         })
         .collect();

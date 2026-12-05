@@ -73,7 +73,7 @@ pub(crate) async fn deliver_message(
         .authentication_results(&smtp.received_by, smtp.envelope(), &message)
         .await;
     let message = build_message_with_auth(authentication_results, &message);
-    let metadata = ThreadingHeaders::parse(&message);
+    let metadata = MessageMetadata::parse(&message);
     let fingerprint = DeliveryFingerprint::of(&message);
     let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
     for DeliveryRecipient {
@@ -93,6 +93,8 @@ pub(crate) async fn deliver_message(
             subject: metadata.subject.clone(),
             header_message_id: metadata.message_id.clone(),
             references: metadata.references.clone(),
+            headers: metadata.headers.clone(),
+            sent_date: metadata.sent_date.clone(),
         };
         store(&compute, instance_id, recipient, &new_message).await?;
     }
@@ -107,7 +109,7 @@ async fn read_message_body(compute: &Arc<Compute>, body: Body) -> Result<Vec<u8>
         .map_err(|_body_error| StatusCode::BAD_REQUEST)
 }
 
-fn received_at() -> Option<i64> {
+pub(crate) fn received_at() -> Option<i64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -161,7 +163,7 @@ async fn store(
     Ok(())
 }
 
-fn new_message_id() -> Result<MessageId, StatusCode> {
+pub(crate) fn new_message_id() -> Result<MessageId, StatusCode> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes)
         .map_err(|_random_error| internal_error("cannot generate a message ID"))?;
@@ -205,16 +207,18 @@ fn recipients(headers: &HeaderMap) -> Option<Vec<DeliveryRecipient>> {
     parse_recipients(headers.get(RECIPIENTS_HEADER)?.to_str().ok()?)
 }
 
-/// The headers that place a message in a thread.
+/// The headers and metadata extracted from a stored RFC 5322 message.
 #[derive(Debug, Default, Eq, PartialEq)]
-struct ThreadingHeaders {
-    subject: Option<String>,
-    message_id: Option<String>,
-    references: Vec<String>,
+pub(crate) struct MessageMetadata {
+    pub(crate) subject: Option<String>,
+    pub(crate) message_id: Option<String>,
+    pub(crate) references: Vec<String>,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) sent_date: Option<String>,
 }
 
-impl ThreadingHeaders {
-    fn parse(message: &[u8]) -> Self {
+impl MessageMetadata {
+    pub(crate) fn parse(message: &[u8]) -> Self {
         let Some(parsed) = MessageParser::new().parse_headers(message) else {
             return Self::default();
         };
@@ -234,10 +238,30 @@ impl ThreadingHeaders {
                 references.push(id.to_owned());
             }
         }
+        let headers = parsed
+            .headers()
+            .iter()
+            .map(|header| {
+                let name = header.name().as_str().to_ascii_lowercase();
+                let value = header
+                    .parse_as(mail_parser::HeaderForm::Text)
+                    .value()
+                    .as_text()
+                    .unwrap_or_default()
+                    .to_owned();
+                (name, value)
+            })
+            .collect();
+        let sent_date = parsed
+            .date()
+            .filter(mail_parser::DateTime::is_valid)
+            .map(|date| format!("{:04}-{:02}-{:02}", date.year, date.month, date.day));
         Self {
             subject: parsed.subject().map(str::to_owned),
             message_id: parsed.message_id().map(str::to_owned),
             references,
+            headers,
+            sent_date,
         }
     }
 }
@@ -251,7 +275,7 @@ mod tests {
         CLIENT_IP_HEADER, HELO_HEADER, MAIL_FROM_HEADER, RECEIVED_BY_HEADER, RECIPIENTS_HEADER,
     };
 
-    use super::{SmtpDetails, ThreadingHeaders, recipients};
+    use super::{MessageMetadata, SmtpDetails, recipients};
 
     #[test]
     fn smtp_details_need_every_header_and_a_valid_ip() {
@@ -279,7 +303,7 @@ mod tests {
 
     #[test]
     fn threading_headers_collect_reply_references_once() {
-        let headers = ThreadingHeaders::parse(
+        let headers = MessageMetadata::parse(
             b"Subject: =?utf-8?q?Re:_caf=C3=A9?=\r\nMessage-ID: <3@example.test>\r\n\
               In-Reply-To: <2@example.test>\r\n\
               References: <1@example.test> <2@example.test>\r\n\r\nbody\r\n",
@@ -291,7 +315,7 @@ mod tests {
 
     #[test]
     fn message_without_headers_has_no_threading_keys() {
-        assert_eq!(ThreadingHeaders::parse(b""), ThreadingHeaders::default());
+        assert_eq!(MessageMetadata::parse(b""), MessageMetadata::default());
     }
 
     #[test]
