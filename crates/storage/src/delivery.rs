@@ -225,21 +225,30 @@ async fn write_batch(
     .bind(change)
     .execute(&mut *transaction)
     .await?;
+    let thread_kind = if snapshot.thread_id == ThreadId::from(message.id) {
+        "created"
+    } else {
+        "updated"
+    };
     // A delivery changes only the INBOX's counts, never its own properties.
-    for (data_type, entity_id, counts_only) in [
-        (DataType::Email, message_id.clone(), false),
-        (DataType::Thread, snapshot.thread_id.to_string(), false),
-        (DataType::Mailbox, snapshot.inbox_id.clone(), true),
+    for (data_type, entity_id, kind) in [
+        (DataType::Email, message_id.clone(), "created"),
+        (
+            DataType::Thread,
+            snapshot.thread_id.to_string(),
+            thread_kind,
+        ),
+        (DataType::Mailbox, snapshot.inbox_id.clone(), "counts"),
     ] {
         sqlx::query(
-            "INSERT INTO changes (mail_account_id, change, data_type, entity_id, counts_only)
+            "INSERT INTO changes (mail_account_id, change, data_type, entity_id, kind)
              VALUES (?, ?, ?, ?, ?)",
         )
         .bind(&snapshot.mail_account_id)
         .bind(change)
         .bind(data_type.as_str())
         .bind(entity_id)
-        .bind(counts_only)
+        .bind(kind)
         .execute(&mut *transaction)
         .await?;
     }

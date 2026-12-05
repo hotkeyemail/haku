@@ -137,12 +137,23 @@ async fn change_log_marks_mailbox_count_updates() -> TestResult {
         .databases
         .changes(instance(1), &seeded.mail_account_id, DataType::Email, 1)
         .await?;
-    let first: Vec<_> = emails
+    let created: Vec<_> = emails
         .entries
         .iter()
-        .map(|entry| entry.first_change)
+        .map(|entry| entry.created_at)
         .collect();
-    assert_eq!(first, [2, 3]);
+    assert_eq!(created, [Some(2), Some(3)]);
+    assert!(log.entries.iter().all(|entry| entry.created_at.is_none()));
+    let threads = seeded
+        .databases
+        .changes(instance(1), &seeded.mail_account_id, DataType::Thread, 0)
+        .await?;
+    let created: Vec<_> = threads
+        .entries
+        .iter()
+        .map(|entry| entry.created_at)
+        .collect();
+    assert_eq!(created, [Some(1), Some(2), Some(1)]);
     assert!(emails.entries.iter().all(|entry| !entry.counts_only));
     Ok(())
 }

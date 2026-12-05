@@ -278,9 +278,13 @@ impl EmailProjection {
                 .filter(mail_parser::DateTime::is_valid)
                 .map_or(Value::Null, |date| date.to_rfc3339().into()),
             "hasAttachment" => message.has_attachments().into(),
+            // RFC 8621 section 4.1.4: whitespace is collapsed in the preview.
             "preview" => message
                 .body_preview(PREVIEW_LENGTH)
-                .map_or_else(|| Value::from(""), |preview| Value::from(preview.as_ref())),
+                .map_or_else(String::new, |preview| {
+                    preview.split_whitespace().collect::<Vec<_>>().join(" ")
+                })
+                .into(),
             "textBody" => parts(&mut message.text_body()),
             "htmlBody" => parts(&mut message.html_body()),
             "attachments" => parts(&mut message.attachments()),

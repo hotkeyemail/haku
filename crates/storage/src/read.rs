@@ -154,8 +154,8 @@ pub struct LoggedChangeRow {
     pub change: u64,
     /// The object's ID.
     pub entity_id: String,
-    /// The first change logged for the object, which created it.
-    pub first_change: u64,
+    /// The change that created the object, if the log has it.
+    pub created_at: Option<u64>,
     /// Whether only the object's counts changed.
     pub counts_only: bool,
 }
@@ -426,12 +426,12 @@ impl InstanceDatabases {
         let mut connection = self.open(instance_id).await?;
         let mut transaction = connection.begin().await?;
         let change_counter = change_counter(&mut transaction, mail_account_id).await?;
-        let rows = sqlx::query_as::<_, (i64, String, i64, bool)>(
+        let rows = sqlx::query_as::<_, (i64, String, Option<i64>, bool)>(
             "SELECT c.change, c.entity_id,
                     (SELECT min(f.change) FROM changes f
-                     WHERE f.mail_account_id = c.mail_account_id
-                       AND f.data_type = c.data_type AND f.entity_id = c.entity_id),
-                    c.counts_only
+                     WHERE f.mail_account_id = c.mail_account_id AND f.data_type = c.data_type
+                       AND f.entity_id = c.entity_id AND f.kind = 'created'),
+                    c.kind = 'counts'
              FROM changes c
              WHERE c.mail_account_id = ? AND c.data_type = ? AND c.change > ?
              ORDER BY c.change, c.entity_id",
@@ -444,11 +444,11 @@ impl InstanceDatabases {
         transaction.commit().await?;
         let entries = rows
             .into_iter()
-            .map(|(change, entity_id, first_change, counts_only)| {
+            .map(|(change, entity_id, created_at, counts_only)| {
                 Ok(LoggedChangeRow {
                     change: count(change)?,
                     entity_id,
-                    first_change: count(first_change)?,
+                    created_at: created_at.map(count).transpose()?,
                     counts_only,
                 })
             })

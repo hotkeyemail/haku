@@ -21,6 +21,7 @@ publish = false
 anyhow = "1"
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "password-hash"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+base64 = "0.22"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 haku-core = { path = "crates/core" }

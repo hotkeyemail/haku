@@ -43,8 +43,8 @@ pub struct LoggedChange {
     pub change: u64,
     /// The ID of the object that changed.
     pub entity_id: String,
-    /// The first change ever logged for the object, which created it.
-    pub first_change: u64,
+    /// The change that created the object, if the log has it.
+    pub created_at: Option<u64>,
     /// Whether only the object's counts changed, not its own properties.
     pub counts_only: bool,
 }
@@ -150,7 +150,7 @@ fn summarize(
         if !seen.insert(entry.entity_id.as_str()) {
             continue;
         }
-        if entry.first_change > since.change_counter() {
+        if created_since(entry, since) {
             created.push(entry.entity_id.clone());
         } else {
             updated.push(entry.entity_id.clone());
@@ -161,7 +161,7 @@ fn summarize(
     let counts_only = !updated.is_empty()
         && entries
             .iter()
-            .filter(|entry| entry.first_change <= since.change_counter())
+            .filter(|entry| !created_since(entry, since))
             .all(|entry| entry.counts_only);
     ChangesPage {
         old_state: since,
@@ -172,6 +172,12 @@ fn summarize(
         destroyed: Vec::new(),
         counts_only,
     }
+}
+
+fn created_since(entry: &LoggedChange, since: State) -> bool {
+    entry
+        .created_at
+        .is_some_and(|created| created > since.change_counter())
 }
 
 impl ChangesPage {
@@ -202,11 +208,11 @@ impl ChangesPage {
 mod tests {
     use super::{LoggedChange, MethodErrorKind, State, page};
 
-    fn entry(change: u64, entity_id: &str, first_change: u64) -> LoggedChange {
+    fn entry(change: u64, entity_id: &str, created_at: u64) -> LoggedChange {
         LoggedChange {
             change,
             entity_id: entity_id.into(),
-            first_change,
+            created_at: Some(created_at),
             counts_only: false,
         }
     }
