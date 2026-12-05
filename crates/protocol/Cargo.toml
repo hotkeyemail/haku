@@ -9,7 +9,11 @@ publish.workspace = true
 
 [dependencies]
 haku-core.workspace = true
+mail-parser.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 smtp-proto.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
