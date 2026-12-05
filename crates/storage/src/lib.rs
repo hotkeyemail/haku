@@ -24,6 +24,12 @@ impl From<Uuid> for InstanceId {
     }
 }
 
+impl From<InstanceId> for Uuid {
+    fn from(id: InstanceId) -> Self {
+        id.0
+    }
+}
+
 impl fmt::Display for InstanceId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)

@@ -117,3 +117,25 @@ jobs:
           stored = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / os.environ["HAKU_SEED_INSTANCE_ID"] / key
           assert stored.read_bytes() == message
           PYTHON
+
+          # Edge keeps delivering to a cached address while PostgreSQL is down,
+          # even after a refresh marks its cached routes as expired.
+          docker stop "${{ job.services.postgres.id }}"
+          kill -HUP "$edge_pid"
+          python3 - <<'PYTHON'
+          import os
+          import smtplib
+          import sqlite3
+          from pathlib import Path
+
+          with smtplib.SMTP("127.0.0.1", 2525, timeout=10) as smtp:
+              smtp.ehlo("client.example")
+              smtp.mail("sender@outside.example")
+              assert smtp.rcpt("unseen@example.test")[0] == 451
+              assert smtp.rcpt("seed-mail@example.test")[0] == 250
+              assert smtp.data(b"Subject: During the outage\r\n\r\nHello\r\n")[0] == 250
+
+          path = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / (os.environ["HAKU_SEED_INSTANCE_ID"] + ".sqlite3")
+          with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+              assert db.execute("SELECT max(uid) FROM mailbox_messages").fetchone() == (2,)
+          PYTHON

@@ -1,14 +1,27 @@
 //! Inbound SMTP connections, driven by the portable session.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
-use haku_protocol::smtp::{Event, Session, SessionConfig};
+use haku_contract::DeliveryRecipient;
+use haku_protocol::smtp::{Event, RecipientStatus, Session, SessionConfig};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     time::timeout,
 };
 
-use crate::compute::{Compute, Upload};
+use uuid::Uuid;
+
+use crate::{
+    compute::Upload,
+    routing::{Route, Routes},
+};
+
+/// One connection's state outside the portable session.
+struct Connection {
+    upload: Option<Upload>,
+    /// The instance of each accepted recipient, by address.
+    instances: HashMap<String, Uuid>,
+}
 
 /// How long Edge waits for the client between reads; RFC 5321 section 4.5.3.2.7 suggests 5 minutes.
 const READ_TIMEOUT: Duration = Duration::from_mins(5);
@@ -24,18 +37,21 @@ const READ_BUFFER_SIZE: usize = 16 * 1024;
 pub(crate) async fn serve<S>(
     mut stream: S,
     config: SessionConfig,
-    compute: &Compute,
+    routes: &Routes,
 ) -> std::io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut session = Session::new(config);
     stream.write_all(session.greeting().as_bytes()).await?;
-    let mut upload: Option<Upload> = None;
+    let mut connection = Connection {
+        upload: None,
+        instances: HashMap::new(),
+    };
     let mut buffer = vec![0; READ_BUFFER_SIZE];
     loop {
         while let Some(event) = session.next_event() {
-            if handle(event, &mut stream, &mut session, &mut upload, compute).await? {
+            if handle(event, &mut stream, &mut session, &mut connection, routes).await? {
                 return stream.flush().await;
             }
         }
@@ -50,7 +66,7 @@ where
             }
         };
         if read == 0 {
-            if let Some(upload) = upload.take() {
+            if let Some(upload) = connection.upload.take() {
                 upload.abort().await;
             }
             return Ok(());
@@ -64,8 +80,8 @@ async fn handle<S>(
     event: Event,
     stream: &mut S,
     session: &mut Session,
-    upload: &mut Option<Upload>,
-    compute: &Compute,
+    connection: &mut Connection,
+    routes: &Routes,
 ) -> std::io::Result<bool>
 where
     S: AsyncWrite + Unpin,
@@ -74,26 +90,48 @@ where
         Event::Reply(reply) => stream.write_all(&reply).await?,
         Event::CheckRecipient(address) => {
             stream.flush().await?;
-            session.recipient_checked(compute.check_recipient(&address).await);
+            let status = match routes.resolve(&address).await {
+                Some(Route::Accepted(instance_id)) => {
+                    connection
+                        .instances
+                        .insert(address.as_str().to_owned(), instance_id);
+                    RecipientStatus::Accepted
+                }
+                Some(Route::UnknownMailAccount) => RecipientStatus::UnknownMailAccount,
+                Some(Route::NotRouted) => RecipientStatus::RelayDenied,
+                None => RecipientStatus::Unavailable,
+            };
+            session.recipient_checked(status);
         }
         Event::MessageStarted { recipients } => {
             stream.flush().await?;
-            *upload = Some(compute.upload(&recipients));
+            // The session only passes on recipients that were accepted above.
+            let recipients: Vec<DeliveryRecipient> = recipients
+                .into_iter()
+                .filter_map(|address| {
+                    let instance_id = *connection.instances.get(address.as_str())?;
+                    Some(DeliveryRecipient {
+                        instance_id,
+                        address,
+                    })
+                })
+                .collect();
+            connection.upload = Some(routes.compute().upload(&recipients));
         }
         Event::MessageData(part) => {
-            if let Some(upload) = upload {
+            if let Some(upload) = &connection.upload {
                 upload.send(part).await;
             }
         }
         Event::MessageEnded => {
-            let stored = match upload.take() {
+            let stored = match connection.upload.take() {
                 Some(upload) => upload.finish().await,
                 None => false,
             };
             session.message_stored(stored);
         }
         Event::MessageAborted => {
-            if let Some(upload) = upload.take() {
+            if let Some(upload) = connection.upload.take() {
                 upload.abort().await;
             }
         }
@@ -104,7 +142,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
 
     use axum::{
         Json, Router,
@@ -119,31 +160,53 @@ mod tests {
     use haku_protocol::smtp::SessionConfig;
     use secrecy::SecretString;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use uuid::Uuid;
 
     use super::serve;
-    use crate::compute::Compute;
+    use crate::{compute::Compute, routing::Routes};
 
     type Deliveries = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
     const LIMIT: u64 = 1024;
 
-    /// Starts a stand-in for Compute that knows one mail account.
-    async fn fake_compute(store_status: StatusCode) -> anyhow::Result<(Compute, Deliveries)> {
+    const INSTANCE: Uuid = Uuid::from_u128(7);
+
+    /// A stand-in for Compute that knows one mail account.
+    struct FakeCompute {
+        routes: Routes,
+        deliveries: Deliveries,
+        /// While set, recipient checks fail as they do when PostgreSQL is unreachable.
+        registry_down: Arc<AtomicBool>,
+    }
+
+    async fn fake_compute(store_status: StatusCode) -> anyhow::Result<FakeCompute> {
         let deliveries = Deliveries::default();
         let recorded = Arc::clone(&deliveries);
+        let registry_down = Arc::new(AtomicBool::new(false));
+        let down = Arc::clone(&registry_down);
         let application = Router::new()
             .route(
                 CHECK_RECIPIENT_PATH,
-                post(|Json(request): Json<CheckRecipientRequest>| async move {
-                    let recipient = match request.address.as_str() {
-                        "mail@example.test" => RecipientCheck::Accepted,
-                        address if address.ends_with("@example.test") => {
-                            RecipientCheck::UnknownMailAccount
+                post(
+                    move |Json(request): Json<CheckRecipientRequest>| async move {
+                        if down.load(Ordering::SeqCst) {
+                            return Err(StatusCode::INTERNAL_SERVER_ERROR);
                         }
-                        _ => RecipientCheck::NotRouted,
-                    };
-                    Json(CheckRecipientResponse { recipient })
-                }),
+                        let recipient = match request.address.as_str() {
+                            "mail@example.test" => RecipientCheck::Accepted,
+                            address if address.ends_with("@example.test") => {
+                                RecipientCheck::UnknownMailAccount
+                            }
+                            _ => RecipientCheck::NotRouted,
+                        };
+                        let instance_id =
+                            (recipient != RecipientCheck::NotRouted).then_some(INSTANCE);
+                        Ok(Json(CheckRecipientResponse {
+                            recipient,
+                            instance_id,
+                        }))
+                    },
+                ),
             )
             .route(
                 DELIVER_MESSAGE_PATH,
@@ -163,21 +226,22 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://{}", listener.local_addr()?).parse()?;
         tokio::spawn(async move { axum::serve(listener, application).await });
-        Ok((
-            Compute::new(url, SecretString::from("0".repeat(64))),
+        Ok(FakeCompute {
+            routes: Routes::new(Compute::new(url, SecretString::from("0".repeat(64)))),
             deliveries,
-        ))
+            registry_down,
+        })
     }
 
     /// Runs a client script against Edge and returns the reply codes in order.
-    async fn converse(compute: &Compute, script: &[&str]) -> anyhow::Result<Vec<String>> {
+    async fn converse(routes: &Routes, script: &[&str]) -> anyhow::Result<Vec<String>> {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let config = SessionConfig {
             hostname: "mx.example.test".to_owned(),
             max_message_size: LIMIT,
         };
-        let compute = compute.clone();
-        let edge = tokio::spawn(async move { serve(server, config, &compute).await });
+        let routes = routes.clone();
+        let edge = tokio::spawn(async move { serve(server, config, &routes).await });
         let (reader, mut writer) = tokio::io::split(client);
         let mut lines = BufReader::new(reader).lines();
         let mut codes = Vec::new();
@@ -201,9 +265,9 @@ mod tests {
 
     #[tokio::test]
     async fn message_is_streamed_to_compute_and_acknowledged_once_stored() -> anyhow::Result<()> {
-        let (compute, deliveries) = fake_compute(StatusCode::NO_CONTENT).await?;
+        let compute = fake_compute(StatusCode::NO_CONTENT).await?;
         let codes = converse(
-            &compute,
+            &compute.routes,
             &[
                 "EHLO client.example\r\n",
                 "MAIL FROM:<sender@outside.example>\r\n",
@@ -215,11 +279,14 @@ mod tests {
         )
         .await?;
         assert_eq!(codes, ["220", "250", "250", "250", "354", "250", "221"]);
-        let deliveries = deliveries.lock().expect("test lock is not poisoned");
+        let deliveries = compute
+            .deliveries
+            .lock()
+            .expect("test lock is not poisoned");
         assert_eq!(
             *deliveries,
             [(
-                "mail@example.test".to_owned(),
+                format!("{INSTANCE}:mail@example.test"),
                 b"Subject: hi\r\n\r\n.dot\r\n".to_vec()
             )]
         );
@@ -228,9 +295,9 @@ mod tests {
 
     #[tokio::test]
     async fn storage_failure_in_compute_is_a_temporary_error() -> anyhow::Result<()> {
-        let (compute, _deliveries) = fake_compute(StatusCode::INTERNAL_SERVER_ERROR).await?;
+        let compute = fake_compute(StatusCode::INTERNAL_SERVER_ERROR).await?;
         let codes = converse(
-            &compute,
+            &compute.routes,
             &[
                 "EHLO client.example\r\n",
                 "MAIL FROM:<>\r\n",
@@ -247,9 +314,9 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_and_foreign_recipients_are_refused() -> anyhow::Result<()> {
-        let (compute, _deliveries) = fake_compute(StatusCode::NO_CONTENT).await?;
+        let compute = fake_compute(StatusCode::NO_CONTENT).await?;
         let codes = converse(
-            &compute,
+            &compute.routes,
             &[
                 "EHLO client.example\r\n",
                 "MAIL FROM:<sender@outside.example>\r\n",
@@ -265,10 +332,10 @@ mod tests {
 
     #[tokio::test]
     async fn oversized_message_never_reaches_storage() -> anyhow::Result<()> {
-        let (compute, deliveries) = fake_compute(StatusCode::NO_CONTENT).await?;
+        let compute = fake_compute(StatusCode::NO_CONTENT).await?;
         let body = format!("{}\r\n.\r\n", "x".repeat(2 * usize::try_from(LIMIT)?));
         let codes = converse(
-            &compute,
+            &compute.routes,
             &[
                 "EHLO client.example\r\n",
                 "MAIL FROM:<>\r\n",
@@ -280,7 +347,56 @@ mod tests {
         )
         .await?;
         assert_eq!(codes[5], "552");
-        assert_eq!(*deliveries.lock().expect("test lock is not poisoned"), []);
+        assert_eq!(
+            *compute
+                .deliveries
+                .lock()
+                .expect("test lock is not poisoned"),
+            []
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cached_addresses_keep_receiving_mail_while_the_registry_is_down() -> anyhow::Result<()>
+    {
+        let compute = fake_compute(StatusCode::NO_CONTENT).await?;
+        let check = [
+            "EHLO client.example\r\n",
+            "MAIL FROM:<>\r\n",
+            "RCPT TO:<mail@example.test>\r\n",
+            "RCPT TO:<nobody@example.test>\r\n",
+            "QUIT\r\n",
+        ];
+        assert_eq!(
+            converse(&compute.routes, &check).await?[3..5],
+            ["250", "550"]
+        );
+
+        compute.registry_down.store(true, Ordering::SeqCst);
+        compute.routes.refresh();
+        let codes = converse(
+            &compute.routes,
+            &[
+                "EHLO client.example\r\n",
+                "MAIL FROM:<>\r\n",
+                "RCPT TO:<mail@example.test>\r\n",
+                "RCPT TO:<nobody@example.test>\r\n",
+                "RCPT TO:<new@example.test>\r\n",
+                "DATA\r\n",
+                "x\r\n.\r\n",
+                "QUIT\r\n",
+            ],
+        )
+        .await?;
+        assert_eq!(codes[3..8], ["250", "550", "451", "354", "250"]);
+        assert_eq!(
+            *compute
+                .deliveries
+                .lock()
+                .expect("test lock is not poisoned"),
+            [(format!("{INSTANCE}:mail@example.test"), b"x\r\n".to_vec())]
+        );
         Ok(())
     }
 }

@@ -11,6 +11,7 @@ publish.workspace = true
 haku-core.workspace = true
 secrecy.workspace = true
 serde.workspace = true
+uuid = { workspace = true, features = ["serde"] }
 
 [lints]
 workspace = true

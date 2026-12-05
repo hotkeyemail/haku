@@ -5,13 +5,17 @@ use std::io;
 use futures_util::stream;
 use haku_contract::{
     CHECK_RECIPIENT_PATH, CheckRecipientRequest, CheckRecipientResponse, DELIVER_MESSAGE_PATH,
-    RECIPIENTS_HEADER, RecipientCheck,
+    DeliveryRecipient, RECIPIENTS_HEADER, RecipientCheck, format_recipients,
 };
 use haku_core::email_address::EmailAddress;
-use haku_protocol::smtp::RecipientStatus;
 use reqwest::{Body, Client, Url, header::AUTHORIZATION};
 use secrecy::{ExposeSecret, SecretString};
 use tokio::sync::mpsc;
+
+use crate::routing::Route;
+
+/// How long Edge waits for a recipient check before falling back to its routing cache.
+const CHECK_RECIPIENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Message parts queued between the SMTP connection and the upload to Compute.
 const UPLOAD_QUEUE_LENGTH: usize = 8;
@@ -39,11 +43,12 @@ impl Compute {
         }
     }
 
-    /// Asks Compute whether to accept mail for the address; failures are reported as unavailable.
-    pub(crate) async fn check_recipient(&self, address: &EmailAddress) -> RecipientStatus {
+    /// Asks Compute where mail for the address goes; `None` when Compute cannot answer.
+    pub(crate) async fn check_recipient(&self, address: &EmailAddress) -> Option<Route> {
         let response = self
             .client
             .post(self.endpoint(CHECK_RECIPIENT_PATH))
+            .timeout(CHECK_RECIPIENT_TIMEOUT)
             .header(AUTHORIZATION, self.authorization())
             .json(&CheckRecipientRequest {
                 address: address.clone(),
@@ -56,20 +61,16 @@ impl Compute {
             Err(error) => Err(error),
         };
         match check {
-            Ok(CheckRecipientResponse { recipient }) => match recipient {
-                RecipientCheck::Accepted => RecipientStatus::Accepted,
-                RecipientCheck::UnknownMailAccount => RecipientStatus::UnknownMailAccount,
-                RecipientCheck::NotRouted => RecipientStatus::RelayDenied,
-            },
+            Ok(response) => route(&response),
             Err(error) => {
                 tracing::warn!(error = %error.without_url(), "recipient check failed");
-                RecipientStatus::Unavailable
+                None
             }
         }
     }
 
     /// Starts streaming a message for these recipients to Compute.
-    pub(crate) fn upload(&self, recipients: &[EmailAddress]) -> Upload {
+    pub(crate) fn upload(&self, recipients: &[DeliveryRecipient]) -> Upload {
         let (parts, receiver) = mpsc::channel(UPLOAD_QUEUE_LENGTH);
         let body = Body::wrap_stream(stream::unfold(receiver, |mut receiver| async move {
             receiver.recv().await.map(|part| (part, receiver))
@@ -78,14 +79,7 @@ impl Compute {
             .client
             .post(self.endpoint(DELIVER_MESSAGE_PATH))
             .header(AUTHORIZATION, self.authorization())
-            .header(
-                RECIPIENTS_HEADER,
-                recipients
-                    .iter()
-                    .map(EmailAddress::as_str)
-                    .collect::<Vec<_>>()
-                    .join(","),
-            )
+            .header(RECIPIENTS_HEADER, format_recipients(recipients))
             .body(body);
         let response = tokio::spawn(async move {
             match request
@@ -144,5 +138,18 @@ impl Upload {
         }
         // Cancelling the request ends the body Compute is reading with an error.
         self.response.abort();
+    }
+}
+
+/// Reads Compute's answer; an accepted address must name its instance.
+fn route(response: &CheckRecipientResponse) -> Option<Route> {
+    match (response.recipient, response.instance_id) {
+        (RecipientCheck::Accepted, Some(instance_id)) => Some(Route::Accepted(instance_id)),
+        (RecipientCheck::Accepted, None) => {
+            tracing::warn!("recipient check accepted an address without an instance");
+            None
+        }
+        (RecipientCheck::UnknownMailAccount, _) => Some(Route::UnknownMailAccount),
+        (RecipientCheck::NotRouted, _) => Some(Route::NotRouted),
     }
 }

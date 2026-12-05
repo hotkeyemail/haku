@@ -28,7 +28,8 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 
 Open while building it:
 
-- [ ] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)). Until then Edge asks Compute for every recipient.
+- [x] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)).
+- [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
 - [ ] Recognising a retried delivery after a partial failure, so a recipient that already has the message does not get a second copy ([architecture](architecture.md#inbound-mail)).
 - [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4), along with the SPF, DKIM and DMARC result header.
 - [ ] `STARTTLS` on inbound SMTP, with the operator's certificate files ([architecture](architecture.md#routing)).

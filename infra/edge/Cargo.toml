@@ -15,9 +15,10 @@ haku-core.workspace = true
 haku-protocol.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["signal"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 axum.workspace = true

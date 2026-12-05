@@ -26,6 +26,10 @@ use subtle::ConstantTimeEq;
 
 use config::Config;
 
+/// How long a lookup waits for a registry connection, so an outage fails fast and Edge falls back
+/// to its routing cache.
+const REGISTRY_ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Each calling service's token is 32 random bytes encoded in hex.
 const SERVICE_SECRET_LENGTH: usize = 64;
 /// Allows a full address and a password encoded with JSON escapes.
@@ -51,6 +55,7 @@ async fn main() -> Result<()> {
         .context("cannot create HAKU_INSTANCE_DIRECTORY")?;
     // Driver errors can include deployment credentials or connection details.
     let registry = PgPoolOptions::new()
+        .acquire_timeout(REGISTRY_ACQUIRE_TIMEOUT)
         .connect_with(config.registry)
         .await
         .map_err(|_connection_error| anyhow::anyhow!("cannot connect using HAKU_REGISTRY_URL"))?;
