@@ -8,7 +8,7 @@ use haku_core::{
 use sqlx::{Connection, SqliteConnection};
 use uuid::Uuid;
 
-use crate::{InstanceDatabases, InstanceId, MessageObjectKey};
+use crate::{DataType, InstanceDatabases, InstanceId, MessageObjectKey};
 
 /// How many times a delivery rereads and retries after another write moved the change counter.
 ///
@@ -225,18 +225,21 @@ async fn write_batch(
     .bind(change)
     .execute(&mut *transaction)
     .await?;
-    for (data_type, entity_id) in [
-        ("Email", message_id.clone()),
-        ("Thread", snapshot.thread_id.to_string()),
-        ("Mailbox", snapshot.inbox_id.clone()),
+    // A delivery changes only the INBOX's counts, never its own properties.
+    for (data_type, entity_id, counts_only) in [
+        (DataType::Email, message_id.clone(), false),
+        (DataType::Thread, snapshot.thread_id.to_string(), false),
+        (DataType::Mailbox, snapshot.inbox_id.clone(), true),
     ] {
         sqlx::query(
-            "INSERT INTO changes (mail_account_id, change, data_type, entity_id) VALUES (?, ?, ?, ?)",
+            "INSERT INTO changes (mail_account_id, change, data_type, entity_id, counts_only)
+             VALUES (?, ?, ?, ?, ?)",
         )
         .bind(&snapshot.mail_account_id)
         .bind(change)
-        .bind(data_type)
+        .bind(data_type.as_str())
         .bind(entity_id)
+        .bind(counts_only)
         .execute(&mut *transaction)
         .await?;
     }
