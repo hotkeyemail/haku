@@ -34,11 +34,11 @@ pub const DEFAULT_PROPERTIES: [&str; 24] = [
     "attachments",
 ];
 
-/// The Email properties Haku returns: the defaults and `bodyStructure`.
+/// The Email properties Haku returns: the defaults, `bodyStructure` and `headers`.
 ///
-/// `headers` and the `header:` forms are not supported yet and are answered
-/// with `invalidArguments`.
-const SUPPORTED_PROPERTIES: [&str; 25] = [
+/// The `header:` forms are not supported yet and are answered with
+/// `invalidArguments`.
+const SUPPORTED_PROPERTIES: [&str; 26] = [
     "id",
     "blobId",
     "threadId",
@@ -64,6 +64,7 @@ const SUPPORTED_PROPERTIES: [&str; 25] = [
     "htmlBody",
     "attachments",
     "bodyStructure",
+    "headers",
 ];
 
 /// The properties read from the instance database rather than the message.
@@ -91,8 +92,8 @@ pub const DEFAULT_BODY_PROPERTIES: [&str; 10] = [
     "location",
 ];
 
-/// The body part properties Haku returns: the defaults and `subParts`.
-const SUPPORTED_BODY_PROPERTIES: [&str; 11] = [
+/// The body part properties Haku returns: the defaults, `subParts` and `headers`.
+const SUPPORTED_BODY_PROPERTIES: [&str; 12] = [
     "partId",
     "blobId",
     "size",
@@ -104,6 +105,7 @@ const SUPPORTED_BODY_PROPERTIES: [&str; 11] = [
     "language",
     "location",
     "subParts",
+    "headers",
 ];
 
 /// Characters of body text in `preview`, the most RFC 8621 section 4.1.4 allows.
@@ -292,6 +294,7 @@ impl EmailProjection {
             "attachments" => parts(&mut message.attachments()),
             "bodyStructure" => self.body_part(blob, message.root_part(), true),
             "bodyValues" => self.body_values(message).into(),
+            "headers" => headers_json(message.headers()),
             _ => Value::Null,
         }
     }
@@ -320,6 +323,7 @@ impl EmailProjection {
                     .children()
                     .map(|child| self.body_part(blob, child, true))
                     .collect(),
+                "headers" => headers_json(part.headers()),
                 _ => Value::Null,
             };
             object.insert(property.clone(), value);
@@ -453,6 +457,24 @@ pub fn part_content(message: &[u8], part: PartId) -> Option<Vec<u8>> {
     let parsed = MessageParser::new().parse(message)?;
     let part = parsed.part(part)?;
     (!part.is_multipart()).then(|| part.decoded().into_owned())
+}
+
+fn headers_json(headers: mail_parser::Headers<'_>) -> Value {
+    headers
+        .iter()
+        .map(|header| {
+            let raw = header.parse_as(mail_parser::HeaderForm::Raw);
+            let value = raw
+                .value()
+                .as_text()
+                .unwrap_or_default()
+                .trim_end_matches(['\r', '\n']);
+            json!({
+                "name": header.name().as_str(),
+                "value": value,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -591,6 +613,33 @@ AAEC\r\n\
             get(json!({"accountId": "a", "properties": ["keywords"]}))?.projection()?;
         let email = projection.email(&record, None);
         assert_eq!(email["keywords"], json!({"$seen": true, "$flagged": true}));
+        Ok(())
+    }
+
+    #[test]
+    fn email_and_body_parts_return_raw_headers() -> Result<(), Box<dyn std::error::Error>> {
+        let projection = get(json!({
+            "accountId": "a",
+            "properties": ["headers", "textBody"],
+            "bodyProperties": ["partId", "headers"],
+        }))?
+        .projection()?;
+        let email = Value::Object(projection.email(&record(), Some(MESSAGE)));
+        let headers = email["headers"].as_array().ok_or("headers array")?;
+        assert!(headers.iter().any(|header| {
+            header["name"] == "From"
+                && header["value"]
+                    .as_str()
+                    .is_some_and(|value| value.contains("ada@example.test"))
+        }));
+        let part_headers = email["textBody"][0]["headers"]
+            .as_array()
+            .ok_or("part headers array")?;
+        assert!(
+            part_headers
+                .iter()
+                .any(|header| header["name"] == "Content-Type")
+        );
         Ok(())
     }
 }
