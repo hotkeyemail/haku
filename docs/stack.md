@@ -69,7 +69,7 @@ Constraints:
 | JMAP | Built in this repository | Direction |
 | MIME parsing | `mail-parser` | Direction |
 | Mail composition | `mail-builder`, once Haku composes messages | Candidate |
-| SPF, DKIM and DMARC | `mail-auth`, in `crates/auth` | Direction |
+| SPF, DKIM, DMARC, ARC and iprev | `mail-auth`, in `crates/auth` | Direction |
 | Native async runtime | Tokio | Direction |
 | Native HTTP services | Axum | Direction |
 | HTTP client | reqwest for Edge's calls to Compute, or a target-specific fetch adapter | Direction |
