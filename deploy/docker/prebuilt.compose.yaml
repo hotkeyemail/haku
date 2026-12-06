@@ -1,0 +1,8 @@
+# Use with the root compose.yaml to run published Edge and Compute images.
+services:
+  compute:
+    build: !reset null
+    image: ghcr.io/hotkeyemail/haku-compute:${HAKU_IMAGE_TAG:-main}
+  edge:
+    build: !reset null
+    image: ghcr.io/hotkeyemail/haku-edge:${HAKU_IMAGE_TAG:-main}

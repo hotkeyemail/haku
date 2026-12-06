@@ -29,7 +29,6 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 Open while building it:
 
 - [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
-- [ ] Published container images for Edge and Compute so self-hosters need not build them ([Compose setup](../deploy/docker/README.md)).
 - [ ] Stored `ENVELOPE` and `BODYSTRUCTURE`, so listing a mailbox does not read every message object. Until then Edge fetches and parses each message the listing asks about.
 - [ ] JMAP reads beyond the first slice: the Email `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.

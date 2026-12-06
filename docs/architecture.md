@@ -187,7 +187,7 @@ Instance owners see their sending status, rates and any pause reason in the cons
 
 ### Self-hosted Haku
 
-Docker Compose is the default. Edge, Compute and Worker each build their own binary and image and run as separate containers, which Compose packages into one installable unit. PostgreSQL holds the platform registry. On a single host, Compute holds the volume with instance databases and message objects, and Worker only reads message objects. The control plane's applications run alongside them.
+Docker Compose is the default. Edge, Compute and Worker each build their own binary and image and run as separate containers, which Compose packages into one installable unit. CI publishes Edge and Compute images to GitHub Container Registry for [self-hosted Compose deployments](../deploy/docker/README.md#prebuilt-edge-and-compute). PostgreSQL holds the platform registry. On a single host, Compute holds the volume with instance databases and message objects, and Worker only reads message objects. The control plane's applications run alongside them.
 
 ```text
 Mail clients → Edge → Compute → SQLite + filesystem
