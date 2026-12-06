@@ -129,6 +129,7 @@ python3 - <<'PYTHON'
 import base64
 import imaplib
 import os
+import ssl
 import urllib.error
 import urllib.request
 
