@@ -204,6 +204,10 @@ pub enum EmailFilter {
     MinSize(u64),
     /// Fewer than this many octets.
     MaxSize(u64),
+    /// The message has this keyword.
+    HasKeyword(String),
+    /// The message does not have this keyword.
+    NotKeyword(String),
     /// The subject contains this text, ignoring ASCII case.
     Subject(String),
 }
@@ -708,6 +712,13 @@ fn push_filter(filter: &EmailFilter, sql: &mut String, binds: &mut Vec<Bind>) {
         EmailFilter::After(time) => push_comparison("m.received_at >= ?", *time, sql, binds),
         EmailFilter::MinSize(size) => push_comparison("m.size >= ?", integer(*size), sql, binds),
         EmailFilter::MaxSize(size) => push_comparison("m.size < ?", integer(*size), sql, binds),
+        EmailFilter::HasKeyword(keyword) | EmailFilter::NotKeyword(keyword) => {
+            if matches!(filter, EmailFilter::NotKeyword(_)) {
+                sql.push_str("NOT ");
+            }
+            sql.push_str("EXISTS (SELECT 1 FROM message_keywords mk WHERE mk.message_id = m.id AND mk.keyword = ? COLLATE NOCASE)");
+            binds.push(Bind::Text(keyword.clone()));
+        }
         EmailFilter::Subject(text) => {
             sql.push_str("instr(lower(coalesce(m.subject, '')), lower(?)) > 0");
             binds.push(Bind::Text(text.clone()));

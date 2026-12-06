@@ -1,5 +1,7 @@
 //! The JMAP methods, run for one signed-in mail account of one instance.
 
+mod content_filter;
+mod query_changes;
 mod write;
 
 use std::{
@@ -125,9 +127,19 @@ impl Reader<'_> {
         // RFC 8620 section 3.6.2: a method whose capability is not in `using` is unknown.
         let available = match name {
             "Core/echo" => using.core,
-            "Mailbox/get" | "Mailbox/changes" | "Mailbox/query" | "Mailbox/set" | "Thread/get"
-            | "Thread/changes" | "Email/get" | "Email/changes" | "Email/query" | "Email/set"
-            | "Email/import" => using.mail,
+            "Mailbox/get"
+            | "Mailbox/changes"
+            | "Mailbox/query"
+            | "Mailbox/set"
+            | "Thread/get"
+            | "Thread/changes"
+            | "Email/get"
+            | "Email/changes"
+            | "Email/query"
+            | "Email/set"
+            | "Email/import"
+            | "Email/queryChanges"
+            | "Mailbox/queryChanges" => using.mail,
             _ => false,
         };
         if !available {
@@ -168,6 +180,14 @@ impl Reader<'_> {
             "Email/query" => {
                 self.email_query(decode_arguments(arguments)?, created_ids)
                     .await
+            }
+            "Email/queryChanges" | "Mailbox/queryChanges" => {
+                self.query_changes(
+                    decode_arguments(arguments)?,
+                    created_ids,
+                    query_changes::data_type(name),
+                )
+                .await
             }
             "Email/set" => {
                 self.email_set(decode_arguments(arguments)?, created_ids)
@@ -281,20 +301,27 @@ impl Reader<'_> {
             sort_mailbox_slice(&mut rows, &sort);
             rows.into_iter().map(|row| row.id.clone()).collect()
         };
-        Ok(arguments.window(ids)?.into_arguments(
+        let mut response = arguments.window(ids)?.into_arguments(
             &arguments.account_id,
             State::new(snapshot.change_counter),
             arguments.calculate_total,
-        ))
+        );
+        response.insert(
+            "canCalculateChanges".into(),
+            (!arguments.sort_as_tree && !arguments.filter_as_tree).into(),
+        );
+        Ok(response)
     }
 
     async fn thread_get(&self, arguments: GetArguments) -> Result<Arguments, MethodError> {
         self.check_account(&arguments.account_id)?;
         self.check_get_size(arguments.ids.as_ref())?;
         let properties = properties(arguments.properties, &THREAD_PROPERTIES)?;
-        let ids = arguments.ids.ok_or_else(|| {
-            MethodError::described(MethodErrorKind::RequestTooLarge, "list the Thread IDs")
-        })?;
+        let ids = match arguments.ids {
+            Some(ids) => ids,
+            None => self.all_email_ids(true).await?,
+        };
+        self.check_get_size(Some(&ids))?;
         let (thread_ids, mut not_found) = parse_ids(&ids, ThreadId::from);
         let snapshot = self
             .databases
@@ -339,9 +366,11 @@ impl Reader<'_> {
         self.check_account(&arguments.account_id)?;
         self.check_get_size(arguments.ids.as_ref())?;
         let projection = arguments.projection()?;
-        let raw_ids = arguments.ids.as_ref().ok_or_else(|| {
-            MethodError::described(MethodErrorKind::RequestTooLarge, "list the Email IDs")
-        })?;
+        let raw_ids = match arguments.ids.as_ref() {
+            Some(ids) => ids.clone(),
+            None => self.all_email_ids(false).await?,
+        };
+        self.check_get_size(Some(&raw_ids))?;
         let resolved_ids: Vec<String> = raw_ids
             .iter()
             .map(|id| resolve_creation_id(id, created_ids))
@@ -397,19 +426,58 @@ impl Reader<'_> {
         ))
     }
 
+    async fn all_email_ids(&self, threads: bool) -> Result<Vec<String>, MethodError> {
+        let result = self
+            .databases
+            .query_emails(
+                self.instance_id,
+                self.mail_account_id,
+                &EmailQuery {
+                    filter: None,
+                    sort: Vec::new(),
+                    collapse_threads: threads,
+                },
+            )
+            .await
+            .map_err(|cause| server_fail_caused_by("cannot list messages", cause))?;
+        Ok(result
+            .emails
+            .into_iter()
+            .map(|(email, thread)| {
+                if threads {
+                    thread.to_string()
+                } else {
+                    email.to_string()
+                }
+            })
+            .collect())
+    }
+
     async fn email_query(
         &self,
         arguments: QueryArguments,
         created_ids: &Map<String, Value>,
     ) -> Result<Arguments, MethodError> {
         self.check_account(&arguments.account_id)?;
-        let filter = arguments
+        let parsed_filter = arguments
             .filter
             .clone()
             .map(parse_filter::<EmailCondition>)
-            .transpose()?
-            .map(|filter| email_filter(&filter, created_ids))
             .transpose()?;
+        if let Some(filter) = &parsed_filter {
+            content_filter::validate(filter)?;
+        }
+        let needs_content = parsed_filter
+            .as_ref()
+            .is_some_and(content_filter::needs_content);
+        let filter = if needs_content {
+            None
+        } else {
+            parsed_filter
+                .as_ref()
+                .map(|filter| email_filter(filter, created_ids))
+                .transpose()?
+        };
         let sort = arguments
             .sort
             .as_deref()
@@ -425,17 +493,62 @@ impl Reader<'_> {
                 &EmailQuery {
                     filter,
                     sort,
-                    collapse_threads: arguments.collapse_threads,
+                    collapse_threads: arguments.collapse_threads && !needs_content,
                 },
             )
             .await
             .map_err(|cause| server_fail_caused_by("cannot query messages", cause))?;
-        let ids = result.emails.iter().map(|(id, _)| id.to_string()).collect();
-        Ok(arguments.window(ids)?.into_arguments(
+        let ids = if needs_content {
+            let message_ids: Vec<_> = result.emails.iter().map(|(id, _)| *id).collect();
+            let snapshot = self
+                .databases
+                .emails(self.instance_id, self.mail_account_id, &message_ids)
+                .await
+                .map_err(|cause| server_fail_caused_by("cannot read messages", cause))?;
+            if snapshot.change_counter != result.change_counter {
+                return Err(server_fail("messages changed while evaluating the query"));
+            }
+            let needs_message = parsed_filter
+                .as_ref()
+                .is_some_and(content_filter::needs_message);
+            let mut ids = Vec::new();
+            let mut threads = HashSet::new();
+            for row in &snapshot.emails {
+                let bytes = if needs_message {
+                    self.message_storage
+                        .get(self.instance_id, &row.message_object)
+                        .await
+                        .map_err(|cause| {
+                            server_fail_caused_by("cannot read a message object", cause)
+                        })?
+                } else {
+                    Vec::new()
+                };
+                if parsed_filter.as_ref().is_some_and(|filter| {
+                    content_filter::matches(filter, row, &snapshot.emails, &bytes, created_ids)
+                }) && (!arguments.collapse_threads || threads.insert(row.thread_id))
+                {
+                    ids.push(row.id.to_string());
+                }
+            }
+            ids
+        } else {
+            result.emails.iter().map(|(id, _)| id.to_string()).collect()
+        };
+        let mut response = arguments.window(ids)?.into_arguments(
             &arguments.account_id,
             State::new(result.change_counter),
             arguments.calculate_total,
-        ))
+        );
+        response.insert(
+            "canCalculateChanges".into(),
+            (!arguments.collapse_threads
+                && !parsed_filter
+                    .as_ref()
+                    .is_some_and(content_filter::has_thread_keyword))
+            .into(),
+        );
+        Ok(response)
     }
 
     async fn changes(
@@ -816,6 +929,12 @@ fn email_condition(
     }
     if let Some(size) = condition.max_size {
         all.push(EmailFilter::MaxSize(size));
+    }
+    if let Some(keyword) = &condition.has_keyword {
+        all.push(EmailFilter::HasKeyword(keyword.clone()));
+    }
+    if let Some(keyword) = &condition.not_keyword {
+        all.push(EmailFilter::NotKeyword(keyword.clone()));
     }
     if let Some(subject) = &condition.subject {
         all.push(EmailFilter::Subject(subject.clone()));

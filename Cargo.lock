@@ -787,6 +787,7 @@ dependencies = [
  "serde_json",
  "smtp-proto",
  "thiserror",
+ "unicode-normalization",
 ]
 
 [[package]]

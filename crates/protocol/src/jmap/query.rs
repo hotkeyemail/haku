@@ -120,9 +120,6 @@ pub enum Operator {
 }
 
 /// The Email filter conditions Haku supports (RFC 8621 section 4.4.1).
-///
-/// The others need keywords or the message text in the instance database,
-/// and are answered with `unsupportedFilter`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EmailCondition {
@@ -144,6 +141,45 @@ pub struct EmailCondition {
     /// Fewer than this many octets.
     #[serde(default)]
     pub max_size: Option<u64>,
+    /// The message has this keyword.
+    #[serde(default)]
+    pub has_keyword: Option<String>,
+    /// The message does not have this keyword.
+    #[serde(default)]
+    pub not_keyword: Option<String>,
+    /// Text in the headers or body.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Sender address or name.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// Recipient address or name.
+    #[serde(default)]
+    pub to: Option<String>,
+    /// Cc address or name.
+    #[serde(default)]
+    pub cc: Option<String>,
+    /// Bcc address or name.
+    #[serde(default)]
+    pub bcc: Option<String>,
+    /// Text in the body.
+    #[serde(default)]
+    pub body: Option<String>,
+    /// Some Email in the Thread has this keyword.
+    #[serde(default)]
+    pub some_in_thread_have_keyword: Option<String>,
+    /// No Email in the Thread has this keyword.
+    #[serde(default)]
+    pub none_in_thread_have_keyword: Option<String>,
+    /// Every Email in the Thread has this keyword.
+    #[serde(default)]
+    pub all_in_thread_have_keyword: Option<String>,
+    /// A header name and, optionally, text in its value.
+    #[serde(default)]
+    pub header: Option<Vec<String>>,
+    /// Whether the message has an attachment.
+    #[serde(default)]
+    pub has_attachment: Option<bool>,
     /// Subject contains this text.
     #[serde(default)]
     pub subject: Option<String>,
@@ -351,7 +387,7 @@ mod tests {
                 ..EmailCondition::default()
             })]
         );
-        let unsupported = parse_filter::<EmailCondition>(json!({"hasKeyword": "$seen"}));
+        let unsupported = parse_filter::<EmailCondition>(json!({"unknownCondition": "$seen"}));
         assert_eq!(
             unsupported.map_err(|error| error.kind()),
             Err(MethodErrorKind::UnsupportedFilter)

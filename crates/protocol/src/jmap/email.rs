@@ -3,6 +3,7 @@
 use mail_parser::{Address, AddressList, MessageParser, MessagePart, PartId, PartKind};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use super::{query::utc_date, request::MethodError};
 
@@ -35,9 +36,6 @@ pub const DEFAULT_PROPERTIES: [&str; 24] = [
 ];
 
 /// The Email properties Haku returns: the defaults, `bodyStructure` and `headers`.
-///
-/// The `header:` forms are not supported yet and are answered with
-/// `invalidArguments`.
 const SUPPORTED_PROPERTIES: [&str; 26] = [
     "id",
     "blobId",
@@ -198,7 +196,7 @@ fn choose(
     };
     if let Some(unknown) = requested
         .iter()
-        .find(|property| !supported.contains(&property.as_str()))
+        .find(|property| !supported.contains(&property.as_str()) && header_spec(property).is_none())
     {
         return Err(MethodError::invalid_arguments(format!(
             "the property {unknown} is not supported"
@@ -295,7 +293,7 @@ impl EmailProjection {
             "bodyStructure" => self.body_part(blob, message.root_part(), true),
             "bodyValues" => self.body_values(message).into(),
             "headers" => headers_json(message.headers()),
-            _ => Value::Null,
+            _ => header_value(message.headers(), property),
         }
     }
 
@@ -324,7 +322,7 @@ impl EmailProjection {
                     .map(|child| self.body_part(blob, child, true))
                     .collect(),
                 "headers" => headers_json(part.headers()),
-                _ => Value::Null,
+                _ => header_value(part.headers(), property),
             };
             object.insert(property.clone(), value);
         }
@@ -459,16 +457,145 @@ pub fn part_content(message: &[u8], part: PartId) -> Option<Vec<u8>> {
     (!part.is_multipart()).then(|| part.decoded().into_owned())
 }
 
+/// Parses the JMAP header property grammar, including the optional `:all`.
+#[derive(Clone, Copy)]
+enum HeaderFieldForm {
+    Raw,
+    Text,
+    Addresses,
+    GroupedAddresses,
+    MessageIds,
+    Date,
+    URLs,
+}
+
+fn header_spec(property: &str) -> Option<(&str, HeaderFieldForm, bool)> {
+    use HeaderFieldForm as HeaderForm;
+    let mut parts = property.strip_prefix("header:")?.split(':');
+    let name = parts.next()?;
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|byte| (33..=126).contains(&byte) && byte != b':')
+    {
+        return None;
+    }
+    let next = parts.next();
+    let (form, all) = match next {
+        None => (HeaderForm::Raw, false),
+        Some("all") => (HeaderForm::Raw, true),
+        Some(form) => {
+            let form = match form {
+                "asRaw" => HeaderForm::Raw,
+                "asText" => HeaderForm::Text,
+                "asAddresses" => HeaderForm::Addresses,
+                "asGroupedAddresses" => HeaderForm::GroupedAddresses,
+                "asMessageIds" => HeaderForm::MessageIds,
+                "asDate" => HeaderForm::Date,
+                "asURLs" => HeaderForm::URLs,
+                _ => return None,
+            };
+            (
+                form,
+                match parts.next() {
+                    None => false,
+                    Some("all") => true,
+                    _ => return None,
+                },
+            )
+        }
+    };
+    if parts.next().is_some() || !header_form_allowed(name, form) {
+        return None;
+    }
+    Some((name, form, all))
+}
+
+/// RFC 8621 section 4.1.2 restricts parsed forms for fields defined by
+/// RFC 5322 and RFC 2369; extension fields may use any form.
+fn header_form_allowed(name: &str, form: HeaderFieldForm) -> bool {
+    use HeaderFieldForm as Form;
+    if matches!(form, Form::Raw) {
+        return true;
+    }
+    let name = name.to_ascii_lowercase();
+    match name.as_str() {
+        "subject" | "comments" | "keywords" => matches!(form, Form::Text),
+        "from" | "sender" | "reply-to" | "to" | "cc" | "bcc" | "resent-from" | "resent-sender"
+        | "resent-reply-to" | "resent-to" | "resent-cc" | "resent-bcc" => {
+            matches!(form, Form::Addresses | Form::GroupedAddresses)
+        }
+        "message-id" | "in-reply-to" | "references" | "resent-message-id" => {
+            matches!(form, Form::MessageIds)
+        }
+        "date" | "resent-date" => matches!(form, Form::Date),
+        "list-help" | "list-unsubscribe" | "list-subscribe" | "list-post" | "list-owner"
+        | "list-archive" => matches!(form, Form::URLs),
+        "return-path" | "received" => false,
+        _ => true,
+    }
+}
+
+/// The field value keeps its folds and leading whitespace but not its final
+/// line ending or NUL octets (RFC 8621 section 4.1.2.1).
+fn raw_header_value(bytes: &[u8]) -> String {
+    let bytes = bytes
+        .strip_suffix(b"\r\n")
+        .or_else(|| bytes.strip_suffix(b"\n"))
+        .unwrap_or(bytes);
+    String::from_utf8_lossy(bytes)
+        .chars()
+        .filter(|ch| *ch != '\0')
+        .collect()
+}
+
+fn header_value(headers: mail_parser::Headers<'_>, property: &str) -> Value {
+    use HeaderFieldForm as HeaderForm;
+    let Some((name, form, all)) = header_spec(property) else {
+        return Value::Null;
+    };
+    let values: Vec<Value> = headers.iter().filter(|header| header.name().as_str().eq_ignore_ascii_case(name)).map(|header| {
+        let parser_form = match form {
+            HeaderForm::Raw | HeaderForm::URLs => mail_parser::HeaderForm::Raw,
+            HeaderForm::Text => mail_parser::HeaderForm::Text,
+            HeaderForm::Addresses | HeaderForm::GroupedAddresses => mail_parser::HeaderForm::Addresses,
+            HeaderForm::MessageIds => mail_parser::HeaderForm::MessageIds,
+            HeaderForm::Date => mail_parser::HeaderForm::Date,
+        };
+        let parsed = header.parse_as(parser_form);
+        let value = parsed.value();
+        match form {
+            HeaderForm::Raw => raw_header_value(header.raw_value()).into(),
+            HeaderForm::Text => value.as_text().map_or(Value::Null, |text| text.nfc().collect::<String>().into()),
+            HeaderForm::Addresses => addresses(value.as_address()),
+            HeaderForm::GroupedAddresses => value.as_address().map_or(Value::Null, |list| {
+                list.groups().map(|(name, mailboxes)| json!({
+                    "name": name,
+                    "addresses": mailboxes.map(|mailbox| json!({"name": mailbox.name(), "email": mailbox.address()})).collect::<Vec<_>>()
+                })).collect()
+            }),
+            HeaderForm::MessageIds => value.as_text_list().map_or_else(|| value.as_text().map_or(Value::Null, |id| json!([id])), |list| list.iter().collect()),
+            HeaderForm::URLs => {
+                let raw = String::from_utf8_lossy(header.raw_value());
+                let urls: Vec<_> = raw.split('<').skip(1).filter_map(|part| part.split_once('>').map(|(url, _)| url.to_owned())).collect();
+                if urls.is_empty() { Value::Null } else { json!(urls) }
+            },
+            HeaderForm::Date => value.as_datetime().filter(mail_parser::DateTime::is_valid)
+                .map_or(Value::Null, |date| utc_date(date.to_timestamp()).into()),
+        }
+    }).collect();
+    if all {
+        Value::Array(values)
+    } else {
+        values.into_iter().last().unwrap_or(Value::Null)
+    }
+}
+
 fn headers_json(headers: mail_parser::Headers<'_>) -> Value {
     headers
         .iter()
         .map(|header| {
-            let raw = header.parse_as(mail_parser::HeaderForm::Raw);
-            let value = raw
-                .value()
-                .as_text()
-                .unwrap_or_default()
-                .trim_end_matches(['\r', '\n']);
+            let value = raw_header_value(header.raw_value());
             json!({
                 "name": header.name().as_str(),
                 "value": value,
@@ -541,6 +668,85 @@ AAEC\r\n\
     }
 
     #[test]
+    fn header_properties_parse_forms_and_repeated_fields() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let message = b"X-Note: first\r\nX-Note: second\r\nFrom: Ada <ada@example.test>\r\nDate: Tue, 14 Nov 2023 23:13:20 +0100\r\n\r\nHello";
+        let projection = get(json!({"accountId": "a", "properties": [
+            "header:X-Note:asText", "header:x-note:asText:all", "header:Absent:all",
+            "header:From:asAddresses", "header:Date:asDate"
+        ]}))?
+        .projection()?;
+        let email = projection.email(&record(), Some(message));
+        assert_eq!(email["header:X-Note:asText"], "second");
+        assert_eq!(
+            email["header:x-note:asText:all"],
+            json!(["first", "second"])
+        );
+        assert_eq!(email["header:Absent:all"], json!([]));
+        assert_eq!(
+            email["header:From:asAddresses"],
+            json!([{"name": "Ada", "email": "ada@example.test"}])
+        );
+        assert!(email["header:Date:asDate"].is_string());
+        Ok(())
+    }
+
+    #[test]
+    fn header_forms_follow_the_standard_field_restrictions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for property in [
+            "header:FrOm:asDate",
+            "header:subject:asAddresses",
+            "header:LIST-POST:asText",
+            "header:Received:asMessageIds",
+            "header:Date:asURLs",
+        ] {
+            assert!(
+                get(json!({"accountId": "a", "properties": [property]}))?
+                    .projection()
+                    .is_err(),
+                "{property}"
+            );
+            assert!(
+                get(json!({"accountId": "a", "bodyProperties": [property]}))?
+                    .projection()
+                    .is_err(),
+                "{property}"
+            );
+        }
+        for property in [
+            "header:fRoM:asGroupedAddresses",
+            "header:subject:asText",
+            "header:list-post:asURLs",
+            "header:date:asDate",
+            "header:message-id:asMessageIds",
+            "header:received:asRaw",
+            "header:X-Custom:asDate",
+            "header:List-Id:asText",
+        ] {
+            assert!(
+                get(json!({"accountId": "a", "properties": [property]}))?
+                    .projection()
+                    .is_ok(),
+                "{property}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn raw_headers_keep_folding_and_remove_nul_and_text_is_nfc()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let message = b"X-Note:  first\0\r\n\tsecond\r\nSubject: Cafe\xcc\x81\r\n\r\nBody";
+        let projection = get(json!({"accountId": "a", "properties": ["headers", "header:X-Note:asRaw", "header:Subject:asText"]}))?.projection()?;
+        let email = projection.email(&record(), Some(message));
+        assert_eq!(email["header:X-Note:asRaw"], "  first\r\n\tsecond");
+        assert_eq!(email["headers"][0]["value"], "  first\r\n\tsecond");
+        assert_eq!(email["header:Subject:asText"], "Café");
+        Ok(())
+    }
+
+    #[test]
     fn email_lists_body_parts_with_their_blobs() -> Result<(), Box<dyn std::error::Error>> {
         let projection =
             get(json!({"accountId": "a", "fetchTextBodyValues": true}))?.projection()?;
@@ -584,7 +790,7 @@ AAEC\r\n\
     fn projection_rejects_unsupported_properties_and_keeps_id()
     -> Result<(), Box<dyn std::error::Error>> {
         assert!(
-            get(json!({"accountId": "a", "properties": ["header:X-Spam"]}))?
+            get(json!({"accountId": "a", "properties": ["header:X-Spam:invalid"]}))?
                 .projection()
                 .is_err()
         );

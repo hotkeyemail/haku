@@ -158,6 +158,8 @@ pub enum MethodErrorKind {
     RequestTooLarge,
     /// The server cannot list changes since the given state.
     CannotCalculateChanges,
+    /// The query has more changes than the client requested.
+    TooManyChanges,
     /// The query used a filter the server does not support.
     UnsupportedFilter,
     /// The query used a sort the server does not support.
@@ -180,6 +182,7 @@ impl MethodErrorKind {
             Self::AccountNotFound => "accountNotFound",
             Self::RequestTooLarge => "requestTooLarge",
             Self::CannotCalculateChanges => "cannotCalculateChanges",
+            Self::TooManyChanges => "tooManyChanges",
             Self::UnsupportedFilter => "unsupportedFilter",
             Self::UnsupportedSort => "unsupportedSort",
             Self::AnchorNotFound => "anchorNotFound",

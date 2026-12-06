@@ -145,6 +145,50 @@ async fn client_reads_new_mail_through_result_references() -> Result<()> {
 }
 
 #[tokio::test]
+async fn email_query_matches_content_and_nested_conditions() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    fixture.deliver(1, "First", 100).await?;
+    fixture.deliver(2, "Second", 200).await?;
+    let account = fixture.account();
+    let responses = fixture.request(json!([
+        ["Email/query", {"accountId": account, "filter": {"operator": "AND", "conditions": [
+            {"from": "sender@outside.test"}, {"body": "second"},
+            {"header": ["Subject", "second"]}, {"notKeyword": "$seen"}
+        ]}}, "a"],
+        ["Email/query", {"accountId": account, "filter": {"operator": "NOT", "conditions": [{"text": "First"}]}}, "b"],
+        ["Email/get", {"accountId": account, "properties": ["subject"]}, "c"],
+        ["Thread/get", {"accountId": account}, "d"]
+    ])).await?;
+    let second = MessageId::from(uuid::Uuid::from_u128(2)).to_string();
+    assert_eq!(responses[0][1]["ids"], json!([second]));
+    assert_eq!(responses[1][1]["ids"], json!([second]));
+    assert_eq!(responses[2][1]["list"].as_array().map(Vec::len), Some(2));
+    assert_eq!(responses[3][1]["list"].as_array().map(Vec::len), Some(2));
+    Ok(())
+}
+
+#[tokio::test]
+async fn email_query_matches_keyword_filters() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    fixture.deliver(1, "First", 100).await?;
+    fixture.deliver(2, "Second", 200).await?;
+    let first = MessageId::from(uuid::Uuid::from_u128(1)).to_string();
+    let second = MessageId::from(uuid::Uuid::from_u128(2)).to_string();
+    let account = fixture.account();
+    let responses = fixture.request(json!([
+        ["Email/set", {"accountId": account, "update": {first.clone(): {"keywords/$seen": true}}}, "set"],
+        ["Email/query", {"accountId": account, "filter": {"hasKeyword": "$SEEN"}}, "has"],
+        ["Email/query", {"accountId": account, "filter": {"notKeyword": "$seen"}}, "not"],
+        ["Email/query", {"accountId": account, "filter": {"someInThreadHaveKeyword": "$SEEN"}}, "thread"]
+    ])).await?;
+    assert_eq!(responses[1][1]["ids"], json!([first]));
+    assert_eq!(responses[2][1]["ids"], json!([second]));
+    assert_eq!(responses[3][1]["ids"], json!([first]));
+    assert_eq!(responses[3][1]["canCalculateChanges"], false);
+    Ok(())
+}
+
+#[tokio::test]
 async fn mailbox_changes_report_count_updates_after_delivery() -> Result<()> {
     let fixture = Fixture::new().await?;
     let account = fixture.account();
@@ -205,7 +249,7 @@ async fn calls_outside_the_account_or_capabilities_fail_alone() -> Result<()> {
         ]))
         .await?;
     assert_eq!(other_account[0][1]["type"], "accountNotFound");
-    assert_eq!(other_account[1][1]["type"], "unsupportedFilter");
+    assert_eq!(other_account[1][1]["ids"], json!([]));
     assert_eq!(other_account[2][1]["type"], "cannotCalculateChanges");
     Ok(())
 }
@@ -348,14 +392,11 @@ async fn assert_imported_searchable(fixture: &Fixture, mailbox_id: &str) -> Resu
 async fn email_import_indexes_headers_and_sent_date_for_imap_search() -> Result<()> {
     let fixture = Fixture::new().await?;
     let account = fixture.account();
-    let blob_key = seed_upload(
-        &fixture,
-        b"From: Ada <ada@outside.test>\r\n\
+    let raw = b"From: Ada <ada@outside.test>\r\n\
           Subject: Imported thread\r\n\
           Date: Sat, 5 Dec 2026 10:00:00 +0000\r\n\
-          Message-ID: <imp-search@outside.test>\r\n\r\nHello import\r\n",
-    )
-    .await?;
+          Message-ID: <imp-search@outside.test>\r\n\r\nHello import\r\n";
+    let blob_key = seed_upload(&fixture, raw).await?;
     let responses = fixture
         .request(json!([
             ["Mailbox/set", {
@@ -373,7 +414,19 @@ async fn email_import_indexes_headers_and_sent_date_for_imap_search() -> Result<
     let archive_id = responses[0][1]["created"]["arch"]["id"]
         .as_str()
         .context("archive id")?;
-    assert_imported_searchable(&fixture, archive_id).await
+    assert_imported_searchable(&fixture, archive_id).await?;
+    let mailbox = fixture
+        .databases
+        .mailbox_contents(instance(), &fixture.mail_account_id, "Archive")
+        .await?
+        .context("archive exists")?;
+    let expected = haku_protocol::imap::message_metadata(raw);
+    assert_eq!(mailbox.messages[0].envelope.as_ref(), Some(&expected.0));
+    assert_eq!(
+        mailbox.messages[0].body_structure.as_ref(),
+        Some(&expected.1)
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -482,3 +535,5 @@ async fn blob_upload_email_import_and_email_set_update_and_destroy() -> Result<(
     assert_eq!(patched[3][1]["destroyed"], json!([imported_id]));
     Ok(())
 }
+
+mod query_changes;
