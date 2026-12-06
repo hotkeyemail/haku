@@ -35,6 +35,7 @@ async fn main() -> Result<()> {
     let compute = Compute::new(config.compute_url, config.edge_secret);
     let routes = Routes::new(compute.clone());
     refresh_routes_on_hangup(routes.clone())?;
+    tokio::spawn(routing::signal_routing_changes(compute.clone()));
     let max_message_size = config.max_message_size;
     let session = SessionConfig {
         hostname: config.hostname,

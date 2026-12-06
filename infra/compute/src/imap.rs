@@ -556,6 +556,7 @@ mod tests {
             credential_cache: crate::jmap::CredentialCache::new(
                 &[0; crate::jmap::CREDENTIAL_CACHE_KEY_LENGTH],
             ),
+            routing_revision: tokio::sync::watch::channel(uuid::Uuid::nil()).0,
             registry,
             mail_changes,
             databases,

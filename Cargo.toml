@@ -39,6 +39,7 @@ mail-parser = { version = "1", default-features = false, features = ["full_encod
 memchr = "2"
 rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
+rustix = { version = "1.1", features = ["process"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }

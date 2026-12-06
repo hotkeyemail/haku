@@ -16,6 +16,7 @@ haku-contract.workspace = true
 haku-core.workspace = true
 haku-protocol.workspace = true
 reqwest.workspace = true
+rustix.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
 serde.workspace = true

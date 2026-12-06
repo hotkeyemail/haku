@@ -26,6 +26,30 @@ pub struct CreateMailAccountResponse {
     pub created: bool,
 }
 
+/// The control-plane operation for removing a mail account.
+pub const REMOVE_MAIL_ACCOUNT_PATH: &str = "/internal/mail-accounts/remove";
+
+/// Removes a mail account using the platform registry's route for its address.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveMailAccountRequest {
+    /// The address under a registered, routed domain.
+    pub address: EmailAddress,
+}
+
+/// The Edge operation that waits for committed routing changes.
+pub const ROUTING_CHANGES_PATH: &str = "/internal/routing/changes";
+
+/// Maximum time Compute waits before answering a routing subscription.
+pub const ROUTING_CHANGE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The latest routing revision known to Edge.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct RoutingChangeQuery {
+    /// Omit this on the initial request to obtain the current revision immediately.
+    pub since: Option<Uuid>,
+}
+
 /// The Edge operation that checks whether Edge may accept mail for an address.
 pub const CHECK_RECIPIENT_PATH: &str = "/internal/recipients/check";
 

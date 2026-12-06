@@ -10,6 +10,8 @@ use std::{
 };
 
 use haku_core::email_address::EmailAddress;
+use rustix::process::{Signal, getpid, kill_process};
+use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::compute::Compute;
@@ -20,8 +22,34 @@ const FRESH_FOR: Duration = Duration::from_mins(1);
 /// How long after the last answer Edge still uses it while Compute cannot answer.
 const STALE_LIMIT: Duration = Duration::from_hours(1);
 
+/// Backoff after a routing subscription fails.
+const RECONNECT_DELAY: Duration = Duration::from_secs(2);
+
 /// Addresses remembered at most, so unknown addresses cannot grow the cache without bound.
 const MAX_ENTRIES: usize = 100_000;
+
+/// Sends SIGHUP to this Edge after Compute reports a committed routing change.
+pub(crate) async fn signal_routing_changes(compute: Compute) {
+    let mut revision = None;
+    loop {
+        match receive_routing_change(&compute, revision).await {
+            Ok(current) => revision = Some(current),
+            Err(()) => sleep(RECONNECT_DELAY).await,
+        }
+    }
+}
+
+async fn receive_routing_change(compute: &Compute, previous: Option<Uuid>) -> Result<Uuid, ()> {
+    let current = compute.routing_revision(previous).await.map_err(|error| {
+        tracing::warn!(error = %error.without_url(), "routing subscription failed");
+    })?;
+    if previous != Some(current) {
+        kill_process(getpid(), Signal::HUP).map_err(|error| {
+            tracing::warn!(%error, "could not signal a routing change");
+        })?;
+    }
+    Ok(current)
+}
 
 /// Where mail for an address goes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,11 +83,19 @@ impl Routes {
 
     /// Resolves an address; `None` means neither Compute nor the cache can answer.
     pub(crate) async fn resolve(&self, address: &EmailAddress) -> Option<Route> {
-        if let Some(route) = self.cache().fresh(address.as_str(), Instant::now()) {
-            return Some(route);
-        }
+        let generation = {
+            let cache = self.cache();
+            if let Some(route) = cache.fresh(address.as_str(), Instant::now()) {
+                return Some(route);
+            }
+            cache.generation
+        };
         if let Some(route) = self.compute.check_recipient(address).await {
-            self.cache().store(address.as_str(), route, Instant::now());
+            let mut cache = self.cache();
+            // The answer may predate a SIGHUP received during the lookup.
+            if cache.generation == generation {
+                cache.store(address.as_str(), route, Instant::now());
+            }
             return Some(route);
         }
         let route = self.cache().stale(address.as_str(), Instant::now());
@@ -85,20 +121,24 @@ impl Routes {
 #[derive(Debug, Default)]
 struct Cache {
     entries: HashMap<String, Entry>,
+    generation: u64,
 }
 
 #[derive(Debug)]
 struct Entry {
     route: Route,
     answered_at: Instant,
-    expired: bool,
+    generation: u64,
 }
 
 impl Cache {
     fn fresh(&self, address: &str, now: Instant) -> Option<Route> {
         self.entries
             .get(address)
-            .filter(|entry| !entry.expired && now.duration_since(entry.answered_at) < FRESH_FOR)
+            .filter(|entry| {
+                entry.generation == self.generation
+                    && now.duration_since(entry.answered_at) < FRESH_FOR
+            })
             .map(|entry| entry.route)
     }
 
@@ -122,15 +162,13 @@ impl Cache {
             Entry {
                 route,
                 answered_at: now,
-                expired: false,
+                generation: self.generation,
             },
         );
     }
 
     fn expire_all(&mut self) {
-        for entry in self.entries.values_mut() {
-            entry.expired = true;
-        }
+        self.generation = self.generation.wrapping_add(1);
     }
 }
 
