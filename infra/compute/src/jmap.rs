@@ -455,10 +455,10 @@ async fn verify_jmap_password(
     // Re-read the credential on every request: deletion, replacement, and password
     // changes must take effect even while a successful verification is cached.
     let fingerprint = credential.map(|(instance_id, credential)| {
-        let account = format!("{instance_id}:{}", credential.id.as_str());
+        let mail_account_key = format!("{instance_id}:{}", credential.id.as_str());
         compute
             .credential_cache
-            .fingerprint(&account, &hash, password.expose_secret())
+            .fingerprint(&mail_account_key, &hash, password.expose_secret())
     });
     if fingerprint
         .as_ref()
