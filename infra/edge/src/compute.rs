@@ -283,6 +283,8 @@ impl Compute {
                 received_at: message.received_at,
                 deleted: message.deleted,
                 keywords: message.keywords.clone(),
+                envelope: message.envelope.clone(),
+                body_structure: message.body_structure.clone(),
             })
             .collect();
         if let (Some(uid_validity), Some(uid_next)) = (
@@ -675,6 +677,7 @@ fn map_append_outcome(outcome: AppendOutcome) -> AppendResult {
             received_at,
             deleted,
             keywords,
+            imap_metadata,
         } => {
             if let Some(uid_validity) = NonZeroU32::new(uid_validity) {
                 AppendResult::Appended {
@@ -685,6 +688,7 @@ fn map_append_outcome(outcome: AppendOutcome) -> AppendResult {
                     received_at,
                     deleted,
                     keywords,
+                    imap_metadata,
                 }
             } else {
                 tracing::warn!("Compute returned an invalid append UIDVALIDITY");

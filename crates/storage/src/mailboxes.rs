@@ -34,6 +34,10 @@ pub struct MailboxEntry {
     pub deleted: bool,
     /// Keywords stored on this message (e.g. `$seen`, `$flagged`).
     pub keywords: Vec<String>,
+    /// Encoded IMAP envelope, if available.
+    pub envelope: Option<Vec<u8>>,
+    /// Encoded IMAP body structure, if available.
+    pub body_structure: Option<Vec<u8>>,
 }
 
 /// A mailbox could not be read.
@@ -89,8 +93,8 @@ impl InstanceDatabases {
         else {
             return Ok(None);
         };
-        let rows = sqlx::query_as::<_, (String, i64, i64, i64, bool)>(
-            "SELECT mm.message_id, mm.uid, m.size, m.received_at, mm.deleted != 0
+        let rows = sqlx::query_as::<_, (String, i64, i64, i64, bool, Option<Vec<u8>>, Option<Vec<u8>>)>(
+            "SELECT mm.message_id, mm.uid, m.size, m.received_at, mm.deleted != 0, m.imap_envelope, m.imap_body_structure
              FROM mailbox_messages mm JOIN messages m ON m.id = mm.message_id
              WHERE mm.mailbox_id = ? ORDER BY mm.uid",
         )
@@ -117,18 +121,22 @@ impl InstanceDatabases {
         }
         let messages = rows
             .into_iter()
-            .map(|(message_id, uid, size, received_at, deleted)| {
-                Ok(MailboxEntry {
-                    uid: u32::try_from(uid)
-                        .ok()
-                        .and_then(Uid::new)
-                        .ok_or_else(invalid)?,
-                    size: u64::try_from(size).map_err(|_size_error| invalid())?,
-                    received_at,
-                    deleted,
-                    keywords: keywords_by_message.remove(&message_id).unwrap_or_default(),
-                })
-            })
+            .map(
+                |(message_id, uid, size, received_at, deleted, envelope, body_structure)| {
+                    Ok(MailboxEntry {
+                        uid: u32::try_from(uid)
+                            .ok()
+                            .and_then(Uid::new)
+                            .ok_or_else(invalid)?,
+                        size: u64::try_from(size).map_err(|_size_error| invalid())?,
+                        received_at,
+                        deleted,
+                        envelope,
+                        body_structure,
+                        keywords: keywords_by_message.remove(&message_id).unwrap_or_default(),
+                    })
+                },
+            )
             .collect::<Result<Vec<_>, sqlx::Error>>()?;
         Ok(Some(MailboxContents {
             id,

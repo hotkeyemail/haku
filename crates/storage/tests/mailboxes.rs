@@ -21,6 +21,7 @@ fn message(id: u128, size: u64) -> NewMessage {
         id: MessageId::from(uuid::Uuid::from_u128(id)),
         message_object: format!("{id:064x}").parse().expect("test key is valid"),
         fingerprint: DeliveryFingerprint::of(&id.to_be_bytes()),
+        imap_metadata: None,
         size,
         received_at: 1_700_000_000 + i64::try_from(id).expect("small id"),
         subject: None,

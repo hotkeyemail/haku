@@ -27,6 +27,7 @@ fn message(id: u128, subject: &str, message_id: &str, references: &[&str]) -> Ne
         id: MessageId::from(uuid::Uuid::from_u128(id)),
         message_object: "a".repeat(64).parse().expect("test key is valid"),
         fingerprint: DeliveryFingerprint::of(message_id.as_bytes()),
+        imap_metadata: None,
         size: 100,
         received_at: 1_700_000_000,
         subject: Some(subject.to_owned()),

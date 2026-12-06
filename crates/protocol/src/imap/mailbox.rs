@@ -46,6 +46,10 @@ pub struct MessageSummary {
     pub deleted: bool,
     /// Persistent keywords on the message.
     pub keywords: Vec<String>,
+    /// Encoded IMAP envelope, if available.
+    pub envelope: Option<Vec<u8>>,
+    /// Encoded IMAP body structure, if available.
+    pub body_structure: Option<Vec<u8>>,
 }
 
 impl MessageSummary {
@@ -88,6 +92,7 @@ impl MailboxSnapshot {
             .filter_map(|(message, sequence)| {
                 NonZeroU32::new(sequence).map(|sequence| FetchTarget {
                     sequence,
+                    needs_content: false,
                     message: message.clone(),
                 })
             });

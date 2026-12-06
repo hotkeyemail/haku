@@ -63,6 +63,8 @@ fn summary(uid: u32, size: usize) -> MessageSummary {
         received_at: 1_796_464_800,
         deleted: false,
         keywords: Vec::new(),
+        envelope: None,
+        body_structure: None,
     }
 }
 
@@ -103,7 +105,7 @@ fn fetch(session: &mut Session, command: &str) -> (FetchRequest, String) {
     };
     let mut text = String::new();
     for target in &request.messages {
-        let content = request
+        let content = target
             .needs_content
             .then(|| match target.message.uid.get() {
                 2 => PLAIN,
@@ -366,7 +368,7 @@ fn fetch_of_metadata_needs_no_content() {
         "a FETCH 1:* (UID FLAGS RFC822.SIZE INTERNALDATE)\r\n",
     );
     assert_eq!(request.mailbox_id, "inbox-id");
-    assert!(!request.needs_content);
+    assert!(request.messages.iter().all(|target| !target.needs_content));
     assert_eq!(
         text,
         format!(
@@ -383,7 +385,7 @@ fn fetch_of_metadata_needs_no_content() {
 fn uid_fetch_names_messages_by_uid_and_reports_the_uid() {
     let mut session = selected();
     let (request, text) = fetch(&mut session, "a UID FETCH 3:* BODY.PEEK[]\r\n");
-    assert!(request.needs_content);
+    assert!(request.messages.iter().all(|target| target.needs_content));
     assert_eq!(request.messages.len(), 1);
     let multipart = String::from_utf8_lossy(MULTIPART);
     assert_eq!(
@@ -474,6 +476,40 @@ fn fetch_envelope_and_body_structure() {
          (\"APPLICATION\" \"PDF\" NIL NIL NIL \"base64\" 4 NIL (\"attachment\" (\"filename\" \"a.pdf\"))) \
          \"MIXED\" (\"boundary\" \"b\") NIL))\r\nb OK FETCH completed\r\n"
     );
+}
+
+#[test]
+fn stored_metadata_fetch_matches_message_without_loading_content() {
+    let mut baseline = selected();
+    let (_, expected) = fetch(&mut baseline, "a FETCH 1:2 (ENVELOPE BODYSTRUCTURE)\r\n");
+    let mut session = logged_in();
+    next(&mut session, "s SELECT INBOX\r\n");
+    let mut mailbox = snapshot();
+    for (entry, content) in mailbox.messages.iter_mut().zip([PLAIN, MULTIPART]) {
+        let (envelope, body_structure) = super::message_metadata(content);
+        entry.envelope = Some(envelope);
+        entry.body_structure = Some(body_structure);
+    }
+    session.mailbox_read(MailboxRead::Found(mailbox));
+    drain(&mut session);
+    let (request, actual) = fetch(&mut session, "a FETCH 1:2 (ENVELOPE BODYSTRUCTURE)\r\n");
+    assert!(request.messages.iter().all(|target| !target.needs_content));
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn mixed_metadata_fetch_reads_only_legacy_message() {
+    let mut session = logged_in();
+    next(&mut session, "s SELECT INBOX\r\n");
+    let mut mailbox = snapshot();
+    let (envelope, body_structure) = super::message_metadata(PLAIN);
+    mailbox.messages[0].envelope = Some(envelope);
+    mailbox.messages[0].body_structure = Some(body_structure);
+    session.mailbox_read(MailboxRead::Found(mailbox));
+    drain(&mut session);
+    let (request, _) = fetch(&mut session, "a FETCH 1:2 (ENVELOPE BODYSTRUCTURE)\r\n");
+    assert!(!request.messages[0].needs_content);
+    assert!(request.messages[1].needs_content);
 }
 
 #[test]
@@ -748,6 +784,7 @@ fn append_and_search_commands() {
         received_at: 1_796_464_800,
         deleted: false,
         keywords: vec!["$seen".to_owned()],
+        imap_metadata: super::message_metadata(PLAIN),
     });
     assert_eq!(
         drain(&mut session),

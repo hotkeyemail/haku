@@ -83,6 +83,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_change_kinds.sql"),
     include_str!("../migrations/0005_jmap_organise.sql"),
     include_str!("../migrations/0006_imap_organise.sql"),
+    include_str!("../migrations/0007_imap_metadata.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.

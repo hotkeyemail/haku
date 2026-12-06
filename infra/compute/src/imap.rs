@@ -357,6 +357,7 @@ pub(crate) async fn append_message(
         }
     };
     let metadata = MessageMetadata::parse(&bytes);
+    let imap_metadata = haku_protocol::imap::message_metadata(&bytes);
     let message_object = compute
         .message_storage
         .put(instance_id, &bytes)
@@ -379,6 +380,7 @@ pub(crate) async fn append_message(
                 references: metadata.references,
                 headers: metadata.headers,
                 sent_date: metadata.sent_date,
+                imap_metadata: imap_metadata.clone(),
                 deleted: request.deleted,
                 keywords: request.keywords.clone(),
             },
@@ -400,6 +402,7 @@ pub(crate) async fn append_message(
                 received_at,
                 deleted: request.deleted,
                 keywords: request.keywords,
+                imap_metadata,
             }))
         }
         storage::AppendResult::MailboxNotFound => Ok(Json(AppendOutcome::MailboxNotFound)),
@@ -596,9 +599,23 @@ mod tests {
         )
         .await
         .map_err(|status| anyhow::anyhow!("append failed: {status}"))?;
-        let AppendOutcome::Appended { uid, .. } = appended else {
+        let AppendOutcome::Appended {
+            uid, imap_metadata, ..
+        } = appended
+        else {
             anyhow::bail!("expected appended: {appended:?}");
         };
+        let expected = haku_protocol::imap::message_metadata(raw);
+        assert_eq!(imap_metadata, expected);
+        let instance_id = InstanceId::from(access.instance_id.parse::<uuid::Uuid>()?);
+        let account_id: MailAccountId = access.mail_account_id.parse()?;
+        let inbox = compute
+            .databases
+            .mailbox_contents(instance_id, &account_id, "INBOX")
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("INBOX exists"))?;
+        assert_eq!(inbox.messages[0].envelope.as_ref(), Some(&expected.0));
+        assert_eq!(inbox.messages[0].body_structure.as_ref(), Some(&expected.1));
         Ok(uid)
     }
 

@@ -29,6 +29,7 @@ fn message(id: u128, subject: &str, received_at: i64) -> NewMessage {
         id: MessageId::from(uuid::Uuid::from_u128(id)),
         message_object: format!("{id:064x}").parse().expect("test key is valid"),
         fingerprint: DeliveryFingerprint::of(&id.to_be_bytes()),
+        imap_metadata: None,
         size: u64::try_from(id).expect("small id") * 100,
         received_at,
         subject: Some(subject.to_owned()),
@@ -377,6 +378,7 @@ async fn move_and_delete_cleanup_orphaned_messages() -> TestResult {
 
 fn append_sample(id: u128) -> AppendMessage {
     AppendMessage {
+        imap_metadata: (Vec::new(), Vec::new()),
         id: MessageId::from(uuid::Uuid::from_u128(id)),
         message_object: format!("{id:064x}").parse().expect("test key is valid"),
         size: 512,

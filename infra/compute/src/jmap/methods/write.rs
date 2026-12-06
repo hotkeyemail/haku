@@ -385,6 +385,7 @@ impl Reader<'_> {
             references: metadata.references,
             headers: metadata.headers,
             sent_date: metadata.sent_date,
+            imap_metadata: haku_protocol::imap::message_metadata(&raw_bytes),
         };
         Ok((input, blob_id))
     }

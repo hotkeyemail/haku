@@ -96,6 +96,7 @@ async fn deliver_at(
     );
     let message = build_message(received, &authentication_results, &message);
     let metadata = MessageMetadata::parse(&message);
+    let imap_metadata = haku_protocol::imap::message_metadata(&message);
     let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
     for DeliveryRecipient {
         instance_id,
@@ -116,6 +117,7 @@ async fn deliver_at(
             references: metadata.references.clone(),
             headers: metadata.headers.clone(),
             sent_date: metadata.sent_date.clone(),
+            imap_metadata: Some(imap_metadata.clone()),
         };
         store(compute, instance_id, recipient, &new_message).await?;
     }
@@ -624,6 +626,18 @@ mod tests {
         assert_eq!(alice_messages.len(), 1);
         assert_eq!(bob_messages.len(), 1);
         assert_eq!(carol_messages.len(), 1);
+        let account_id = bob.mail_account_id.parse()?;
+        let mailbox = compute
+            .databases
+            .mailbox_contents(instance(), &account_id, "INBOX")
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("INBOX exists"))?;
+        let (envelope, body_structure) = haku_protocol::imap::message_metadata(&bob_messages[0].1);
+        assert_eq!(mailbox.messages[0].envelope.as_ref(), Some(&envelope));
+        assert_eq!(
+            mailbox.messages[0].body_structure.as_ref(),
+            Some(&body_structure)
+        );
 
         assert_eq!(bob_messages[0].0, carol_messages[0].0);
         let bob_stored = std::str::from_utf8(&bob_messages[0].1)?;

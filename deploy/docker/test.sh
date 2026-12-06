@@ -62,14 +62,15 @@ else:
 credentials = os.environ["HAKU_SEED_MAIL_ADDRESS"] + ":" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
 authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
 origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+context = ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
 request = urllib.request.Request(origin + "/.well-known/jmap", headers={"Authorization": authorization})
-with urllib.request.urlopen(request, timeout=10) as response:
+with urllib.request.urlopen(request, timeout=10, context=context) as response:
     session = json.load(response)
 assert session["apiUrl"] == origin + "/jmap/api"
 
 event_url = session["eventSourceUrl"].replace("{types}", "Email").replace("{closeafter}", "state").replace("{ping}", "1")
 request = urllib.request.Request(event_url, headers={"Authorization": authorization})
-with urllib.request.urlopen(request, timeout=10) as events:
+with urllib.request.urlopen(request, timeout=10, context=context) as events:
     assert events.headers.get_content_type() == "text/event-stream"
     assert events.readline() == b"event: ping\n"
     assert json.loads(events.readline().removeprefix(b"data: ")) == {"interval": 1}
@@ -109,7 +110,7 @@ request = urllib.request.Request(event_url, headers={
     "Authorization": authorization,
     "Last-Event-ID": account + ":0",
 })
-with urllib.request.urlopen(request, timeout=10) as replay:
+with urllib.request.urlopen(request, timeout=10, context=context) as replay:
     assert replay.readline() == b"event: state\n"
     assert b"StateChange" in replay.read()
 
@@ -134,13 +135,14 @@ import urllib.error
 import urllib.request
 
 origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+context = ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
 credentials = os.environ["HAKU_SEED_MAIL_ADDRESS"] + ":" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
 authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
 
 def assert_jmap_sign_in_rejected(authorization):
     request = urllib.request.Request(origin + "/.well-known/jmap", headers={"Authorization": authorization})
     try:
-        urllib.request.urlopen(request, timeout=10).close()
+        urllib.request.urlopen(request, timeout=10, context=context).close()
     except urllib.error.HTTPError as error:
         assert error.code == 401
     else:

@@ -44,6 +44,8 @@ pub struct NewMessage {
     pub references: Vec<String>,
     /// Decoded headers `(lowercase name, value)` indexed for search.
     pub headers: Vec<(String, String)>,
+    /// Encoded IMAP envelope and body structure.
+    pub imap_metadata: Option<(Vec<u8>, Vec<u8>)>,
     /// Calendar date `YYYY-MM-DD` from the `Date` header, if valid.
     pub sent_date: Option<String>,
 }
@@ -399,8 +401,8 @@ async fn insert_message(
     sqlx::query(
         "INSERT INTO messages (id, mail_account_id, thread_id, message_object, size,
                                received_at, subject, base_subject, header_message_id,
-                               delivery_fingerprint)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               delivery_fingerprint, imap_envelope, imap_body_structure)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(message_id)
     .bind(&snapshot.mail_account_id)
@@ -412,6 +414,8 @@ async fn insert_message(
     .bind(base_subject(message.subject.as_deref().unwrap_or_default()))
     .bind(message.header_message_id.as_deref())
     .bind(message.fingerprint.as_str())
+    .bind(message.imap_metadata.as_ref().map(|metadata| &metadata.0))
+    .bind(message.imap_metadata.as_ref().map(|metadata| &metadata.1))
     .execute(&mut **transaction)
     .await?;
     Ok(())
