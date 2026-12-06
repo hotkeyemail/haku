@@ -28,14 +28,13 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 
 Open while building it:
 
-- [ ] UID allocation and the change counter guard under concurrency on SQLite, D1 and Turso, including Turso's transaction behavior and conflict rates during bulk delivery ([ADR 0008](adr/0008-instance-database-is-the-serialization-point.md), [ADR 0011](adr/0011-one-change-counter-per-mail-account.md), [JMAP research](research/jmap.md)).
-- [ ] How a message is assigned to a thread when it is stored. The research suggests a shared Message-ID and the same base subject, and never merging threads ([JMAP research](research/jmap.md)).
-- [ ] CORS policy on Edge for JMAP clients served from another origin ([JMAP research](research/jmap.md)).
-- [ ] `smtp-proto` dot transparency at the start of the data: a wrapper or an upstream fix, with a test ([library research](research/mail-protocol-libraries.md)).
-- [ ] Memory use of IMAP responses for large messages, since the encoder works on in-memory values ([library research](research/mail-protocol-libraries.md)).
-- [ ] IMAP extensions beyond IMAP4rev1 and IDLE: only those Thunderbird and Apple Mail prove to need ([architecture](architecture.md#imap-access)).
-- [ ] The documented workaround for the clients' outgoing server while Haku cannot send.
-- [ ] The pinned `jmap-test-suite` commit and its list of expected failures. The suite has no license, so it is pinned, not vendored ([JMAP research](research/jmap.md)).
+- [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
+- [ ] Published container images for Edge and Compute so self-hosters need not build them ([Compose setup](../deploy/docker/README.md)).
+- [ ] Stored `ENVELOPE` and `BODYSTRUCTURE`, so listing a mailbox does not read every message object. Until then Edge fetches and parses each message the listing asks about.
+- [ ] JMAP reads beyond the first slice: the Email `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
+- [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
+- [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.
+- [ ] ARC verification and the `iprev` check, if filtering or forwarding needs them.
 
 ## Before real users
 
@@ -59,6 +58,7 @@ No deployment is offered to real users until these are done.
 
 - [ ] Run the engine in a WebAssembly runtime and on Workers; `crates/core` and `crates/protocol` are only compile-checked ([ADR 0004](adr/0004-portable-mail-engine-core.md)).
 - [ ] Validate the D1 and Turso adapters: per-instance database access, transaction semantics, latency, limits and migrations ([ADR 0002](adr/0002-provider-agnostic-instance-metadata.md)).
+- [ ] UID allocation and the change counter guard under concurrency on D1 and Turso, including Turso's transaction behavior and conflict rates during bulk delivery. Settled for SQLite ([architecture](architecture.md#instance-data), [ADR 0008](adr/0008-instance-database-is-the-serialization-point.md), [ADR 0011](adr/0011-one-change-counter-per-mail-account.md)).
 - [ ] Workers entry points, database access, triggers and PostgreSQL connectivity, chosen through prototypes ([architecture](architecture.md#haku-cloud)).
 - [ ] Deployment topology and operational cost ([architecture](architecture.md#haku-cloud)).
 - [ ] Which DNS resolver Haku Cloud uses, since its operator can see sender domains.

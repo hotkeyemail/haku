@@ -64,7 +64,7 @@ Constraints:
 | --- | --- | --- |
 | Toolchain | Rust, pinned in `rust-toolchain.toml` | Decided |
 | Dependency checks | `cargo-deny`, pinned in the [Rust workflow](../.github/workflows/rust.yml) | Direction |
-| IMAP | `imap-types`, `imap-codec`, `imap-next` | Direction |
+| IMAP | `imap-types` and `imap-codec`, with Haku's own session; `imap-next` is not needed | Direction |
 | SMTP protocol | Haku's own copy of `smtp-proto` 0.2.5, keeping its notices | Direction |
 | JMAP | Built in this repository | Direction |
 | MIME parsing | `mail-parser` | Direction |
@@ -72,8 +72,9 @@ Constraints:
 | SPF, DKIM and DMARC | `mail-auth`, in `crates/auth` | Direction |
 | Native async runtime | Tokio | Direction |
 | Native HTTP services | Axum | Direction |
-| HTTP client | reqwest, or a target-specific fetch adapter | Candidate |
-| TLS | rustls for Compute’s PostgreSQL connection, tokio-rustls for future protocol services | Direction |
+| HTTP client | reqwest for Edge's calls to Compute, or a target-specific fetch adapter | Direction |
+| TLS | rustls with the aws-lc-rs provider, for Compute’s PostgreSQL connection and, through tokio-rustls, Edge’s protocol services | Direction |
+| Test certificates | rcgen 0.13, in tests only; 0.14 would add a second `base64` | Direction |
 | Serialization | serde and JSON for the internal Compute API | Direction |
 | Errors | thiserror in libraries, anyhow in services | Direction |
 | Logging and tracing | tracing, tracing-subscriber | Direction |
@@ -101,6 +102,7 @@ Constraints:
 | Backups | Consistent instance snapshots and message manifests | Candidate |
 | Packaging | OCI images, multi-stage builds | Candidate |
 | CI | GitHub Actions ([checks](../CONTRIBUTING.md#checks)) | Direction |
+| JMAP conformance | `jmapio/jmap-test-suite`, pinned in [`jmap-test-suite.sh`](../deploy/docker/jmap-test-suite.sh) (unlicensed, not vendored) | Direction |
 | Local integration | Docker Compose | Direction |
 | Dependency updates | Dependabot or Renovate | Candidate |
 

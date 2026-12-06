@@ -33,8 +33,8 @@ jobs:
       - run: bun run --filter @haku/api lint
       - run: bun run --filter @haku/api typecheck
       - run: rustup toolchain install --no-self-update
-      - run: cargo build --locked --bin haku-compute
-      - name: Apply the registry migrations and provision through Compute
+      - run: cargo build --locked --bin haku-compute --bin haku-edge
+      - name: Provision through Compute, receive through Edge and read over JMAP
         run: |
           bun run --filter @haku/api db:migrate
           psql "$HAKU_REGISTRY_URL" -v ON_ERROR_STOP=1 \
@@ -48,13 +48,28 @@ jobs:
           export HAKU_SEED_MAIL_ADDRESS=seed-mail@EXAMPLE.test
           export HAKU_CONTROL_PLANE_SECRET
           HAKU_CONTROL_PLANE_SECRET=$(openssl rand -hex 32)
+          export HAKU_EDGE_SECRET
+          HAKU_EDGE_SECRET=$(openssl rand -hex 32)
+          export HAKU_EDGE_SMTP_BIND=127.0.0.1:2525
+          export HAKU_EDGE_IMAP_BIND=127.0.0.1:1143
+          export HAKU_EDGE_IMAP_TLS_BIND=127.0.0.1:1993
+          export HAKU_EDGE_HOSTNAME=mx.example.test
+          export HAKU_EDGE_JMAP_BIND=127.0.0.1:8080
+          export HAKU_EDGE_JMAP_ORIGIN=https://127.0.0.1:8080
+          export HAKU_TLS_CERTIFICATE="$RUNNER_TEMP/chain.pem"
+          export HAKU_TLS_KEY="$RUNNER_TEMP/key.pem"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
+            -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test,IP:127.0.0.1 \
+            -keyout "$HAKU_TLS_KEY" -out "$HAKU_TLS_CERTIFICATE"
           export HAKU_SEED_MAIL_PASSWORD
           HAKU_SEED_MAIL_PASSWORD=$(openssl rand -hex 32)
 
           HAKU_REGISTRY_URL=postgres://compute_reader@127.0.0.1:5432/postgres \
             target/debug/haku-compute &
           compute_pid=$!
-          trap 'kill "$compute_pid"' EXIT
+          target/debug/haku-edge &
+          edge_pid=$!
+          trap 'kill "$compute_pid" "$edge_pid"' EXIT
           status=$(curl --silent --show-error --retry 10 --retry-connrefused \
             --retry-delay 1 --max-time 2 --output /dev/null --write-out '%{http_code}' \
             --request POST "$HAKU_COMPUTE_URL/internal/mail-accounts")
@@ -74,4 +89,123 @@ jobs:
               [(address, digest)] = db.execute("SELECT address, password_hash FROM mail_accounts")
               assert address == "seed-mail@example.test"
               assert digest.startswith("$argon2id$")
+          PYTHON
+          python3 - <<'PYTHON'
+          import os
+          import smtplib
+          import ssl
+          import sqlite3
+          import time
+          from pathlib import Path
+
+          for attempt in range(20):
+              try:
+                  smtp = smtplib.SMTP("127.0.0.1", 2525, timeout=10)
+                  break
+              except ConnectionRefusedError:
+                  time.sleep(0.5)
+          else:
+              raise SystemExit("Edge did not start")
+          message = b"From: <sender@outside.example>\r\nSubject: Hello\r\nMessage-ID: <1@outside.example>\r\n\r\nDelivered by SMTP\r\n"
+          with smtp:
+              smtp.ehlo("client.example")
+              assert smtp.has_extn("starttls")
+              tls = ssl.create_default_context(cafile=os.environ["HAKU_TLS_CERTIFICATE"])
+              smtp.starttls(context=tls)
+              smtp.ehlo("client.example")
+              assert not smtp.has_extn("starttls")
+              smtp.mail("sender@outside.example")
+              assert smtp.rcpt("nobody@example.test")[0] == 550
+              assert smtp.rcpt("someone@elsewhere.example")[0] == 550
+              assert smtp.rcpt("seed-mail@example.test")[0] == 250
+              assert smtp.data(message)[0] == 250
+
+          path = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / (os.environ["HAKU_SEED_INSTANCE_ID"] + ".sqlite3")
+          with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+              [(uid, name, key, change)] = db.execute(
+                  "SELECT mm.uid, mb.name, m.message_object, a.change_counter"
+                  " FROM mailbox_messages mm JOIN mailboxes mb ON mb.id = mm.mailbox_id"
+                  " JOIN messages m ON m.id = mm.message_id"
+                  " JOIN mail_accounts a ON a.id = m.mail_account_id"
+              )
+              assert (uid, name, change) == (1, "INBOX", 1)
+          stored = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / os.environ["HAKU_SEED_INSTANCE_ID"] / key
+          stored_bytes = stored.read_bytes()
+          assert stored_bytes.startswith(b"Received:")
+          assert b"\r\nAuthentication-Results:" in stored_bytes
+          assert stored_bytes.endswith(message)
+          PYTHON
+          python3 - <<'PYTHON'
+          import base64
+          import json
+          import os
+          import ssl
+          import urllib.error
+          import urllib.request
+
+          origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+          tls = ssl.create_default_context(cafile=os.environ["HAKU_TLS_CERTIFICATE"])
+          credentials = "seed-mail@example.test:" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
+          authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
+
+          def call(url, body=None, authorization=authorization):
+              request = urllib.request.Request(url, data=body, method="POST" if body else "GET")
+              request.add_header("Authorization", authorization)
+              if body:
+                  request.add_header("Content-Type", "application/json")
+              with urllib.request.urlopen(request, timeout=30, context=tls) as response:
+                  return response.read()
+
+          try:
+              call(origin + "/.well-known/jmap", authorization="Basic " + base64.b64encode(b"seed-mail@example.test:wrong").decode())
+              raise SystemExit("a wrong password was accepted")
+          except urllib.error.HTTPError as error:
+              assert error.code == 401
+
+          session = json.loads(call(origin + "/.well-known/jmap"))
+          account = session["primaryAccounts"]["urn:ietf:params:jmap:mail"]
+          assert sorted(session["capabilities"]) == ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"]
+          request = {
+              "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+              "methodCalls": [
+                  ["Mailbox/get", {"accountId": account}, "m"],
+                  ["Email/query", {"accountId": account}, "q"],
+                  ["Email/get", {"accountId": account, "properties": ["subject", "blobId", "mailboxIds"],
+                                 "#ids": {"resultOf": "q", "name": "Email/query", "path": "/ids"}}, "g"],
+              ],
+          }
+          responses = json.loads(call(session["apiUrl"], json.dumps(request).encode()))["methodResponses"]
+          [inbox] = responses[0][1]["list"]
+          assert (inbox["role"], inbox["totalEmails"]) == ("inbox", 1)
+          [email] = responses[2][1]["list"]
+          assert email["subject"] == "Hello"
+          assert email["mailboxIds"] == {inbox["id"]: True}
+          download = session["downloadUrl"].replace("{accountId}", account).replace("{blobId}", email["blobId"]) \
+              .replace("{name}", "message.eml").replace("{type}", "message/rfc822")
+          blob = call(download)
+          assert blob.startswith(b"Received:")
+          assert b"\r\nAuthentication-Results:" in blob
+          assert b"From: <sender@outside.example>" in blob
+          PYTHON
+
+          # Edge keeps delivering to a cached address while PostgreSQL is down,
+          # even after a refresh marks its cached routes as expired.
+          docker stop "${{ job.services.postgres.id }}"
+          kill -HUP "$edge_pid"
+          python3 - <<'PYTHON'
+          import os
+          import smtplib
+          import sqlite3
+          from pathlib import Path
+
+          with smtplib.SMTP("127.0.0.1", 2525, timeout=10) as smtp:
+              smtp.ehlo("client.example")
+              smtp.mail("sender@outside.example")
+              assert smtp.rcpt("unseen@example.test")[0] == 451
+              assert smtp.rcpt("seed-mail@example.test")[0] == 250
+              assert smtp.data(b"Subject: During the outage\r\n\r\nHello\r\n")[0] == 250
+
+          path = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / (os.environ["HAKU_SEED_INSTANCE_ID"] + ".sqlite3")
+          with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+              assert db.execute("SELECT max(uid) FROM mailbox_messages").fetchone() == (2,)
           PYTHON

@@ -20,10 +20,9 @@ coverage
 *.pem
 
 # Secrets
-!.env.example
 .dev.vars
 .env*
-.env
+!.env.example
 
 # AI
 .claude/

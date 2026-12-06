@@ -17,6 +17,8 @@ Start Compute in another terminal. Its PostgreSQL role needs `SELECT` on
 | `HAKU_COMPUTE_BIND` | Private listener address, for example `127.0.0.1:8081` |
 | `HAKU_INSTANCE_DIRECTORY` | Path to a private, persistent data directory writable by Compute |
 | `HAKU_CONTROL_PLANE_SECRET` | Shared random token, generated with `openssl rand -hex 32` |
+| `HAKU_EDGE_SECRET` | Edge's own random token, generated the same way |
+| `HAKU_MAX_MESSAGE_SIZE` | Optional; largest message in octets, 25 MB by default |
 
 ```sh
 cargo run --bin haku-compute
@@ -43,3 +45,44 @@ instance database on first use. If Compute is unavailable after the registry
 write, rerun with the same instance and address once it is available. The seed
 keeps the original password on retries and rejects domains owned by another
 instance.
+
+## Receive a message
+
+Start Edge in another terminal with the same `HAKU_EDGE_SECRET` as Compute.
+
+| Edge setting | Value |
+| --- | --- |
+| `HAKU_EDGE_SMTP_BIND` | SMTP listener address, for example `127.0.0.1:2525` |
+| `HAKU_EDGE_IMAP_TLS_BIND` | Implicit TLS IMAP listener address, for example `127.0.0.1:1993` |
+| `HAKU_EDGE_IMAP_BIND` | IMAP listener address, for example `127.0.0.1:1143` |
+| `HAKU_EDGE_JMAP_BIND` | JMAP HTTP listener address, for example `127.0.0.1:8080` |
+| `HAKU_EDGE_JMAP_ORIGIN` | Public JMAP origin, for example `https://mx.example.com` |
+| `HAKU_EDGE_HOSTNAME` | The name Edge announces, for example `mx.example.test` |
+| `HAKU_COMPUTE_URL` | Private HTTP origin of Compute |
+| `HAKU_EDGE_SECRET` | Same token as Compute |
+| `HAKU_MAX_MESSAGE_SIZE` | Optional; the same limit as Compute |
+| `HAKU_TLS_CERTIFICATE` | PEM certificate chain for the deployment's shared hostnames |
+| `HAKU_TLS_KEY` | PEM private key of that certificate |
+
+For local testing, a self-signed pair will do:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 30 \
+  -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test \
+  -keyout key.pem -out chain.pem
+```
+
+```sh
+cargo run --bin haku-edge
+```
+
+Mail sent over SMTP to the seed address is stored in its INBOX. Compute keeps
+the message object under `messages/` in `HAKU_INSTANCE_DIRECTORY`.
+
+## Read it over IMAP
+
+Sign in over implicit TLS at `HAKU_EDGE_IMAP_TLS_BIND` with the seed address and password. Use a hostname covered by a trusted certificate. With Himalaya:
+
+```sh
+HAKU_SEED_MAIL_PASSWORD=... scripts/himalaya-read-inbox.sh mx.example.test:1993 seed-mail@example.test Hello Hello
+```

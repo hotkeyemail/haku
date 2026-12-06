@@ -1,8 +1,13 @@
 //! Compute service for mail operations.
 
+mod access;
+mod changes;
 mod config;
+mod delivery;
+mod imap;
+mod jmap;
 
-use std::sync::Arc;
+use std::{fmt::Display, sync::Arc};
 
 use anyhow::{Context, Result};
 use argon2::{Argon2, PasswordHasher};
@@ -12,20 +17,27 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
 };
 use haku_contract::{
-    CREATE_MAIL_ACCOUNT_PATH, CreateMailAccountRequest, CreateMailAccountResponse,
+    AUTHENTICATE_MAIL_ACCOUNT_PATH, CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH,
+    CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, JMAP_API_PATH,
+    JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH, JMAP_SESSION_PATH, JMAP_UPLOAD_PATH,
+    LIST_MAILBOXES_PATH, READ_MAILBOX_PATH, READ_MESSAGE_PATH,
 };
-use haku_storage::{InstanceDatabases, InstanceId};
+use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::postgres::PgPoolOptions;
 use subtle::ConstantTimeEq;
 
 use config::Config;
 
-/// The control plane provisions this token using 32 random bytes encoded in hex.
-const CONTROL_PLANE_SECRET_LENGTH: usize = 64;
+/// How long a lookup waits for a registry connection, so an outage fails fast and Edge falls back
+/// to its routing cache.
+const REGISTRY_ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Each calling service's token is 32 random bytes encoded in hex.
+const SERVICE_SECRET_LENGTH: usize = 64;
 /// Allows a full address and a password encoded with JSON escapes.
 const CREATE_MAIL_ACCOUNT_BODY_LIMIT: usize = 16 * 1024;
 /// Limit the amount of data fed to the password hasher.
@@ -35,7 +47,14 @@ const MAIL_PASSWORD_SALT_LENGTH: usize = 16;
 
 struct Compute {
     registry: sqlx::PgPool,
+    mail_changes: tokio::sync::broadcast::Sender<InstanceId>,
     databases: InstanceDatabases,
+    message_storage: MessageStorage,
+    max_message_size: u64,
+    /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
+    stand_in_password_hash: String,
+    authenticator: haku_auth::Authenticator,
+    jmap_concurrency: jmap::ConcurrencyLimits,
 }
 
 #[tokio::main]
@@ -47,23 +66,78 @@ async fn main() -> Result<()> {
         .context("cannot create HAKU_INSTANCE_DIRECTORY")?;
     // Driver errors can include deployment credentials or connection details.
     let registry = PgPoolOptions::new()
+        .acquire_timeout(REGISTRY_ACQUIRE_TIMEOUT)
         .connect_with(config.registry)
         .await
         .map_err(|_connection_error| anyhow::anyhow!("cannot connect using HAKU_REGISTRY_URL"))?;
+    let stand_in_password_hash = stand_in_password_hash().await?;
     let compute = Arc::new(Compute {
+        mail_changes: changes::listen(registry.clone()),
         registry,
+        message_storage: MessageStorage::new(config.instance_directory.join("messages")),
         databases: InstanceDatabases::new(config.instance_directory),
+        max_message_size: config.max_message_size,
+        stand_in_password_hash,
+        authenticator: haku_auth::Authenticator::from_system()
+            .context("cannot read the system DNS configuration")?,
+        jmap_concurrency: jmap::ConcurrencyLimits::new(&jmap::LIMITS),
     });
-    let application = Router::new()
+    let control_plane = Router::new()
         .route(
             CREATE_MAIL_ACCOUNT_PATH,
-            post(create_mail_account).route_layer(middleware::from_fn_with_state(
-                config.control_plane_secret,
-                authenticate_control_plane,
-            )),
+            post(create_mail_account).layer(DefaultBodyLimit::max(CREATE_MAIL_ACCOUNT_BODY_LIMIT)),
         )
-        .layer(DefaultBodyLimit::max(CREATE_MAIL_ACCOUNT_BODY_LIMIT))
-        .with_state(compute);
+        .route_layer(middleware::from_fn_with_state(
+            config.control_plane_secret,
+            authenticate_service,
+        ));
+    let edge = Router::new()
+        .route(
+            CHECK_RECIPIENT_PATH,
+            post(delivery::check_recipient)
+                .layer(DefaultBodyLimit::max(delivery::CHECK_RECIPIENT_BODY_LIMIT)),
+        )
+        .route(DELIVER_MESSAGE_PATH, post(delivery::deliver_message))
+        .route(
+            AUTHENTICATE_MAIL_ACCOUNT_PATH,
+            post(access::authenticate).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
+        .route(
+            LIST_MAILBOXES_PATH,
+            post(access::list_mailboxes).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
+        .route(
+            READ_MAILBOX_PATH,
+            post(access::read_mailbox).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
+        .route(
+            READ_MESSAGE_PATH,
+            post(access::read_message).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),
+        )
+        .merge(imap::routes())
+        .route(JMAP_SESSION_PATH, get(jmap::session))
+        .route(JMAP_EVENT_SOURCE_PATH, get(jmap::event_source))
+        .route(
+            JMAP_API_PATH,
+            post(jmap::api).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            &format!("{JMAP_DOWNLOAD_PATH}/{{account_id}}/{{blob_id}}/{{name}}"),
+            get(jmap::download),
+        )
+        .route(
+            &format!("{JMAP_UPLOAD_PATH}/{{account_id}}"),
+            post(jmap::upload).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            &format!("{JMAP_UPLOAD_PATH}/{{account_id}}/"),
+            post(jmap::upload).layer(DefaultBodyLimit::disable()),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            config.edge_secret,
+            authenticate_service,
+        ));
+    let application = control_plane.merge(edge).with_state(compute);
 
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
@@ -73,7 +147,7 @@ async fn main() -> Result<()> {
         .context("Compute HTTP server failed")
 }
 
-async fn authenticate_control_plane(
+async fn authenticate_service(
     State(secret): State<SecretString>,
     request: Request,
     next: Next,
@@ -92,7 +166,7 @@ fn authorized(headers: &HeaderMap, secret: &SecretString) -> bool {
     else {
         return false;
     };
-    token.len() == CONTROL_PLANE_SECRET_LENGTH
+    token.len() == SERVICE_SECRET_LENGTH
         && bool::from(token.ct_eq(secret.expose_secret().as_bytes()))
 }
 
@@ -106,35 +180,64 @@ async fn create_mail_account(
     if !(1..=MAX_MAIL_PASSWORD_LENGTH).contains(&password_length) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let instance_id = sqlx::query_scalar::<_, uuid::Uuid>(
-        "SELECT instance_id FROM domain_routes WHERE domain = $1",
-    )
-    .bind(request.address.domain())
-    .fetch_optional(&compute.registry)
-    .await
-    .map_err(|_registry_error| internal_error("cannot resolve mail account domain"))?
-    .map(InstanceId::from)
-    .ok_or(StatusCode::NOT_FOUND)?;
+    let instance_id = compute
+        .route(request.address.domain())
+        .await?
+        .ok_or(StatusCode::NOT_FOUND)?;
 
     let mut salt = [0; MAIL_PASSWORD_SALT_LENGTH];
-    getrandom::fill(&mut salt)
-        .map_err(|_random_error| internal_error("cannot generate a mail credential salt"))?;
+    getrandom::fill(&mut salt).map_err(|cause| {
+        internal_error_caused_by("cannot generate a mail credential salt", cause)
+    })?;
     let password_hash =
         tokio::task::spawn_blocking(move || hash_password(&request.password, &salt))
             .await
-            .map_err(|_join_error| internal_error("mail credential hashing task failed"))?
-            .map_err(|_hash_error| internal_error("cannot hash mail credential"))?;
+            .map_err(|cause| {
+                internal_error_caused_by("mail credential hashing task failed", cause)
+            })?
+            .map_err(|cause| internal_error_caused_by("cannot hash mail credential", cause))?;
     let created = compute
         .databases
         .create_mail_account(instance_id, &request.address, &password_hash)
         .await
-        .map_err(|_storage_error| internal_error("cannot store mail account"))?;
+        .map_err(|cause| internal_error_caused_by("cannot store mail account", cause))?;
     let status = if created {
         StatusCode::CREATED
     } else {
         StatusCode::OK
     };
     Ok((status, Json(CreateMailAccountResponse { created })))
+}
+
+impl Compute {
+    /// Resolves the instance a domain is routed to in the platform registry.
+    async fn route(&self, domain: &str) -> Result<Option<InstanceId>, StatusCode> {
+        sqlx::query_scalar::<_, uuid::Uuid>(
+            "SELECT instance_id FROM domain_routes WHERE domain = $1",
+        )
+        .bind(domain)
+        .fetch_optional(&self.registry)
+        .await
+        .map(|instance| instance.map(InstanceId::from))
+        .map_err(|cause| internal_error_caused_by("cannot resolve a domain route", cause))
+    }
+}
+
+/// Hashes a random password once, to check sign-ins that name no mail account against.
+async fn stand_in_password_hash() -> Result<String> {
+    let mut password = [0; MAIL_PASSWORD_SALT_LENGTH];
+    let mut salt = [0; MAIL_PASSWORD_SALT_LENGTH];
+    getrandom::fill(&mut password).context("cannot generate a stand-in credential")?;
+    getrandom::fill(&mut salt).context("cannot generate a stand-in credential salt")?;
+    let password = SecretString::from(
+        uuid::Builder::from_random_bytes(password)
+            .into_uuid()
+            .to_string(),
+    );
+    tokio::task::spawn_blocking(move || hash_password(&password, &salt))
+        .await
+        .context("stand-in credential task failed")?
+        .map_err(|_hash_error| anyhow::anyhow!("cannot hash the stand-in credential"))
 }
 
 fn hash_password(
@@ -146,8 +249,15 @@ fn hash_password(
         .map(|hash| hash.to_string())
 }
 
+/// Logs an internal failure that has no underlying error, and returns the status to send.
 fn internal_error(message: &'static str) -> StatusCode {
     tracing::error!(message);
+    StatusCode::INTERNAL_SERVER_ERROR
+}
+
+/// Logs an internal failure with the error that caused it, and returns the status to send.
+fn internal_error_caused_by(message: &'static str, cause: impl Display) -> StatusCode {
+    tracing::error!(%cause, message);
     StatusCode::INTERNAL_SERVER_ERROR
 }
 

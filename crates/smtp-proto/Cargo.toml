@@ -1,0 +1,18 @@
+[package]
+name = "smtp-proto"
+version = "0.2.5"
+description = "Haku's copy of the smtp-proto SMTP protocol parser"
+authors = ["Stalwart Labs <hello@stalw.art>"]
+edition.workspace = true
+license = "Apache-2.0 OR MIT"
+repository.workspace = true
+publish.workspace = true
+keywords = ["smtp", "protocol", "parser"]
+categories = ["email", "parser-implementations"]
+readme = "README.md"
+
+[dependencies]
+memchr.workspace = true
+
+# Upstream code keeps its own style; only the default lints apply.
+[lints]

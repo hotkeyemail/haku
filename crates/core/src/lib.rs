@@ -3,3 +3,5 @@
 #![deny(clippy::disallowed_methods, clippy::disallowed_types)]
 
 pub mod email_address;
+pub mod message;
+pub mod thread;

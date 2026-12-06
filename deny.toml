@@ -23,7 +23,13 @@ allow = [
 [bans]
 multiple-versions = "deny"
 # Remove when tracing-attributes uses syn 3.
-skip = [{ name = "syn", version = "2", reason = "tracing-attributes requires syn 2 at build time" }]
+skip = [
+    { name = "syn", version = "2", reason = "tracing-attributes requires syn 2 at build time" },
+    # Remove when sqlx and hyper-util move to base64 0.23, which imap-types uses.
+    { name = "base64", version = "0.22", reason = "sqlx and hyper-util require base64 0.22" },
+    { name = "untrusted", version = "0.7", reason = "aws-lc-rs's ring-io, enabled through mail-auth's DNS resolver, requires untrusted 0.7" },
+    { name = "getrandom", version = "0.2", reason = "mail-auth requires getrandom 0.2 only when built for wasm32" },
+]
 deny = [
     { name = "anyhow", wrappers = ["haku-edge", "haku-compute"] },
 ]
