@@ -23,6 +23,7 @@ use mail_auth::{
 pub const DNS_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Maximum DNS responses retained by the shared resolver cache.
+/// This internal tuning bound keeps memory use finite without a deployment setting.
 pub const DNS_CACHE_SIZE: u64 = 8_192;
 
 /// The bound on all checks for one message, so a slow resolver never delays acceptance for long.
