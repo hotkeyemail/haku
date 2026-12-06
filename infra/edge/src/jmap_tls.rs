@@ -16,6 +16,8 @@ use tokio_rustls::{TlsAcceptor, server::TlsStream};
 const MAX_PENDING: usize = 128;
 /// Time allowed for a client to complete its TLS handshake.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Delay before retrying `accept` after a transient OS error (e.g. file descriptor exhaustion).
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
 
 /// Accepts TLS connections independently so a slow handshake cannot block other clients.
 pub(crate) struct JmapTlsListener {
@@ -71,7 +73,7 @@ impl Listener for JmapTlsListener {
                     Ok((stream, peer)) => self.spawn_handshake(stream, peer),
                     Err(error) => {
                         tracing::warn!(%error, "cannot accept a JMAP connection");
-                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
                     }
                 }
             }
