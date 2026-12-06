@@ -6,6 +6,7 @@ mod config;
 mod delivery;
 mod imap;
 mod jmap;
+mod routing;
 
 use std::{fmt::Display, sync::Arc};
 
@@ -23,7 +24,8 @@ use haku_contract::{
     AUTHENTICATE_MAIL_ACCOUNT_PATH, CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH,
     CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, JMAP_API_PATH,
     JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH, JMAP_SESSION_PATH, JMAP_UPLOAD_PATH,
-    LIST_MAILBOXES_PATH, READ_MAILBOX_PATH, READ_MESSAGE_PATH,
+    LIST_MAILBOXES_PATH, READ_MAILBOX_PATH, READ_MESSAGE_PATH, REMOVE_MAIL_ACCOUNT_PATH,
+    ROUTING_CHANGES_PATH, RemoveMailAccountRequest,
 };
 use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
 use secrecy::{ExposeSecret, SecretString};
@@ -47,6 +49,7 @@ const MAIL_PASSWORD_SALT_LENGTH: usize = 16;
 
 struct Compute {
     registry: sqlx::PgPool,
+    routing_revision: tokio::sync::watch::Sender<uuid::Uuid>,
     mail_changes: tokio::sync::broadcast::Sender<InstanceId>,
     databases: InstanceDatabases,
     message_storage: MessageStorage,
@@ -72,11 +75,17 @@ async fn main() -> Result<()> {
         .await
         .map_err(|_connection_error| anyhow::anyhow!("cannot connect using HAKU_REGISTRY_URL"))?;
     let stand_in_password_hash = stand_in_password_hash().await?;
+    let mut routing_revision = [0; 16];
+    getrandom::fill(&mut routing_revision).context("cannot generate a routing revision")?;
     let mut credential_cache_key = [0; jmap::CREDENTIAL_CACHE_KEY_LENGTH];
     getrandom::fill(&mut credential_cache_key)
         .context("cannot generate a JMAP credential cache key")?;
     let compute = Arc::new(Compute {
         credential_cache: jmap::CredentialCache::new(&credential_cache_key),
+        routing_revision: routing::listen(
+            registry.clone(),
+            uuid::Uuid::from_bytes(routing_revision),
+        ),
         mail_changes: changes::listen(registry.clone()),
         registry,
         message_storage: MessageStorage::new(config.instance_directory.join("messages")),
@@ -92,11 +101,17 @@ async fn main() -> Result<()> {
             CREATE_MAIL_ACCOUNT_PATH,
             post(create_mail_account).layer(DefaultBodyLimit::max(CREATE_MAIL_ACCOUNT_BODY_LIMIT)),
         )
+        .route(
+            REMOVE_MAIL_ACCOUNT_PATH,
+            post(remove_mail_account)
+                .layer(DefaultBodyLimit::max(delivery::CHECK_RECIPIENT_BODY_LIMIT)),
+        )
         .route_layer(middleware::from_fn_with_state(
             config.control_plane_secret,
             authenticate_service,
         ));
     let edge = Router::new()
+        .route(ROUTING_CHANGES_PATH, get(routing::changes))
         .route(
             CHECK_RECIPIENT_PATH,
             post(delivery::check_recipient)
@@ -207,11 +222,30 @@ async fn create_mail_account(
         .await
         .map_err(|cause| internal_error_caused_by("cannot store mail account", cause))?;
     let status = if created {
+        routing::account_changed(&compute).await;
         StatusCode::CREATED
     } else {
         StatusCode::OK
     };
     Ok((status, Json(CreateMailAccountResponse { created })))
+}
+
+async fn remove_mail_account(
+    State(compute): State<Arc<Compute>>,
+    Json(request): Json<RemoveMailAccountRequest>,
+) -> Result<StatusCode, StatusCode> {
+    let Some(instance_id) = compute.route(request.address.domain()).await? else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let removed = compute
+        .databases
+        .remove_mail_account(instance_id, &request.address)
+        .await
+        .map_err(|cause| internal_error_caused_by("cannot remove mail account", cause))?;
+    if removed {
+        routing::account_changed(&compute).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 impl Compute {

@@ -26,10 +26,6 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 
 **Done** means Thunderbird and Apple Mail can set up a seeded mail account over IMAP, receive a message from an outside provider and show it through IDLE without a manual refresh; aerc, with meli as a second check, does the same over JMAP. CI runs automated end-to-end tests against Docker Compose, including a Himalaya script and `jmap-test-suite` pinned to a commit with a list of expected failures. CI blocks the outside service its push tests call. Sending comes later, so the clients' outgoing server setup may need a documented workaround.
 
-Open while building it:
-
-- [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
-
 ## Before real users
 
 No deployment is offered to real users until these are done.

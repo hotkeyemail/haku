@@ -16,11 +16,11 @@ use haku_contract::{
     ListSubscribedMailboxesResponse, MAIL_AUTHORIZATION_HEADER, MAIL_FROM_HEADER,
     MOVE_MESSAGES_PATH, MailAccountAccess, MailboxMutationOutcome, MailboxMutationResponse,
     MailboxSearch, READ_MAILBOX_PATH, READ_MESSAGE_PATH, RECEIVED_BY_HEADER, RECEIVED_WITH_HEADER,
-    RECIPIENTS_HEADER, RENAME_MAILBOX_PATH, ReadMailboxRequest, ReadMailboxResponse,
-    ReadMessageRequest, RecipientCheck, RenameMailboxRequest, SEARCH_MAILBOX_PATH,
-    STORE_FLAGS_PATH, SUBSCRIBE_MAILBOX_PATH, SearchMailboxRequest, SearchMailboxResponse,
-    StoreFlagsRequest, StoreFlagsResponse, SubscribeMailboxRequest, TransferMessagesRequest,
-    TransferOutcome, format_recipients,
+    RECIPIENTS_HEADER, RENAME_MAILBOX_PATH, ROUTING_CHANGE_WAIT, ROUTING_CHANGES_PATH,
+    ReadMailboxRequest, ReadMailboxResponse, ReadMessageRequest, RecipientCheck,
+    RenameMailboxRequest, SEARCH_MAILBOX_PATH, STORE_FLAGS_PATH, SUBSCRIBE_MAILBOX_PATH,
+    SearchMailboxRequest, SearchMailboxResponse, StoreFlagsRequest, StoreFlagsResponse,
+    SubscribeMailboxRequest, TransferMessagesRequest, TransferOutcome, format_recipients,
 };
 use haku_core::{email_address::EmailAddress, message::Uid};
 use haku_protocol::{
@@ -80,6 +80,28 @@ impl Compute {
             url,
             secret,
         }
+    }
+
+    /// Waits for the latest routing revision, including time for the HTTP exchange.
+    pub(crate) async fn routing_revision(
+        &self,
+        since: Option<uuid::Uuid>,
+    ) -> Result<uuid::Uuid, reqwest::Error> {
+        let mut endpoint = self.endpoint(ROUTING_CHANGES_PATH);
+        if let Some(since) = since {
+            endpoint
+                .query_pairs_mut()
+                .append_pair("since", &since.to_string());
+        }
+        self.client
+            .get(endpoint)
+            .timeout(ROUTING_CHANGE_WAIT + CHECK_RECIPIENT_TIMEOUT)
+            .header(AUTHORIZATION, self.authorization())
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await
     }
 
     /// Asks Compute where mail for the address goes; `None` when Compute cannot answer.

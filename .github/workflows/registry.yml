@@ -271,6 +271,69 @@ jobs:
           jmap(replacement, 401)
           PYTHON
 
+          # Warm Edge's cache before changing routes, then require each change
+          # to reach SMTP well within the one-minute cache freshness window.
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import secrets
+          import smtplib
+          import subprocess
+          import time
+          import urllib.request
+
+          domain = "routing-test.example"
+          address = "mail@" + domain
+          password = secrets.token_hex(32)
+
+          def sql(statement):
+              subprocess.run(
+                  ["psql", os.environ["HAKU_REGISTRY_URL"], "-v", "ON_ERROR_STOP=1", "-c", statement],
+                  check=True, stdout=subprocess.DEVNULL,
+              )
+
+          def recipient():
+              with smtplib.SMTP("127.0.0.1", 2525, timeout=4) as smtp:
+                  smtp.ehlo("client.example")
+                  smtp.mail("sender@outside.example")
+                  return smtp.rcpt(address)
+
+          def wait_for(expected):
+              deadline = time.monotonic() + 10
+              while time.monotonic() < deadline:
+                  status, reply = recipient()
+                  if reply.startswith(expected):
+                      return
+                  time.sleep(0.1)
+              raise AssertionError((expected, status, reply))
+
+          def update(path, data, expected):
+              request = urllib.request.Request(
+                  os.environ["HAKU_COMPUTE_URL"] + path,
+                  data=json.dumps(data).encode(),
+                  headers={
+                      "Authorization": "Bearer " + os.environ["HAKU_CONTROL_PLANE_SECRET"],
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  assert response.status == expected
+
+          assert recipient()[1].startswith(b"5.7.1")
+          sql("INSERT INTO domains (name, instance_id) VALUES "
+              f"('{domain}', '{os.environ['HAKU_SEED_INSTANCE_ID']}')")
+          wait_for(b"5.1.1")
+          update("/internal/mail-accounts", {"address": address, "password": password}, 201)
+          wait_for(b"2.1.5")
+          with smtplib.SMTP("127.0.0.1", 2525, timeout=10) as smtp:
+              smtp.ehlo("client.example")
+              smtp.sendmail("sender@outside.example", address, b"Subject: Removal test\r\n\r\nHello\r\n")
+          update("/internal/mail-accounts/remove", {"address": address}, 204)
+          wait_for(b"5.1.1")
+          sql(f"DELETE FROM domains WHERE name = '{domain}'")
+          wait_for(b"5.7.1")
+          PYTHON
+
           # Edge keeps delivering to a cached address while PostgreSQL is down,
           # even after a refresh marks its cached routes as expired.
           docker stop "${{ job.services.postgres.id }}"

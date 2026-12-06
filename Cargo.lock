@@ -763,6 +763,7 @@ dependencies = [
  "haku-protocol",
  "rcgen",
  "reqwest",
+ "rustix",
  "rustls",
  "secrecy",
  "serde",

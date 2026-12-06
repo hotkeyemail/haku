@@ -70,6 +70,11 @@ pub struct InstanceDatabases {
 #[error("could not write the mail account")]
 pub struct CreateMailAccountError(#[from] sqlx::Error);
 
+/// A mail account removal could not be completed.
+#[derive(Debug, thiserror::Error)]
+#[error("could not remove the mail account")]
+pub struct RemoveMailAccountError(#[from] sqlx::Error);
+
 /// A mail account could not be looked up.
 #[derive(Debug, thiserror::Error)]
 #[error("could not read the mail account")]
@@ -149,6 +154,45 @@ impl InstanceDatabases {
         }
         transaction.commit().await?;
         Ok(created)
+    }
+
+    /// Removes the mail account and its database records in one transaction.
+    ///
+    /// Shared message objects remain available to other mail accounts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened, migrated or written.
+    pub async fn remove_mail_account(
+        &self,
+        instance_id: InstanceId,
+        address: &EmailAddress,
+    ) -> Result<bool, RemoveMailAccountError> {
+        let mut connection = self.open(instance_id).await?;
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+        let id = sqlx::query_scalar::<_, String>("SELECT id FROM mail_accounts WHERE address = ?")
+            .bind(address.as_str())
+            .fetch_optional(&mut *transaction)
+            .await?;
+        if let Some(id) = &id {
+            for sql in [
+                "DELETE FROM mailbox_messages WHERE mailbox_id IN (SELECT id FROM mailboxes WHERE mail_account_id = ?)",
+                "DELETE FROM message_keywords WHERE message_id IN (SELECT id FROM messages WHERE mail_account_id = ?)",
+                "DELETE FROM message_headers WHERE message_id IN (SELECT id FROM messages WHERE mail_account_id = ?)",
+                "DELETE FROM message_sent_dates WHERE message_id IN (SELECT id FROM messages WHERE mail_account_id = ?)",
+                "DELETE FROM message_thread_keys WHERE mail_account_id = ?",
+                "DELETE FROM messages WHERE mail_account_id = ?",
+                "DELETE FROM mailboxes WHERE mail_account_id = ?",
+                "DELETE FROM changes WHERE mail_account_id = ?",
+                "DELETE FROM subscriptions WHERE mail_account_id = ?",
+                "DELETE FROM uploads WHERE mail_account_id = ?",
+                "DELETE FROM mail_accounts WHERE id = ?",
+            ] {
+                sqlx::query(sql).bind(id).execute(&mut *transaction).await?;
+            }
+        }
+        transaction.commit().await?;
+        Ok(id.is_some())
     }
 
     /// Returns whether the instance has a mail account with this address.
