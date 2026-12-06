@@ -38,6 +38,21 @@ needs read access to both files.
 Set `HAKU_EDGE_JMAP_ORIGIN` to the shared hostname's HTTPS origin. Forward
 JMAP traffic to the loopback JMAP port using TLS.
 
+## Prebuilt Edge and Compute
+
+CI publishes Linux amd64 images to GitHub Container Registry after pushes to
+`main`. Use the prebuilt Compose override from the repository root.
+
+```sh
+docker compose -f compose.yaml -f deploy/docker/prebuilt.compose.yaml pull compute edge
+docker compose -f compose.yaml -f deploy/docker/prebuilt.compose.yaml up --build --detach
+```
+
+Set `HAKU_IMAGE_TAG` to a published commit SHA to pin both images. Use the same
+revision of the checkout for the registry migrations and deployment files.
+GitHub requires a registry login when the packages are private. Compose still
+builds the Bun image that runs the migrations and seed.
+
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project
