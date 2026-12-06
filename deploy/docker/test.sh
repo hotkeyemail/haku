@@ -19,18 +19,21 @@ export HAKU_SEED_MAIL_ADDRESS=seed-mail@example.test
 export HAKU_SMTP_PORT=${HAKU_SMTP_PORT:-2525}
 
 export HAKU_IMAP_PORT=${HAKU_IMAP_PORT:-1143}
+export HAKU_IMAPS_PORT=${HAKU_IMAPS_PORT:-1993}
 export HAKU_JMAP_PORT=${HAKU_JMAP_PORT:-8080}
-export HAKU_EDGE_JMAP_ORIGIN=http://127.0.0.1:$HAKU_JMAP_PORT
+export HAKU_EDGE_JMAP_ORIGIN=https://127.0.0.1:$HAKU_JMAP_PORT
 HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem"; rmdir "$HAKU_TLS_DIRECTORY"' EXIT
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
-  -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test \
+  -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test,IP:127.0.0.1 \
   -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
   -out "$HAKU_TLS_DIRECTORY/chain.pem"
 # The test key is ephemeral and Edge runs as a non-root container user.
 chmod 755 "$HAKU_TLS_DIRECTORY"
 chmod 644 "$HAKU_TLS_DIRECTORY/key.pem"
+export SSL_CERT_FILE="$HAKU_TLS_DIRECTORY/chain.pem"
+export NODE_EXTRA_CA_CERTS="$HAKU_TLS_DIRECTORY/chain.pem"
 docker compose up --build --detach
 # The seed runs once Compute is up; wait for it to finish.
 docker compose wait seed >/dev/null
@@ -43,6 +46,7 @@ import imaplib
 import json
 import os
 import smtplib
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -71,6 +75,7 @@ with urllib.request.urlopen(request, timeout=10) as events:
     assert json.loads(events.readline().removeprefix(b"data: ")) == {"interval": 1}
     assert events.readline() == b"\n"
     with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) as imap:
+        imap.starttls(ssl_context=ssl._create_unverified_context())
         assert imap.login(os.environ["HAKU_SEED_MAIL_ADDRESS"], os.environ["HAKU_SEED_MAIL_PASSWORD"])[0] == "OK"
         assert imap.select("INBOX") == ("OK", [b"0"])
         imap.send(b"idle-test IDLE\r\n")
@@ -110,7 +115,15 @@ with urllib.request.urlopen(request, timeout=10) as replay:
 
 PYTHON
 
-scripts/himalaya-read-inbox.sh "127.0.0.1:$HAKU_IMAP_PORT" "$HAKU_SEED_MAIL_ADDRESS" Hello Hello
+python3 - <<'PYTHON'
+import imaplib, os, ssl
+with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) as imap:
+    imap.starttls(ssl_context=ssl._create_unverified_context())
+    imap.login(os.environ["HAKU_SEED_MAIL_ADDRESS"], os.environ["HAKU_SEED_MAIL_PASSWORD"])
+    imap.select("INBOX")
+    status, messages = imap.fetch("1", "(RFC822)")
+    assert status == "OK" and b"Subject: Hello" in messages[0][1] and b"Hello" in messages[0][1]
+PYTHON
 
 python3 - <<'PYTHON'
 import base64
@@ -137,6 +150,7 @@ bad_authorization = "Basic " + base64.b64encode((address + ":wrong").encode()).d
 for _ in range(2):
     assert_jmap_sign_in_rejected(bad_authorization)
 with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) as imap:
+    imap.starttls(ssl_context=ssl._create_unverified_context())
     for _ in range(3):
         try:
             imap.login(address, "wrong")

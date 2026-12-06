@@ -347,6 +347,8 @@ pub enum Event {
     AppendMessage(AppendRequest),
     /// The session waits for [`Session::mailbox_searched`].
     SearchMailbox(SearchRequest),
+    /// Upgrade the connection to TLS before processing more input.
+    StartTls,
     /// The host closes the connection after writing earlier replies.
     Close,
 }
@@ -360,6 +362,7 @@ pub struct Session {
     state: State,
     selected: Option<Selected>,
     authenticated: bool,
+    secured: bool,
 }
 
 #[derive(Debug)]
@@ -474,6 +477,7 @@ enum State {
         uid: bool,
     },
     Idle(String),
+    AwaitingTls,
     Closed,
 }
 
@@ -524,13 +528,44 @@ impl Session {
             state: State::Command,
             selected: None,
             authenticated: false,
+            secured: true,
+        }
+    }
+
+    /// Starts a plaintext session requiring TLS before authentication.
+    #[must_use]
+    pub fn plaintext(max_message_size: u64) -> Self {
+        let mut session = Self::with_max_message_size(max_message_size);
+        session.secured = false;
+        session
+    }
+
+    /// Completes a TLS upgrade and discards buffered plaintext.
+    pub fn tls_started(&mut self) {
+        if matches!(self.state, State::AwaitingTls) {
+            self.fragmentizer =
+                Fragmentizer::new(self.max_message_size.saturating_add(MAX_COMMAND_SIZE));
+            self.secured = true;
+            self.state = State::Command;
+        }
+    }
+
+    fn capabilities(&self) -> &'static str {
+        if self.secured {
+            CAPABILITIES
+        } else {
+            "IMAP4rev1 STARTTLS LOGINDISABLED IDLE MOVE"
         }
     }
 
     /// Returns the greeting to write when the connection opens.
     #[must_use]
     pub fn greeting(&self) -> Vec<u8> {
-        format!("* OK [CAPABILITY {CAPABILITIES}] Haku IMAP ready\r\n").into_bytes()
+        format!(
+            "* OK [CAPABILITY {}] Haku IMAP ready\r\n",
+            self.capabilities()
+        )
+        .into_bytes()
     }
 
     /// Adds bytes read from the client.
@@ -561,6 +596,7 @@ impl Session {
                 | State::AwaitingExpunge { .. }
                 | State::AwaitingAppend { .. }
                 | State::AwaitingSearch { .. }
+                | State::AwaitingTls
                 | State::Closed => false,
             };
             if !progressed {
@@ -1086,6 +1122,7 @@ impl Session {
             | State::AwaitingAppend { .. }
             | State::AwaitingSearch { .. }
             | State::Idle(_)
+            | State::AwaitingTls
             | State::Closed => FetchResponse::default(),
         }
     }
@@ -1181,6 +1218,7 @@ impl Session {
                 | State::AwaitingExpunge { .. }
                 | State::AwaitingAppend { .. }
                 | State::AwaitingSearch { .. }
+                | State::AwaitingTls
                 | State::Closed => self.read_command(),
             }
         }
@@ -1293,6 +1331,7 @@ impl Session {
     fn execute(&mut self, tag: &str, command: Command<'_>) {
         match command.body {
             CommandBody::Capability => self.execute_capability(tag),
+            CommandBody::StartTLS => self.start_tls(tag),
             CommandBody::Noop => self.noop(tag),
             CommandBody::Idle => self.idle(tag),
             CommandBody::Logout => self.execute_logout(tag),
@@ -1386,8 +1425,18 @@ impl Session {
         }
     }
 
+    fn start_tls(&mut self, tag: &str) {
+        if self.secured || self.authenticated {
+            self.reply(format!("{tag} BAD STARTTLS unavailable"));
+        } else {
+            self.reply(format!("{tag} OK Begin TLS negotiation"));
+            self.state = State::AwaitingTls;
+            self.events.push_back(Event::StartTls);
+        }
+    }
+
     fn execute_capability(&mut self, tag: &str) {
-        self.reply(format!("* CAPABILITY {CAPABILITIES}"));
+        self.reply(format!("* CAPABILITY {}", self.capabilities()));
         self.reply(format!("{tag} OK CAPABILITY completed"));
     }
 
@@ -1398,7 +1447,9 @@ impl Session {
     }
 
     fn execute_login(&mut self, tag: &str, username: &AString<'_>, password: &AString<'_>) {
-        if self.require(tag, Access::NotAuthenticated) {
+        if !self.secured {
+            self.reply(format!("{tag} NO [PRIVACYREQUIRED] TLS required"));
+        } else if self.require(tag, Access::NotAuthenticated) {
             self.login(tag, username, password);
         }
     }
@@ -1409,7 +1460,9 @@ impl Session {
         mechanism: &AuthMechanism<'_>,
         initial_response: Option<Vec<u8>>,
     ) {
-        if self.require(tag, Access::NotAuthenticated) {
+        if !self.secured {
+            self.reply(format!("{tag} NO [PRIVACYREQUIRED] TLS required"));
+        } else if self.require(tag, Access::NotAuthenticated) {
             self.start_authenticate(tag, mechanism, initial_response);
         }
     }

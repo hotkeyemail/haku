@@ -6,8 +6,6 @@
 //!
 //! [ADR 0012]: ../../../docs/adr/0012-jmap-cors-allows-any-origin.md
 
-use std::net::SocketAddr;
-
 use axum::{
     Router,
     body::{Body, Bytes},
@@ -69,7 +67,7 @@ pub(crate) fn router(compute: Compute, origin: HeaderValue, limits: SignInLimits
 
 async fn limit_sign_in(
     State(limits): State<SignInLimits>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ConnectInfo(crate::jmap_tls::Peer(peer)): ConnectInfo<crate::jmap_tls::Peer>,
     request: Request,
     next: Next,
 ) -> Response {
@@ -299,11 +297,58 @@ mod tests {
         tokio::spawn(async move {
             axum::serve(
                 listener,
-                application.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                application.into_make_service_with_connect_info::<crate::jmap_tls::Peer>(),
             )
             .await
         });
         Ok((url, seen))
+    }
+
+    #[tokio::test]
+    async fn https_session_uses_reloaded_certificate() -> anyhow::Result<()> {
+        use crate::tls::{
+            Certificates,
+            testing::{TestCertificate, connect},
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let compute_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let compute_url = format!("http://{}", compute_listener.local_addr()?).parse()?;
+        let compute_app = Router::new().route(JMAP_SESSION_PATH, get(|| async { "session" }));
+        tokio::spawn(async move { axum::serve(compute_listener, compute_app).await });
+        let directory = tempfile::tempdir()?;
+        let old = TestCertificate::generate()?;
+        let certificates = Certificates::load(old.write(directory.path())?)?;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let application = super::router(
+            Compute::new(compute_url, SecretString::from("0".repeat(64))),
+            HeaderValue::from_static("https://mail.example.test"),
+            crate::sign_in::SignInLimits::default(),
+        );
+        let listener = crate::jmap_tls::JmapTlsListener::new(listener, certificates.acceptor()?);
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                application.into_make_service_with_connect_info::<crate::jmap_tls::Peer>(),
+            )
+            .await
+        });
+        let new = TestCertificate::generate()?;
+        for certificate in [&old, &new] {
+            if certificate.der == new.der {
+                new.write(directory.path())?;
+                assert!(certificates.reload()?);
+            }
+            let tcp = tokio::net::TcpStream::connect(address).await?;
+            let mut stream = connect(tcp, &certificate.der).await?;
+            stream.write_all(b"GET /.well-known/jmap HTTP/1.1\r\nHost: mx.example.test\r\nAuthorization: Basic abc\r\nConnection: close\r\n\r\n").await?;
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await?;
+            assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+            assert!(response.contains("session"), "{response}");
+        }
+        Ok(())
     }
 
     #[tokio::test]

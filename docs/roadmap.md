@@ -28,11 +28,8 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 
 Open while building it:
 
-- [ ] A test that stops PostgreSQL itself and still delivers to a cached address. Edge's routing cache is built and tested against a fake registry outage, so this part of Edge's outage behavior is still unproven ([architecture](architecture.md#routing)).
 - [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
-- [ ] Health checks for Edge and Compute in Docker Compose, so the seed waits for a ready Compute instead of retrying, and published images so self-hosters need not build them ([Compose setup](../deploy/docker/README.md)).
-- [ ] TLS on the JMAP listener through Edge's shared certificate set once the listener exists ([architecture](architecture.md#routing)).
-- [ ] TLS on the IMAP listener, implicit and `STARTTLS`, with `LOGINDISABLED` until a connection is protected. Until then Edge serves IMAP in plain text and must listen on a private address ([architecture](architecture.md#imap-access)).
+- [ ] Published container images for Edge and Compute so self-hosters need not build them ([Compose setup](../deploy/docker/README.md)).
 - [ ] Stored `ENVELOPE` and `BODYSTRUCTURE`, so listing a mailbox does not read every message object. Until then Edge fetches and parses each message the listing asks about.
 - [ ] JMAP reads beyond the first slice: the Email `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.

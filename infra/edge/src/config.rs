@@ -16,6 +16,7 @@ const EDGE_SECRET_LENGTH: usize = 64;
 pub(crate) struct Config {
     pub(crate) smtp_bind: SocketAddr,
     pub(crate) imap_bind: SocketAddr,
+    pub(crate) imap_tls_bind: SocketAddr,
     pub(crate) jmap_bind: SocketAddr,
     /// The origin clients reach JMAP at, such as `https://mail.example.com`.
     pub(crate) jmap_origin: String,
@@ -34,6 +35,9 @@ impl Config {
         let imap_bind = setting("HAKU_EDGE_IMAP_BIND")?
             .parse()
             .context("HAKU_EDGE_IMAP_BIND must be a socket address")?;
+        let imap_tls_bind = setting("HAKU_EDGE_IMAP_TLS_BIND")?
+            .parse()
+            .context("HAKU_EDGE_IMAP_TLS_BIND must be a socket address")?;
         let jmap_bind = setting("HAKU_EDGE_JMAP_BIND")?
             .parse()
             .context("HAKU_EDGE_JMAP_BIND must be a socket address")?;
@@ -72,6 +76,7 @@ impl Config {
         Ok(Self {
             smtp_bind,
             imap_bind,
+            imap_tls_bind,
             jmap_bind,
             jmap_origin,
             hostname,

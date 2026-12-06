@@ -53,6 +53,7 @@ Start Edge in another terminal with the same `HAKU_EDGE_SECRET` as Compute.
 | Edge setting | Value |
 | --- | --- |
 | `HAKU_EDGE_SMTP_BIND` | SMTP listener address, for example `127.0.0.1:2525` |
+| `HAKU_EDGE_IMAP_TLS_BIND` | Implicit TLS IMAP listener address, for example `127.0.0.1:1993` |
 | `HAKU_EDGE_IMAP_BIND` | IMAP listener address, for example `127.0.0.1:1143` |
 | `HAKU_EDGE_JMAP_BIND` | JMAP HTTP listener address, for example `127.0.0.1:8080` |
 | `HAKU_EDGE_JMAP_ORIGIN` | Public JMAP origin, for example `https://mx.example.com` |
@@ -80,9 +81,8 @@ the message object under `messages/` in `HAKU_INSTANCE_DIRECTORY`.
 
 ## Read it over IMAP
 
-Sign in to `HAKU_EDGE_IMAP_BIND` with the seed address and password. The
-listener has no TLS yet, so keep it on a private address. With Himalaya:
+Sign in over implicit TLS at `HAKU_EDGE_IMAP_TLS_BIND` with the seed address and password. Use a hostname covered by a trusted certificate. With Himalaya:
 
 ```sh
-HAKU_SEED_MAIL_PASSWORD=... scripts/himalaya-read-inbox.sh 127.0.0.1:1143 seed-mail@example.test Hello Hello
+HAKU_SEED_MAIL_PASSWORD=... scripts/himalaya-read-inbox.sh mx.example.test:1993 seed-mail@example.test Hello Hello
 ```

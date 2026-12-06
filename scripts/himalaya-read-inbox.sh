@@ -12,7 +12,7 @@ trap 'rm -f "$config"' EXIT
 cat >"$config" <<TOML
 [accounts.haku]
 default = true
-imap.server = "imap://$server"
+imap.server = "imaps://$server"
 imap.sasl.plain.username = "$address"
 imap.sasl.plain.password.command = ["printenv", "HAKU_SEED_MAIL_PASSWORD"]
 TOML

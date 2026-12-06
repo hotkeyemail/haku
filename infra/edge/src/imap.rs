@@ -13,6 +13,8 @@ use tokio::{
     time::{Instant, sleep, timeout_at},
 };
 
+use tokio_rustls::TlsAcceptor;
+
 use crate::{compute::Compute, sign_in::SignInLimits};
 
 /// How long Edge waits for the client; RFC 3501 section 5.4 asks for at least 30 minutes.
@@ -35,29 +37,55 @@ pub(crate) async fn serve<S>(
     client: IpAddr,
     limits: &SignInLimits,
     max_message_size: u64,
+    tls: &TlsAcceptor,
+    implicit: bool,
 ) -> std::io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let mut session = Session::with_max_message_size(max_message_size);
-    stream.write_all(&session.greeting()).await?;
+    if implicit {
+        let mut stream = tls.accept(stream).await?;
+        let mut session = Session::with_max_message_size(max_message_size);
+        stream.write_all(&session.greeting()).await?;
+        converse(&mut stream, &mut session, compute, client, limits).await?;
+        stream.shutdown().await?;
+    } else {
+        let mut session = Session::plaintext(max_message_size);
+        stream.write_all(&session.greeting()).await?;
+        if converse(&mut stream, &mut session, compute, client, limits).await? {
+            let mut stream = tls.accept(stream).await?;
+            session.tls_started();
+            converse(&mut stream, &mut session, compute, client, limits).await?;
+            stream.shutdown().await?;
+        }
+    }
+    Ok(())
+}
+
+/// Returns true if the client requested a TLS upgrade.
+async fn converse<S>(
+    stream: &mut S,
+    session: &mut Session,
+    compute: &Compute,
+    client: IpAddr,
+    limits: &SignInLimits,
+) -> std::io::Result<bool>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let mut access: Option<MailAccountAccess> = None;
     let mut buffer = vec![0; READ_BUFFER_SIZE];
     let sign_in_scope = (client, limits);
     let mut deadline = Instant::now() + READ_TIMEOUT;
     loop {
         while let Some(event) = session.next_event() {
-            if handle(
-                event,
-                &mut stream,
-                &mut session,
-                &mut access,
-                compute,
-                sign_in_scope,
-            )
-            .await?
-            {
-                return stream.flush().await;
+            if matches!(event, Event::StartTls) {
+                stream.flush().await?;
+                return Ok(true);
+            }
+            if handle(event, stream, session, &mut access, compute, sign_in_scope).await? {
+                stream.flush().await?;
+                return Ok(false);
             }
         }
         stream.flush().await?;
@@ -76,11 +104,12 @@ where
             Ok(read) => read?,
             Err(_elapsed) => {
                 stream.write_all(b"* BYE Idle too long\r\n").await?;
-                return stream.flush().await;
+                stream.flush().await?;
+                return Ok(false);
             }
         };
         if read == 0 {
-            return Ok(());
+            return Ok(false);
         }
         deadline = Instant::now() + READ_TIMEOUT;
         session.receive(&buffer[..read]);
@@ -120,6 +149,7 @@ where
             session.authenticated(sign_in(compute, credentials, access, client, limits).await);
         }
         Event::Close => return Ok(true),
+        Event::StartTls => unreachable!("handled before dispatch"),
         Event::ListMailboxes
         | Event::ListSubscribedMailboxes
         | Event::ReadMailbox(_)
@@ -196,6 +226,7 @@ where
         | Event::ExpungeMailbox(_)
         | Event::AppendMessage(_)
         | Event::SearchMailbox(_)
+        | Event::StartTls
         | Event::Close => {}
     }
     Ok(())
@@ -249,6 +280,7 @@ where
         | Event::DeleteMailbox(_)
         | Event::RenameMailbox { .. }
         | Event::SubscribeMailbox { .. }
+        | Event::StartTls
         | Event::Close => {}
     }
     Ok(())
@@ -273,7 +305,7 @@ fn reject_without_access(event: &Event, session: &mut Session) {
         Event::ExpungeMailbox(_) => session.mailbox_expunged(ExpungeResult::Unavailable),
         Event::AppendMessage(_) => session.message_appended(AppendResult::Unavailable),
         Event::SearchMailbox(_) => session.mailbox_searched(SearchResult::Unavailable),
-        Event::Reply(_) | Event::Authenticate(_) | Event::Close => {}
+        Event::Reply(_) | Event::Authenticate(_) | Event::StartTls | Event::Close => {}
     }
 }
 
@@ -381,7 +413,6 @@ mod tests {
     use secrecy::{ExposeSecret, SecretString};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use super::serve;
     use crate::compute::Compute;
 
     const MESSAGE: &[u8] = b"Subject: Hello\r\n\r\nHello\r\n";
@@ -457,12 +488,17 @@ mod tests {
     async fn converse(compute: Compute, script: &str) -> anyhow::Result<String> {
         let (mut client, server) = tokio::io::duplex(64 * 1024);
         let edge = tokio::spawn(async move {
-            serve(
-                server,
+            let mut server = server;
+            let mut session = haku_protocol::imap::Session::with_max_message_size(
+                haku_protocol::imap::DEFAULT_MAX_APPEND_SIZE,
+            );
+            server.write_all(&session.greeting()).await?;
+            super::converse(
+                &mut server,
+                &mut session,
                 &compute,
                 std::net::Ipv4Addr::LOCALHOST.into(),
                 &crate::sign_in::SignInLimits::default(),
-                haku_protocol::imap::DEFAULT_MAX_APPEND_SIZE,
             )
             .await
         });
@@ -471,6 +507,88 @@ mod tests {
         client.read_to_end(&mut output).await?;
         edge.await??;
         Ok(String::from_utf8(output)?)
+    }
+
+    #[tokio::test]
+    async fn tls_listeners_protect_authentication_and_reload() -> anyhow::Result<()> {
+        use crate::tls::{
+            Certificates,
+            testing::{TestCertificate, connect},
+        };
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let directory = tempfile::tempdir()?;
+        let certificate = TestCertificate::generate()?;
+        let certificates = Certificates::load(certificate.write(directory.path())?)?;
+        let acceptor = certificates.acceptor()?;
+        let compute = fake_compute().await?;
+        let (client, server) = tokio::io::duplex(65536);
+        let tls = acceptor.clone();
+        let task = tokio::spawn(async move {
+            super::serve(
+                server,
+                &compute,
+                std::net::Ipv4Addr::LOCALHOST.into(),
+                &crate::sign_in::SignInLimits::default(),
+                1024,
+                &tls,
+                false,
+            )
+            .await
+        });
+        let mut client = BufReader::new(client);
+        let mut line = String::new();
+        client.read_line(&mut line).await?;
+        assert!(line.contains("STARTTLS LOGINDISABLED"));
+        client.get_mut().write_all(b"a LOGIN mail@example.test secret\r\nb AUTHENTICATE PLAIN\r\nc STARTTLS\r\nx LOGIN mail@example.test secret\r\n").await?;
+        for expected in ["a NO", "b NO", "c OK"] {
+            line.clear();
+            client.read_line(&mut line).await?;
+            assert!(line.starts_with(expected), "{line}");
+        }
+        assert_eq!(client.buffer(), &[] as &[u8]);
+        let mut client = BufReader::new(connect(client.into_inner(), &certificate.der).await?);
+        client
+            .get_mut()
+            .write_all(b"d CAPABILITY\r\ne LOGIN mail@example.test secret\r\nf LOGOUT\r\n")
+            .await?;
+        let mut output = String::new();
+        client.read_to_string(&mut output).await?;
+        assert!(output.contains("AUTH=PLAIN"));
+        assert!(!output.contains("LOGINDISABLED"));
+        assert!(!output.contains("x OK"));
+        assert!(output.contains("e OK"), "{output}");
+        task.await??;
+
+        let replacement = TestCertificate::generate()?;
+        replacement.write(directory.path())?;
+        assert!(certificates.reload()?);
+        let compute = fake_compute().await?;
+        let (client, server) = tokio::io::duplex(65536);
+        let task = tokio::spawn(async move {
+            super::serve(
+                server,
+                &compute,
+                std::net::Ipv4Addr::LOCALHOST.into(),
+                &crate::sign_in::SignInLimits::default(),
+                1024,
+                &acceptor,
+                true,
+            )
+            .await
+        });
+        let mut client = BufReader::new(connect(client, &replacement.der).await?);
+        line.clear();
+        client.read_line(&mut line).await?;
+        assert!(line.contains("AUTH=PLAIN"));
+        client
+            .get_mut()
+            .write_all(b"a LOGIN mail@example.test secret\r\nb LOGOUT\r\n")
+            .await?;
+        output.clear();
+        client.read_to_string(&mut output).await?;
+        assert!(output.contains("a OK"), "{output}");
+        task.await??;
+        Ok(())
     }
 
     #[tokio::test]

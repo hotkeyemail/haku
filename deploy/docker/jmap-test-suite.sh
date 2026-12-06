@@ -18,8 +18,9 @@ export HAKU_SEED_INSTANCE_ID=ddd38c02-be36-4a2e-a537-b104ddebeea0
 export HAKU_SEED_MAIL_ADDRESS=seed-mail@example.test
 export HAKU_SMTP_PORT=${HAKU_SMTP_PORT:-2525}
 export HAKU_IMAP_PORT=${HAKU_IMAP_PORT:-1143}
+export HAKU_IMAPS_PORT=${HAKU_IMAPS_PORT:-1993}
 export HAKU_JMAP_PORT=${HAKU_JMAP_PORT:-8080}
-export HAKU_EDGE_JMAP_ORIGIN=http://127.0.0.1:$HAKU_JMAP_PORT
+export HAKU_EDGE_JMAP_ORIGIN=https://127.0.0.1:$HAKU_JMAP_PORT
 
 HAKU_TLS_DIRECTORY=$(mktemp -d)
 WORK_DIR=$(mktemp -d)
@@ -33,12 +34,14 @@ cleanup() {
 trap cleanup EXIT
 
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
-  -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test \
+  -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test,IP:127.0.0.1 \
   -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
   -out "$HAKU_TLS_DIRECTORY/chain.pem"
 # The test key is ephemeral and Edge runs as a non-root container user.
 chmod 755 "$HAKU_TLS_DIRECTORY"
 chmod 644 "$HAKU_TLS_DIRECTORY/key.pem"
+export SSL_CERT_FILE="$HAKU_TLS_DIRECTORY/chain.pem"
+export NODE_EXTRA_CA_CERTS="$HAKU_TLS_DIRECTORY/chain.pem"
 
 docker compose up --build --detach
 
@@ -76,7 +79,7 @@ PYTHON
 
 cat >"$WORK_DIR/jmap-config.json" <<JSON
 {
-  "sessionUrl": "http://127.0.0.1:$HAKU_JMAP_PORT/.well-known/jmap",
+  "sessionUrl": "$HAKU_EDGE_JMAP_ORIGIN/.well-known/jmap",
   "users": {
     "primary": {
       "username": "$HAKU_SEED_MAIL_ADDRESS",

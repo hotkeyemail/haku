@@ -15,19 +15,20 @@ docker compose up --build --detach
 | `registry-roles` | Gives Compute its read-only `compute_reader` role, then exits |
 | `compute` | Mail operations; holds the `compute-data` volume with instance databases and message objects |
 | `seed` | Creates the seed instance, its domain and mail account through Compute, then exits |
-| `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), and IMAP on loopback at `HAKU_IMAP_PORT` (1143 by default), and JMAP on loopback at `HAKU_JMAP_PORT` (8080 by default) |
+| `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), IMAP STARTTLS on `HAKU_IMAP_PORT` (143 by default), implicit TLS IMAP on `HAKU_IMAPS_PORT` (993 by default), and JMAP on loopback at `HAKU_JMAP_PORT` (8080 by default) |
 
 Edge and Compute build from [`services.Dockerfile`](services.Dockerfile) into
 separate images. `migrate` and `seed` share the control plane's image, built
 from [`api.Dockerfile`](api.Dockerfile). Every setting and secret comes from the
 environment or `.env`; Compose refuses to start when a required one is missing.
+Compose waits for Compute and Edge to accept connections before running the
+seed. Health checks verify Compute's HTTP listener and all four Edge listeners.
 The one-shot services are safe to rerun, so `docker compose up` after an
 upgrade applies new migrations. The seed keeps the first password on reruns.
 
 Set `HAKU_TLS_DIRECTORY` to a directory containing `chain.pem` and `key.pem`
-for SMTP STARTTLS. Both files must be readable by the Edge container's non-root
-user (UID 65532). IMAP currently uses plaintext and is published only on the
-host's loopback interface.
+for SMTP, IMAP, and JMAP TLS. Both files must be readable by the Edge
+container's non-root user (UID 65532). IMAP authentication requires TLS.
 
 Compute listens only on the Compose network. Point the domain's MX record at the
 host and open port 25. Put the SMTP certificate chain and key in
@@ -35,15 +36,14 @@ host and open port 25. Put the SMTP certificate chain and key in
 needs read access to both files.
 
 Set `HAKU_EDGE_JMAP_ORIGIN` to the shared hostname's HTTPS origin. Forward
-`/.well-known/jmap` and `/jmap/` through a TLS-terminating reverse proxy to
-the loopback JMAP port.
+JMAP traffic to the loopback JMAP port using TLS.
 
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project
 name, sends a message through Edge, waits for an IMAP IDLE update and reads
-the message with Himalaya. It then removes the containers and volumes. It
-needs Docker, OpenSSL, Python 3 and Himalaya 3.0.0.
+the message over IMAP. It then removes the containers and volumes. It
+needs Docker, OpenSSL, and Python 3.
 
 ```sh
 deploy/docker/test.sh

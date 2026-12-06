@@ -85,7 +85,7 @@ A domain is verified by at most one instance across the whole platform. Verifica
 
 Edge keeps a local cache of which domains and addresses belong to which instance, so it keeps accepting mail and IMAP logins during a short PostgreSQL outage. Routing changes, such as a domain moving to another instance, refresh the cache explicitly, and entries expire after a short time as a fallback. While PostgreSQL is unreachable, Edge uses expired entries for up to one hour and then answers with temporary errors.
 
-Every instance in a deployment uses shared hostnames for MX, IMAP and SMTP, with one certificate set. Edge loads the certificate chain and key files named by `HAKU_TLS_CERTIFICATE` and `HAKU_TLS_KEY`, refuses to start without a matching pair, and reads them again every minute. Changed files are used for new handshakes, while connections already in TLS keep theirs; files that fail to load are logged and the loaded pair stays in use. SMTP offers `STARTTLS`, and discards any plaintext the client pipelined after it. Custom hostnames for each domain and built-in ACME are on the [roadmap](roadmap.md#mail-access).
+Every instance in a deployment uses shared hostnames for MX, IMAP, SMTP and JMAP, with one certificate set. Edge loads the certificate chain and key files named by `HAKU_TLS_CERTIFICATE` and `HAKU_TLS_KEY`, refuses to start without a matching pair, and reads them again every minute. Changed files are used for new handshakes, while connections already in TLS keep theirs; files that fail to load are logged and the loaded pair stays in use. SMTP and IMAP offer `STARTTLS` and discard plaintext pipelined after it. IMAP also serves implicit TLS on `HAKU_EDGE_IMAP_TLS_BIND`; plaintext IMAP advertises `LOGINDISABLED` and requires TLS for authentication. Custom hostnames for each domain and built-in ACME are on the [roadmap](roadmap.md#mail-access).
 
 ## Inbound mail
 
@@ -133,7 +133,7 @@ The platform registry knows where each instance's data lives; the mail engine do
 
 ## JMAP access
 
-Edge passes each HTTP JMAP request whole to Compute, which authenticates it and executes it. A reverse proxy terminates HTTPS until Edge serves JMAP over TLS. JMAP parsing lives in the portable `crates/protocol`.
+Edge passes each HTTP JMAP request whole to Compute, which authenticates it and executes it. Edge terminates HTTPS using its shared certificate set. JMAP parsing lives in the portable `crates/protocol`.
 
 - Clients sign in with HTTP Basic, using the same mail account credentials as IMAP and SMTP. Other sign-in methods are on the [roadmap](roadmap.md#mail-access). Edge passes the client's `Authorization` value to Compute in its own header, and Compute checks it against the mail account in the instance its address routes to; every call reads only that mail account, and any other `accountId` gets `accountNotFound`. An address without a mail account takes as long to refuse as a wrong password.
 - Clients discover the server through `/.well-known/jmap` on the deployment's shared hostname, which serves the session itself rather than redirecting. Edge listens on `HAKU_EDGE_JMAP_BIND` and names `HAKU_EDGE_JMAP_ORIGIN` as the origin of the session's URLs. The session advertises only the Core and Mail capabilities.

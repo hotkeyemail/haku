@@ -52,6 +52,7 @@ jobs:
           HAKU_EDGE_SECRET=$(openssl rand -hex 32)
           export HAKU_EDGE_SMTP_BIND=127.0.0.1:2525
           export HAKU_EDGE_IMAP_BIND=127.0.0.1:1143
+          export HAKU_EDGE_IMAP_TLS_BIND=127.0.0.1:1993
           export HAKU_EDGE_HOSTNAME=mx.example.test
           export HAKU_EDGE_JMAP_BIND=127.0.0.1:8080
           export HAKU_EDGE_JMAP_ORIGIN=http://127.0.0.1:8080

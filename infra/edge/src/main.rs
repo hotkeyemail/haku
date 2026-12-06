@@ -4,6 +4,7 @@ mod compute;
 mod config;
 mod imap;
 mod jmap;
+mod jmap_tls;
 mod routing;
 mod sign_in;
 mod smtp;
@@ -45,34 +46,75 @@ async fn main() -> Result<()> {
     let imap = TcpListener::bind(config.imap_bind)
         .await
         .context("cannot listen on HAKU_EDGE_IMAP_BIND")?;
+    let imap_tls = TcpListener::bind(config.imap_tls_bind)
+        .await
+        .context("cannot listen on HAKU_EDGE_IMAP_TLS_BIND")?;
     let jmap_listener = TcpListener::bind(config.jmap_bind)
         .await
         .context("cannot listen on HAKU_EDGE_JMAP_BIND")?;
     let origin = HeaderValue::from_str(&config.jmap_origin)
         .context("HAKU_EDGE_JMAP_ORIGIN must be a valid header value")?;
+    let jmap_tls = tls.clone();
+    let smtp_tls = tls.clone();
     tokio::spawn(accept(
         smtp,
         "SMTP",
         move |stream, peer: std::net::SocketAddr| {
             let routes = routes.clone();
             let session = session.clone();
-            let tls = tls.clone();
+            let tls = smtp_tls.clone();
             async move { smtp::serve(stream, peer.ip().to_canonical(), session, &routes, &tls).await }
         },
     ));
     let limits = sign_in::SignInLimits::default();
     let jmap = axum::serve(
-        jmap_listener,
+        jmap_tls::JmapTlsListener::new(jmap_listener, jmap_tls),
         jmap::router(compute.clone(), origin, limits.clone())
-            .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            .into_make_service_with_connect_info::<jmap_tls::Peer>(),
     );
+    let plain_compute = compute.clone();
+    let plain_limits = limits.clone();
+    let plain_tls = tls.clone();
     tokio::spawn(accept(
         imap,
         "IMAP",
         move |stream, peer: std::net::SocketAddr| {
+            let compute = plain_compute.clone();
+            let limits = plain_limits.clone();
+            let tls = plain_tls.clone();
+            async move {
+                imap::serve(
+                    stream,
+                    &compute,
+                    peer.ip(),
+                    &limits,
+                    max_message_size,
+                    &tls,
+                    false,
+                )
+                .await
+            }
+        },
+    ));
+    tokio::spawn(accept(
+        imap_tls,
+        "IMAPS",
+        move |stream, peer: std::net::SocketAddr| {
             let compute = compute.clone();
             let limits = limits.clone();
-            async move { imap::serve(stream, &compute, peer.ip(), &limits, max_message_size).await }
+            let tls = tls.clone();
+            async move {
+                imap::serve(
+                    stream,
+                    &compute,
+                    peer.ip(),
+                    &limits,
+                    max_message_size,
+                    &tls,
+                    true,
+                )
+                .await
+            }
         },
     ));
     jmap.await.context("JMAP listener failed")?;

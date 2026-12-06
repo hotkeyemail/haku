@@ -69,6 +69,11 @@ services:
     depends_on:
       registry-roles:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck", "127.0.0.1:8081"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
     restart: unless-stopped
 
   seed:
@@ -85,9 +90,9 @@ services:
       migrate:
         condition: service_completed_successfully
       compute:
-        condition: service_started
-    # Compute may still be starting on the first attempt; the seed is safe to retry.
-    restart: on-failure:10
+        condition: service_healthy
+      edge:
+        condition: service_healthy
 
   edge:
     build:
@@ -98,6 +103,7 @@ services:
     environment:
       HAKU_EDGE_SMTP_BIND: 0.0.0.0:2525
       HAKU_EDGE_IMAP_BIND: 0.0.0.0:1143
+      HAKU_EDGE_IMAP_TLS_BIND: 0.0.0.0:1993
       HAKU_TLS_CERTIFICATE: /certificates/chain.pem
       HAKU_TLS_KEY: /certificates/key.pem
       HAKU_EDGE_JMAP_BIND: 0.0.0.0:8080
@@ -108,13 +114,19 @@ services:
       HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
     ports:
       - ${HAKU_SMTP_PORT:-25}:2525
-      - 127.0.0.1:${HAKU_IMAP_PORT:-1143}:1143
+      - ${HAKU_IMAP_PORT:-143}:1143
+      - ${HAKU_IMAPS_PORT:-993}:1993
       - 127.0.0.1:${HAKU_JMAP_PORT:-8080}:8080
     volumes:
       - ${HAKU_TLS_DIRECTORY:?set HAKU_TLS_DIRECTORY}:/certificates:ro
     depends_on:
       compute:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck", "127.0.0.1:2525", "127.0.0.1:1143", "127.0.0.1:1993", "127.0.0.1:8080"]
+      interval: 2s
+      timeout: 10s
+      retries: 30
     restart: unless-stopped
 
 volumes:

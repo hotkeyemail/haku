@@ -39,6 +39,7 @@ fn drain(session: &mut Session) -> String {
             | Event::ExpungeMailbox(_)
             | Event::AppendMessage(_)
             | Event::SearchMailbox(_)
+            | Event::StartTls
             | Event::Close) => panic!("unexpected event {other:?}"),
         }
     }
