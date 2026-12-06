@@ -1,6 +1,6 @@
 <!--
 Title: a Conventional Commit subject, such as `feat(edge): accept STARTTLS`.
-It becomes the squash commit's subject, so CI checks it.
+CI checks it. The pull request's commits are what land on `main`.
 See CONTRIBUTING.md. Keep prose brief and use the glossary's terms.
 -->
 

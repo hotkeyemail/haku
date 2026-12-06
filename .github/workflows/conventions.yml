@@ -26,7 +26,7 @@ jobs:
         run: bunx commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}"
       - name: DCO sign-off
         run: scripts/check-signoff.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
-      # The title becomes the squash commit's subject. The sign-off is
+      # The title is held to the commit format so it matches the commits. The sign-off is
       # added only so the trailer rule passes; real sign-offs are checked above.
       - name: PR title
         env:
