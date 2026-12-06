@@ -30,6 +30,7 @@ haku-contract = { path = "crates/contract" }
 haku-protocol = { path = "crates/protocol" }
 haku-storage = { path = "crates/storage" }
 # The IMAP libraries are pinned exactly: their behavior is Haku's protocol behavior.
+http-body-util = "0.1"
 imap-codec = "=2.0.0-alpha.10"
 imap-types = "=2.0.0-alpha.8"
 mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs"] }

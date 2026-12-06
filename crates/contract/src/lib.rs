@@ -50,8 +50,13 @@ pub const MAIL_FROM_HEADER: &str = "haku-mail-from";
 
 /// The header carrying the name of the Edge host that received the message.
 ///
-/// Compute records it as the `authserv-id` of the `Authentication-Results` header (RFC 8601 section 2.5).
+/// Compute records it in Edge's `Received` trace header (RFC 5321 section 4.4)
+/// and as the `authserv-id` of the `Authentication-Results` header (RFC 8601 section 2.5).
 pub const RECEIVED_BY_HEADER: &str = "haku-received-by";
+
+/// The header carrying the SMTP transmission protocol (`SMTP`, `SMTPS`, `ESMTP`, or `ESMTPS`)
+/// for Edge's `Received` trace header (RFC 5321 section 4.4 and RFC 3848).
+pub const RECEIVED_WITH_HEADER: &str = "haku-received-with";
 /// Most recipients one delivery may name, as in the SMTP session.
 pub const MAX_DELIVERY_RECIPIENTS: usize = 100;
 

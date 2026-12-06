@@ -8,7 +8,7 @@
 //! After [`Event::StartTls`] the host negotiates TLS and calls
 //! [`Session::tls_started`] before passing on any decrypted bytes.
 
-use std::{collections::VecDeque, mem};
+use std::{collections::VecDeque, fmt, mem, net::IpAddr, str::FromStr};
 
 use haku_core::email_address::EmailAddress;
 use smtp_proto::{Request, request::receiver::DataReceiver};
@@ -19,8 +19,103 @@ use smtp_proto::{Request, request::receiver::DataReceiver};
 /// this matches the line limit of the `smtp-proto` receiver.
 pub const MAX_COMMAND_LINE_LENGTH: usize = 4096;
 
+/// Maximum length of a domain name in SMTP commands and trace headers (RFC 5321 section 4.5.3.1.2).
+const MAX_DOMAIN_LEN: usize = 255;
+
 /// Recipients accepted in one transaction, the minimum RFC 5321 section 4.5.3.1.8 requires.
 pub const MAX_RECIPIENTS: usize = 100;
+
+/// The SMTP transmission protocol recorded in the `Received` header's `with` clause (RFC 3848).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TransmissionProtocol {
+    /// `HELO` over a plain connection.
+    Smtp,
+    /// `HELO` after `STARTTLS`.
+    Smtps,
+    /// `EHLO` over a plain connection.
+    Esmtp,
+    /// `EHLO` after `STARTTLS`.
+    Esmtps,
+}
+
+/// The text is not a supported SMTP transmission protocol name.
+#[derive(Debug, thiserror::Error)]
+#[error("invalid SMTP transmission protocol")]
+pub struct InvalidTransmissionProtocol;
+
+impl TransmissionProtocol {
+    /// Returns the RFC 3848 protocol token for the `Received` header's `with` clause.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Smtp => "SMTP",
+            Self::Smtps => "SMTPS",
+            Self::Esmtp => "ESMTP",
+            Self::Esmtps => "ESMTPS",
+        }
+    }
+}
+
+impl fmt::Display for TransmissionProtocol {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for TransmissionProtocol {
+    type Err = InvalidTransmissionProtocol;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "SMTP" => Ok(Self::Smtp),
+            "SMTPS" => Ok(Self::Smtps),
+            "ESMTP" => Ok(Self::Esmtp),
+            "ESMTPS" => Ok(Self::Esmtps),
+            _ => Err(InvalidTransmissionProtocol),
+        }
+    }
+}
+
+/// Formats Edge's `Received` trace header per RFC 5321 section 4.4, ending in CRLF.
+#[must_use]
+pub fn received_header(
+    helo: &str,
+    peer_ip: IpAddr,
+    received_by: &str,
+    protocol: TransmissionProtocol,
+    received_at: i64,
+) -> String {
+    let helo = sanitize_domain(helo);
+    let received_by = sanitize_domain(received_by);
+    let peer_literal = format_address_literal(peer_ip);
+    let date = mail_parser::DateTime::from_timestamp(received_at).to_rfc822();
+    format!("Received: from {helo} ({peer_literal}) by {received_by} with {protocol}; {date}\r\n")
+}
+
+/// Keeps only characters valid in a domain name or address literal so header syntax cannot break.
+fn sanitize_domain(value: &str) -> String {
+    let sanitized: String = value
+        .chars()
+        .filter(|character| {
+            character.is_ascii_alphanumeric()
+                || matches!(character, '.' | '-' | '_' | '[' | ']' | ':')
+        })
+        .take(MAX_DOMAIN_LEN)
+        .collect();
+    if sanitized.is_empty() {
+        "unknown".to_owned()
+    } else {
+        sanitized
+    }
+}
+
+/// Formats a client IP address as an RFC 5321 section 4.1.3 address literal.
+fn format_address_literal(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(address) => format!("[{address}]"),
+        IpAddr::V6(address) => format!("[IPv6:{address}]"),
+    }
+}
 
 /// Settings fixed for the life of a session.
 #[derive(Clone, Debug)]
@@ -46,6 +141,8 @@ pub enum Event {
         mail_from: String,
         /// The recipients accepted in this transaction.
         recipients: Vec<EmailAddress>,
+        /// The SMTP transmission protocol for this connection (RFC 3848).
+        protocol: TransmissionProtocol,
     },
     /// The next part of the message, unstuffed.
     MessageData(Vec<u8>),
@@ -80,6 +177,7 @@ pub struct Session {
     events: VecDeque<Event>,
     state: State,
     greeted: bool,
+    extended: bool,
     secured: bool,
     helo: String,
     mail_from: String,
@@ -122,6 +220,7 @@ impl Session {
             events: VecDeque::new(),
             state: State::Command,
             greeted: false,
+            extended: false,
             secured: false,
             helo: String::new(),
             mail_from: String::new(),
@@ -191,6 +290,7 @@ impl Session {
         self.state = State::Command;
         self.input.clear();
         self.greeted = false;
+        self.extended = false;
         self.secured = true;
         self.transaction = None;
     }
@@ -262,6 +362,7 @@ impl Session {
             Request::Ehlo { host } => self.ehlo(&host),
             Request::Helo { host } => {
                 self.greeted = true;
+                self.extended = false;
                 self.helo = host.into_owned();
                 self.transaction = None;
                 let reply = format!("250 {}", self.config.hostname);
@@ -296,6 +397,7 @@ impl Session {
 
     fn ehlo(&mut self, host: &str) {
         self.greeted = true;
+        self.extended = true;
         host.clone_into(&mut self.helo);
         self.transaction = None;
         let starttls = if self.secured { "" } else { "250-STARTTLS\r\n" };
@@ -357,11 +459,13 @@ impl Session {
             }
             Some(recipients) => {
                 let recipients = recipients.clone();
+                let protocol = self.protocol();
                 self.reply("354 Start mail input; end with <CRLF>.<CRLF>");
                 self.events.push_back(Event::MessageStarted {
                     helo: self.helo.clone(),
                     mail_from: self.mail_from.clone(),
                     recipients,
+                    protocol,
                 });
                 self.state = State::Data(Data {
                     receiver: DataReceiver::new(),
@@ -412,5 +516,14 @@ impl Session {
     fn close(&mut self) {
         self.state = State::Closed;
         self.events.push_back(Event::Close);
+    }
+
+    const fn protocol(&self) -> TransmissionProtocol {
+        match (self.extended, self.secured) {
+            (false, false) => TransmissionProtocol::Smtp,
+            (false, true) => TransmissionProtocol::Smtps,
+            (true, false) => TransmissionProtocol::Esmtp,
+            (true, true) => TransmissionProtocol::Esmtps,
+        }
     }
 }

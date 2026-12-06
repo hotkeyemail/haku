@@ -35,11 +35,8 @@ Open while building it:
 - [ ] TLS on the IMAP listener, implicit and `STARTTLS`, with `LOGINDISABLED` until a connection is protected. Until then Edge serves IMAP in plain text and must listen on a private address ([architecture](architecture.md#imap-access)).
 - [ ] Stored `ENVELOPE` and `BODYSTRUCTURE`, so listing a mailbox does not read every message object. Until then Edge fetches and parses each message the listing asks about.
 - [ ] JMAP reads beyond the first slice: the Email `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
-- [ ] Enforcing `maxConcurrentRequests` and `maxConcurrentUpload`, which the session advertises ([#27](https://github.com/hotkeyemail/haku/issues/27)).
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
-- [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4, [#25](https://github.com/hotkeyemail/haku/issues/25)).
 - [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.
-- [ ] Removing `Authentication-Results` headers a sender forged with Haku's own `authserv-id` (RFC 8601 section 5, [#26](https://github.com/hotkeyemail/haku/issues/26)).
 - [ ] ARC verification and the `iprev` check, if filtering or forwarding needs them.
 
 ## Before real users

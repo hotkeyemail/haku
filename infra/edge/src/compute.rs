@@ -15,19 +15,22 @@ use haku_contract::{
     LIST_SUBSCRIBED_MAILBOXES_PATH, ListMailboxesRequest, ListMailboxesResponse,
     ListSubscribedMailboxesResponse, MAIL_AUTHORIZATION_HEADER, MAIL_FROM_HEADER,
     MOVE_MESSAGES_PATH, MailAccountAccess, MailboxMutationOutcome, MailboxMutationResponse,
-    MailboxSearch, READ_MAILBOX_PATH, READ_MESSAGE_PATH, RECEIVED_BY_HEADER, RECIPIENTS_HEADER,
-    RENAME_MAILBOX_PATH, ReadMailboxRequest, ReadMailboxResponse, ReadMessageRequest,
-    RecipientCheck, RenameMailboxRequest, SEARCH_MAILBOX_PATH, STORE_FLAGS_PATH,
-    SUBSCRIBE_MAILBOX_PATH, SearchMailboxRequest, SearchMailboxResponse, StoreFlagsRequest,
-    StoreFlagsResponse, SubscribeMailboxRequest, TransferMessagesRequest, TransferOutcome,
-    format_recipients,
+    MailboxSearch, READ_MAILBOX_PATH, READ_MESSAGE_PATH, RECEIVED_BY_HEADER, RECEIVED_WITH_HEADER,
+    RECIPIENTS_HEADER, RENAME_MAILBOX_PATH, ReadMailboxRequest, ReadMailboxResponse,
+    ReadMessageRequest, RecipientCheck, RenameMailboxRequest, SEARCH_MAILBOX_PATH,
+    STORE_FLAGS_PATH, SUBSCRIBE_MAILBOX_PATH, SearchMailboxRequest, SearchMailboxResponse,
+    StoreFlagsRequest, StoreFlagsResponse, SubscribeMailboxRequest, TransferMessagesRequest,
+    TransferOutcome, format_recipients,
 };
 use haku_core::{email_address::EmailAddress, message::Uid};
-use haku_protocol::imap::{
-    AppendRequest, AppendResult, Credentials, ExpungeRequest, ExpungeResult, FlagUpdateMode,
-    MailboxMutationResult, MailboxRead, MailboxSnapshot, MessageSummary, SearchCriteria,
-    SearchRequest, SearchResult, StoreRequest, StoreResult, StoredFlags, SubscribedMailbox,
-    TransferRequest, TransferResult,
+use haku_protocol::{
+    imap::{
+        AppendRequest, AppendResult, Credentials, ExpungeRequest, ExpungeResult, FlagUpdateMode,
+        MailboxMutationResult, MailboxRead, MailboxSnapshot, MessageSummary, SearchCriteria,
+        SearchRequest, SearchResult, StoreRequest, StoreResult, StoredFlags, SubscribedMailbox,
+        TransferRequest, TransferResult,
+    },
+    smtp::TransmissionProtocol,
 };
 use reqwest::{
     Body, Client, Method, Url,
@@ -53,11 +56,12 @@ pub(crate) struct Compute {
     secret: SecretString,
 }
 
-/// The SMTP details sent with a message, which Compute checks SPF, DKIM and DMARC against.
+/// The SMTP details sent with a message, for trace headers and SPF, DKIM and DMARC checks.
 #[derive(Debug)]
 pub(crate) struct Envelope<'a> {
     pub(crate) client_ip: IpAddr,
     pub(crate) received_by: &'a str,
+    pub(crate) protocol: TransmissionProtocol,
     pub(crate) helo: &'a str,
     pub(crate) mail_from: &'a str,
     pub(crate) recipients: &'a [DeliveryRecipient],
@@ -117,6 +121,7 @@ impl Compute {
             .header(RECIPIENTS_HEADER, format_recipients(envelope.recipients))
             .header(CLIENT_IP_HEADER, envelope.client_ip.to_string())
             .header(RECEIVED_BY_HEADER, envelope.received_by)
+            .header(RECEIVED_WITH_HEADER, envelope.protocol.as_str())
             .header(HELO_HEADER, envelope.helo)
             .header(MAIL_FROM_HEADER, envelope.mail_from)
             .body(body);

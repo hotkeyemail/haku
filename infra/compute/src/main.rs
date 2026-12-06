@@ -54,6 +54,7 @@ struct Compute {
     /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
     stand_in_password_hash: String,
     authenticator: haku_auth::Authenticator,
+    jmap_concurrency: jmap::ConcurrencyLimits,
 }
 
 #[tokio::main]
@@ -79,6 +80,7 @@ async fn main() -> Result<()> {
         stand_in_password_hash,
         authenticator: haku_auth::Authenticator::from_system()
             .context("cannot read the system DNS configuration")?,
+        jmap_concurrency: jmap::ConcurrencyLimits::new(&jmap::LIMITS),
     });
     let control_plane = Router::new()
         .route(
@@ -117,9 +119,7 @@ async fn main() -> Result<()> {
         .route(JMAP_EVENT_SOURCE_PATH, get(jmap::event_source))
         .route(
             JMAP_API_PATH,
-            post(jmap::api).layer(DefaultBodyLimit::max(
-                usize::try_from(jmap::LIMITS.max_size_request).unwrap_or(usize::MAX),
-            )),
+            post(jmap::api).layer(DefaultBodyLimit::disable()),
         )
         .route(
             &format!("{JMAP_DOWNLOAD_PATH}/{{account_id}}/{{blob_id}}/{{name}}"),

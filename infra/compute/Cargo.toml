@@ -19,6 +19,7 @@ haku-contract.workspace = true
 haku-core.workspace = true
 haku-protocol.workspace = true
 haku-storage.workspace = true
+http-body-util.workspace = true
 mail-parser.workspace = true
 secrecy.workspace = true
 serde.workspace = true

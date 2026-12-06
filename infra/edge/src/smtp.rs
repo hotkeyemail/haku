@@ -152,6 +152,7 @@ where
             helo,
             mail_from,
             recipients,
+            protocol,
         } => {
             stream.flush().await?;
             // The session only passes on recipients that were accepted above.
@@ -168,6 +169,7 @@ where
             connection.upload = Some(routes.compute().upload(&Envelope {
                 client_ip: connection.client_ip,
                 received_by: connection.received_by,
+                protocol,
                 helo: &helo,
                 mail_from: &mail_from,
                 recipients: &recipients,
@@ -214,8 +216,8 @@ mod tests {
     };
     use haku_contract::{
         CHECK_RECIPIENT_PATH, CLIENT_IP_HEADER, CheckRecipientRequest, CheckRecipientResponse,
-        DELIVER_MESSAGE_PATH, HELO_HEADER, MAIL_FROM_HEADER, RECEIVED_BY_HEADER, RECIPIENTS_HEADER,
-        RecipientCheck,
+        DELIVER_MESSAGE_PATH, HELO_HEADER, MAIL_FROM_HEADER, RECEIVED_BY_HEADER,
+        RECEIVED_WITH_HEADER, RECIPIENTS_HEADER, RecipientCheck,
     };
     use haku_protocol::smtp::SessionConfig;
     use secrecy::SecretString;
@@ -235,10 +237,11 @@ mod tests {
     /// Each delivery's SMTP details, in the order the headers are listed, and its body.
     type Deliveries = Arc<Mutex<Vec<(Vec<String>, Vec<u8>)>>>;
 
-    const DETAIL_HEADERS: [&str; 5] = [
+    const DETAIL_HEADERS: [&str; 6] = [
         RECIPIENTS_HEADER,
         CLIENT_IP_HEADER,
         RECEIVED_BY_HEADER,
+        RECEIVED_WITH_HEADER,
         HELO_HEADER,
         MAIL_FROM_HEADER,
     ];
@@ -386,6 +389,7 @@ mod tests {
                     format!("{INSTANCE}:mail@example.test"),
                     "192.0.2.1".to_owned(),
                     "mx.example.test".to_owned(),
+                    "ESMTP".to_owned(),
                     "client.example".to_owned(),
                     "sender@outside.example".to_owned(),
                 ],
@@ -502,6 +506,7 @@ mod tests {
                     format!("{INSTANCE}:mail@example.test"),
                     "192.0.2.1".into(),
                     "mx.example.test".into(),
+                    "ESMTP".into(),
                     "client.example".into(),
                     String::new()
                 ],
@@ -589,10 +594,47 @@ mod tests {
                     format!("{INSTANCE}:mail@example.test"),
                     "192.0.2.1".into(),
                     "mx.example.test".into(),
+                    "ESMTPS".into(),
                     "client.example".into(),
                     "sender@outside.example".into()
                 ],
                 b"secret\r\n".to_vec()
+            )]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn helo_sends_smtp_protocol_to_compute() -> anyhow::Result<()> {
+        let compute = fake_compute(StatusCode::NO_CONTENT).await?;
+        let codes = converse(
+            &compute.routes,
+            &[
+                "HELO client.example\r\n",
+                "MAIL FROM:<sender@outside.example>\r\n",
+                "RCPT TO:<mail@example.test>\r\n",
+                "DATA\r\n",
+                "Subject: helo\r\n\r\nhi\r\n.\r\n",
+                "QUIT\r\n",
+            ],
+        )
+        .await?;
+        assert_eq!(codes, ["220", "250", "250", "250", "354", "250", "221"]);
+        assert_eq!(
+            *compute
+                .deliveries
+                .lock()
+                .expect("test lock is not poisoned"),
+            [(
+                vec![
+                    format!("{INSTANCE}:mail@example.test"),
+                    "192.0.2.1".into(),
+                    "mx.example.test".into(),
+                    "SMTP".into(),
+                    "client.example".into(),
+                    "sender@outside.example".into()
+                ],
+                b"Subject: helo\r\n\r\nhi\r\n".to_vec()
             )]
         );
         Ok(())

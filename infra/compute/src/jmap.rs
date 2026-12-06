@@ -5,16 +5,18 @@
 //! HTTP Basic and the mail account's credentials, then executes the request
 //! against that mail account's instance only.
 
+mod concurrency;
 mod events;
 mod methods;
 
+pub(crate) use concurrency::ConcurrencyLimits;
 pub(crate) use events::event_source;
 
 use std::sync::Arc;
 
 use axum::{
     Json,
-    body::{Body, Bytes, to_bytes},
+    body::{Body, to_bytes},
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
@@ -25,10 +27,11 @@ use haku_core::email_address::EmailAddress;
 use haku_protocol::jmap::{
     Limits,
     email::{part_content, split_blob_id},
-    request::parse_request,
+    request::{RequestError, parse_request},
     session::Session,
 };
 use haku_storage::{InstanceId, MailAccountId, MessageObjectKey};
+use http_body_util::LengthLimitError;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
@@ -41,7 +44,7 @@ use crate::{
 pub(crate) const LIMITS: Limits = Limits::DEFAULT;
 
 /// The mail account a request signed in as.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct SignedIn {
     instance_id: InstanceId,
     mail_account_id: MailAccountId,
@@ -69,9 +72,28 @@ pub(crate) async fn session(
 pub(crate) async fn api(
     State(compute): State<Arc<Compute>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Result<Response, Response> {
     let signed_in = sign_in(&compute, &headers).await?;
+    api_for(&compute, &signed_in, &headers, body).await
+}
+
+async fn api_for(
+    compute: &Compute,
+    signed_in: &SignedIn,
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<Response, Response> {
+    let _permit = compute
+        .jmap_concurrency
+        .acquire_request(signed_in.instance_id, &signed_in.mail_account_id)
+        .ok_or_else(|| {
+            limit_exceeded(
+                StatusCode::TOO_MANY_REQUESTS,
+                "maxConcurrentRequests",
+                "the request exceeds the server's maxConcurrentRequests limit",
+            )
+        })?;
     // Requiring JSON makes a cross-origin request preflight, so a page on
     // another origin cannot use a browser's remembered Basic credentials.
     let is_json = headers
@@ -79,21 +101,25 @@ pub(crate) async fn api(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
         .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"));
-    let request = if is_json {
-        parse_request(&body, &LIMITS)
-    } else {
-        Err(haku_protocol::jmap::request::RequestError::NotJson)
-    };
-    let request = match request {
+    if !is_json {
+        return Ok(problem_response(
+            StatusCode::BAD_REQUEST,
+            RequestError::NotJson.problem(),
+        ));
+    }
+    if declared_content_length(headers).is_some_and(|len| len > LIMITS.max_size_request) {
+        return Ok(problem_response(
+            StatusCode::BAD_REQUEST,
+            RequestError::Limit("maxSizeRequest").problem(),
+        ));
+    }
+    let limit = usize::try_from(LIMITS.max_size_request).unwrap_or(usize::MAX);
+    let bytes = to_bytes(body, limit.saturating_add(1))
+        .await
+        .map_err(|body_error| body_read_error(&body_error))?;
+    let request = match parse_request(&bytes, &LIMITS) {
         Ok(request) => request,
-        Err(error) => {
-            let mut response = (StatusCode::BAD_REQUEST, Json(error.problem())).into_response();
-            response.headers_mut().insert(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/problem+json"),
-            );
-            return Ok(response);
-        }
+        Err(error) => return Ok(problem_response(StatusCode::BAD_REQUEST, error.problem())),
     };
     let mail = methods::Reader {
         databases: &compute.databases,
@@ -198,10 +224,30 @@ pub(crate) async fn upload(
     body: Body,
 ) -> Result<Response, Response> {
     let signed_in = sign_in(&compute, &headers).await?;
+    upload_for(&compute, &signed_in, &account_id, &headers, body).await
+}
+
+async fn upload_for(
+    compute: &Compute,
+    signed_in: &SignedIn,
+    account_id: &str,
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<Response, Response> {
     if account_id != signed_in.mail_account_id.as_str() {
         return Err(StatusCode::NOT_FOUND.into_response());
     }
-    if declared_content_length(&headers).is_some_and(|len| len > LIMITS.max_size_upload) {
+    let _permit = compute
+        .jmap_concurrency
+        .acquire_upload(signed_in.instance_id, &signed_in.mail_account_id)
+        .ok_or_else(|| {
+            limit_exceeded(
+                StatusCode::TOO_MANY_REQUESTS,
+                "maxConcurrentUpload",
+                "the upload exceeds the server's maxConcurrentUpload limit",
+            )
+        })?;
+    if declared_content_length(headers).is_some_and(|len| len > LIMITS.max_size_upload) {
         return Err(upload_too_large());
     }
     let limit = usize::try_from(LIMITS.max_size_upload).unwrap_or(usize::MAX);
@@ -212,7 +258,7 @@ pub(crate) async fn upload(
     if size > LIMITS.max_size_upload {
         return Err(upload_too_large());
     }
-    let media_type = upload_media_type(&headers);
+    let media_type = upload_media_type(headers);
     let key = compute
         .message_storage
         .put(signed_in.instance_id, &bytes)
@@ -268,19 +314,51 @@ fn upload_media_type(headers: &HeaderMap) -> &str {
         .unwrap_or("application/octet-stream")
 }
 
-fn upload_too_large() -> Response {
-    let problem = serde_json::json!({
-        "type": "urn:ietf:params:jmap:error:limit",
-        "status": 413,
-        "detail": "the upload exceeds the server's maxSizeUpload limit",
-        "limit": "maxSizeUpload",
-    });
-    let mut response = (StatusCode::PAYLOAD_TOO_LARGE, Json(problem)).into_response();
+fn problem_response(status: StatusCode, problem: serde_json::Value) -> Response {
+    let mut response = (status, Json(problem)).into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/problem+json"),
     );
     response
+}
+
+/// Maps a failed request body read to its response.
+///
+/// A body longer than the limit gets the same `maxSizeRequest` problem as a declared
+/// oversize one. Any other read failure is logged server-side and answered without detail.
+fn body_read_error(body_error: &axum::Error) -> Response {
+    let exceeds_limit = std::error::Error::source(body_error)
+        .is_some_and(<dyn std::error::Error>::is::<LengthLimitError>);
+    if exceeds_limit {
+        return limit_exceeded(
+            StatusCode::BAD_REQUEST,
+            "maxSizeRequest",
+            "the request exceeds the server's maxSizeRequest limit",
+        );
+    }
+    tracing::warn!(error = %body_error, "JMAP request body could not be read");
+    StatusCode::BAD_REQUEST.into_response()
+}
+
+fn limit_exceeded(status: StatusCode, limit: &'static str, detail: &'static str) -> Response {
+    problem_response(
+        status,
+        serde_json::json!({
+            "type": "urn:ietf:params:jmap:error:limit",
+            "status": status.as_u16(),
+            "detail": detail,
+            "limit": limit,
+        }),
+    )
+}
+
+fn upload_too_large() -> Response {
+    limit_exceeded(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "maxSizeUpload",
+        "the upload exceeds the server's maxSizeUpload limit",
+    )
 }
 
 /// A `Content-Disposition` naming the file, with RFC 8187 encoding for any non-ASCII name.
@@ -388,16 +466,211 @@ fn basic_credentials(headers: &HeaderMap) -> Option<(EmailAddress, SecretString)
 
 #[cfg(test)]
 mod tests {
-    use axum::http::{HeaderMap, HeaderValue};
-    use haku_contract::MAIL_AUTHORIZATION_HEADER;
-    use secrecy::ExposeSecret;
+    use std::{io, sync::Arc};
 
-    use super::{attachment_disposition, basic_credentials};
+    use anyhow::Context;
+    use axum::{
+        body::{Body, Bytes, to_bytes},
+        http::{HeaderMap, HeaderValue, StatusCode, header},
+        response::Response,
+    };
+    use haku_contract::MAIL_AUTHORIZATION_HEADER;
+    use haku_core::email_address::EmailAddress;
+    use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
+    use secrecy::ExposeSecret;
+    use serde_json::Value;
+    use sqlx::postgres::PgPoolOptions;
+    use tokio::sync::{broadcast, mpsc, oneshot};
+
+    use super::{
+        ConcurrencyLimits, LIMITS, SignedIn, api_for, attachment_disposition, basic_credentials,
+        upload_for,
+    };
+    use crate::Compute;
+
+    type BodySender = mpsc::Sender<io::Result<Bytes>>;
+
+    struct TestHarness {
+        _dir: tempfile::TempDir,
+        compute: Arc<Compute>,
+        mail_account_one: SignedIn,
+        mail_account_two: SignedIn,
+        other_instance: SignedIn,
+    }
+
+    impl TestHarness {
+        async fn new() -> anyhow::Result<Self> {
+            let dir = tempfile::tempdir()?;
+            let databases = InstanceDatabases::new(dir.path().join("instances"));
+            tokio::fs::create_dir_all(dir.path().join("instances")).await?;
+            let message_storage = MessageStorage::new(dir.path().join("messages"));
+            let inst1 = InstanceId::from(uuid::Uuid::from_u128(101));
+            let inst2 = InstanceId::from(uuid::Uuid::from_u128(202));
+            let mail_account_one =
+                create_mail_account(&databases, inst1, "one@example.test").await?;
+            let mail_account_two =
+                create_mail_account(&databases, inst1, "two@example.test").await?;
+            let other_instance = create_mail_account(&databases, inst2, "one@other.test").await?;
+            let registry =
+                PgPoolOptions::new().connect_lazy("postgres://postgres@127.0.0.1:1/haku")?;
+            let (mail_changes, _) = broadcast::channel(8);
+            let compute = Arc::new(Compute {
+                registry,
+                mail_changes,
+                databases,
+                message_storage,
+                max_message_size: 1024 * 1024,
+                stand_in_password_hash: "stand-in".to_owned(),
+                authenticator: haku_auth::Authenticator::from_system()?,
+                jmap_concurrency: ConcurrencyLimits::new(&LIMITS),
+            });
+            Ok(Self {
+                _dir: dir,
+                compute,
+                mail_account_one,
+                mail_account_two,
+                other_instance,
+            })
+        }
+    }
+
+    async fn create_mail_account(
+        databases: &InstanceDatabases,
+        instance_id: InstanceId,
+        raw_address: &str,
+    ) -> anyhow::Result<SignedIn> {
+        let address: EmailAddress = raw_address.parse()?;
+        databases
+            .create_mail_account(instance_id, &address, "hash")
+            .await?;
+        let credential = databases
+            .mail_account_credential(instance_id, &address)
+            .await?
+            .context("created mail account exists")?;
+        Ok(SignedIn {
+            instance_id,
+            mail_account_id: credential.id,
+            address,
+        })
+    }
 
     fn headers(value: &'static str) -> HeaderMap {
         let mut headers = HeaderMap::new();
         headers.insert(MAIL_AUTHORIZATION_HEADER, HeaderValue::from_static(value));
         headers
+    }
+
+    fn json_headers() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        headers
+    }
+
+    fn waiting_body() -> (oneshot::Receiver<()>, BodySender, Body) {
+        let (started_tx, started_rx) = oneshot::channel();
+        let (sender, receiver) = mpsc::channel(4);
+        let stream = futures_util::stream::unfold(
+            (Some(started_tx), receiver),
+            |(mut started_tx, mut receiver)| async move {
+                if let Some(tx) = started_tx.take() {
+                    let _sent = tx.send(());
+                }
+                let item = receiver.recv().await?;
+                Some((item, (None, receiver)))
+            },
+        );
+        (started_rx, sender, Body::from_stream(stream))
+    }
+
+    fn spawn_api(
+        compute: &Arc<Compute>,
+        signed_in: &SignedIn,
+        body: Body,
+    ) -> tokio::task::JoinHandle<Result<Response, Response>> {
+        let compute = Arc::clone(compute);
+        let signed_in = signed_in.clone();
+        tokio::spawn(async move { api_for(&compute, &signed_in, &json_headers(), body).await })
+    }
+
+    fn spawn_upload(
+        compute: &Arc<Compute>,
+        signed_in: &SignedIn,
+        body: Body,
+    ) -> tokio::task::JoinHandle<Result<Response, Response>> {
+        let compute = Arc::clone(compute);
+        let signed_in = signed_in.clone();
+        let account_id = signed_in.mail_account_id.as_str().to_owned();
+        tokio::spawn(async move {
+            upload_for(&compute, &signed_in, &account_id, &HeaderMap::new(), body).await
+        })
+    }
+
+    fn unwrap_response(result: Result<Response, Response>) -> Response {
+        match result {
+            Ok(response) | Err(response) => response,
+        }
+    }
+
+    async fn read_json_response(
+        result: Result<Response, Response>,
+    ) -> anyhow::Result<(StatusCode, Option<String>, Value)> {
+        let response = unwrap_response(result);
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(ToOwned::to_owned);
+        let body = to_bytes(response.into_body(), 64 * 1024).await?;
+        let json = serde_json::from_slice(&body)?;
+        Ok((status, content_type, json))
+    }
+
+    async fn finish_api_echo(
+        sender: BodySender,
+        handle: tokio::task::JoinHandle<Result<Response, Response>>,
+    ) -> anyhow::Result<()> {
+        let payload = br#"{"using":["urn:ietf:params:jmap:core"],"methodCalls":[["Core/echo",{"ok":true},"c1"]]}"#;
+        sender
+            .send(Ok(Bytes::from_static(payload)))
+            .await
+            .map_err(|_closed| anyhow::anyhow!("body receiver closed"))?;
+        drop(sender);
+        let (status, _, body) = read_json_response(handle.await?).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["methodResponses"][0][0], "Core/echo");
+        Ok(())
+    }
+
+    async fn finish_upload_ok(
+        sender: BodySender,
+        handle: tokio::task::JoinHandle<Result<Response, Response>>,
+    ) -> anyhow::Result<()> {
+        sender
+            .send(Ok(Bytes::from_static(b"hello blob")))
+            .await
+            .map_err(|_closed| anyhow::anyhow!("body receiver closed"))?;
+        drop(sender);
+        let (status, _, body) = read_json_response(handle.await?).await?;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(body["size"], 10);
+        Ok(())
+    }
+
+    fn assert_concurrency_limit(
+        status: StatusCode,
+        content_type: Option<&str>,
+        body: &Value,
+        expected_limit: &str,
+    ) {
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(content_type, Some("application/problem+json"));
+        assert_eq!(body["type"], "urn:ietf:params:jmap:error:limit");
+        assert_eq!(body["status"], 429);
+        assert_eq!(body["limit"], expected_limit);
     }
 
     #[test]
@@ -431,5 +704,233 @@ mod tests {
             HeaderValue::from_static("message/rfc822"),
         );
         assert_eq!(super::upload_media_type(&headers), "message/rfc822");
+    }
+
+    #[tokio::test]
+    async fn api_requests_enforce_max_concurrent_requests_and_recover() -> anyhow::Result<()> {
+        let harness = TestHarness::new().await?;
+        let max_requests = usize::try_from(LIMITS.max_concurrent_requests)?;
+        let mut in_flight = Vec::with_capacity(max_requests);
+        for _ in 0..max_requests {
+            let (started, sender, body) = waiting_body();
+            let handle = spawn_api(&harness.compute, &harness.mail_account_one, body);
+            started.await?;
+            in_flight.push((sender, handle));
+        }
+
+        let overflow = api_for(
+            &harness.compute,
+            &harness.mail_account_one,
+            &json_headers(),
+            Body::from("{}"),
+        )
+        .await;
+        let (status, content_type, body) = read_json_response(overflow).await?;
+        assert_concurrency_limit(
+            status,
+            content_type.as_deref(),
+            &body,
+            "maxConcurrentRequests",
+        );
+
+        let upload_res = upload_for(
+            &harness.compute,
+            &harness.mail_account_one,
+            harness.mail_account_one.mail_account_id.as_str(),
+            &HeaderMap::new(),
+            Body::from("upload ok"),
+        )
+        .await;
+        assert_eq!(unwrap_response(upload_res).status(), StatusCode::CREATED);
+        for other in [&harness.mail_account_two, &harness.other_instance] {
+            let res = api_for(
+                &harness.compute,
+                other,
+                &json_headers(),
+                Body::from(r#"{"using":["urn:ietf:params:jmap:core"],"methodCalls":[]}"#),
+            )
+            .await;
+            assert_eq!(unwrap_response(res).status(), StatusCode::OK);
+        }
+
+        let (sender, handle) = in_flight.remove(0);
+        finish_api_echo(sender, handle).await?;
+        let (started, sender, body) = waiting_body();
+        let handle = spawn_api(&harness.compute, &harness.mail_account_one, body);
+        started.await?;
+        in_flight.push((sender, handle));
+
+        let (sender, handle) = in_flight.remove(0);
+        sender
+            .send(Ok(Bytes::from_static(b"{")))
+            .await
+            .map_err(|_closed| anyhow::anyhow!("body receiver closed"))?;
+        drop(sender);
+        let (status, _, err_body) = read_json_response(handle.await?).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(err_body["type"], "urn:ietf:params:jmap:error:notJSON");
+        let (started, sender, body) = waiting_body();
+        let handle = spawn_api(&harness.compute, &harness.mail_account_one, body);
+        started.await?;
+        in_flight.push((sender, handle));
+
+        let (sender, handle) = in_flight.remove(0);
+        sender
+            .send(Err(io::Error::other("stream aborted")))
+            .await
+            .map_err(|_closed| anyhow::anyhow!("body receiver closed"))?;
+        drop(sender);
+        assert_eq!(
+            unwrap_response(handle.await?).status(),
+            StatusCode::BAD_REQUEST
+        );
+        let (started, sender, body) = waiting_body();
+        let handle = spawn_api(&harness.compute, &harness.mail_account_one, body);
+        started.await?;
+        in_flight.push((sender, handle));
+
+        let (sender, handle) = in_flight.remove(0);
+        handle.abort();
+        let join_err = handle
+            .await
+            .err()
+            .context("aborted task should return JoinError")?;
+        assert!(join_err.is_cancelled());
+        drop(sender);
+        let (started, sender, body) = waiting_body();
+        let handle = spawn_api(&harness.compute, &harness.mail_account_one, body);
+        started.await?;
+        in_flight.push((sender, handle));
+
+        for (sender, handle) in in_flight {
+            finish_api_echo(sender, handle).await?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn streamed_request_body_over_the_limit_reports_max_size_request() -> anyhow::Result<()> {
+        let harness = TestHarness::new().await?;
+        let oversized = vec![b' '; usize::try_from(LIMITS.max_size_request)? + 1];
+        let result = api_for(
+            &harness.compute,
+            &harness.mail_account_one,
+            &json_headers(),
+            Body::from(oversized),
+        )
+        .await;
+        let (status, content_type, body) = read_json_response(result).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(content_type.as_deref(), Some("application/problem+json"));
+        assert_eq!(body["type"], "urn:ietf:params:jmap:error:limit");
+        assert_eq!(body["limit"], "maxSizeRequest");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn uploads_enforce_max_concurrent_upload_and_recover() -> anyhow::Result<()> {
+        let harness = TestHarness::new().await?;
+        let max_uploads = usize::try_from(LIMITS.max_concurrent_upload)?;
+        let mut in_flight = Vec::with_capacity(max_uploads);
+        for _ in 0..max_uploads {
+            let (started, sender, body) = waiting_body();
+            let handle = spawn_upload(&harness.compute, &harness.mail_account_one, body);
+            started.await?;
+            in_flight.push((sender, handle));
+        }
+
+        let overflow = upload_for(
+            &harness.compute,
+            &harness.mail_account_one,
+            harness.mail_account_one.mail_account_id.as_str(),
+            &HeaderMap::new(),
+            Body::from("excess"),
+        )
+        .await;
+        let (status, content_type, body) = read_json_response(overflow).await?;
+        assert_concurrency_limit(
+            status,
+            content_type.as_deref(),
+            &body,
+            "maxConcurrentUpload",
+        );
+
+        let api_res = api_for(
+            &harness.compute,
+            &harness.mail_account_one,
+            &json_headers(),
+            Body::from(r#"{"using":["urn:ietf:params:jmap:core"],"methodCalls":[]}"#),
+        )
+        .await;
+        assert_eq!(unwrap_response(api_res).status(), StatusCode::OK);
+        for other in [&harness.mail_account_two, &harness.other_instance] {
+            let res = upload_for(
+                &harness.compute,
+                other,
+                other.mail_account_id.as_str(),
+                &HeaderMap::new(),
+                Body::from("isolated upload"),
+            )
+            .await;
+            assert_eq!(unwrap_response(res).status(), StatusCode::CREATED);
+        }
+
+        let (sender, handle) = in_flight.remove(0);
+        finish_upload_ok(sender, handle).await?;
+        let (started, sender, body) = waiting_body();
+        let handle = spawn_upload(&harness.compute, &harness.mail_account_one, body);
+        started.await?;
+        in_flight.push((sender, handle));
+
+        let (sender, handle) = in_flight.remove(0);
+        sender
+            .send(Err(io::Error::other("upload aborted")))
+            .await
+            .map_err(|_closed| anyhow::anyhow!("body receiver closed"))?;
+        drop(sender);
+        assert_eq!(
+            unwrap_response(handle.await?).status(),
+            StatusCode::BAD_REQUEST
+        );
+
+        let mut oversized_headers = HeaderMap::new();
+        oversized_headers.insert(
+            header::CONTENT_LENGTH,
+            HeaderValue::from_str(&(LIMITS.max_size_upload + 1).to_string())?,
+        );
+        let oversized = upload_for(
+            &harness.compute,
+            &harness.mail_account_one,
+            harness.mail_account_one.mail_account_id.as_str(),
+            &oversized_headers,
+            Body::empty(),
+        )
+        .await;
+        let (status, _, err_body) = read_json_response(oversized).await?;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(err_body["limit"], "maxSizeUpload");
+
+        let (started, sender, body) = waiting_body();
+        let handle = spawn_upload(&harness.compute, &harness.mail_account_one, body);
+        started.await?;
+        in_flight.push((sender, handle));
+
+        let (sender, handle) = in_flight.remove(0);
+        handle.abort();
+        let join_err = handle
+            .await
+            .err()
+            .context("aborted task should return JoinError")?;
+        assert!(join_err.is_cancelled());
+        drop(sender);
+        let (started, sender, body) = waiting_body();
+        let handle = spawn_upload(&harness.compute, &harness.mail_account_one, body);
+        started.await?;
+        in_flight.push((sender, handle));
+
+        for (sender, handle) in in_flight {
+            finish_upload_ok(sender, handle).await?;
+        }
+        Ok(())
     }
 }

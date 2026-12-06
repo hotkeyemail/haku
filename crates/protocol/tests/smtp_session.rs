@@ -1,7 +1,9 @@
 //! Drive the inbound SMTP session through the events its host sees.
 
 use haku_core::email_address::EmailAddress;
-use haku_protocol::smtp::{Event, RecipientStatus, Session, SessionConfig};
+use haku_protocol::smtp::{
+    Event, RecipientStatus, Session, SessionConfig, TransmissionProtocol, received_header,
+};
 
 const LIMIT: u64 = 64;
 
@@ -62,6 +64,7 @@ fn open_transaction(session: &mut Session) {
         helo: "client.example".to_owned(),
         mail_from: "sender@outside.example".to_owned(),
         recipients: vec![address("mail@example.test")],
+        protocol: TransmissionProtocol::Esmtp,
     }));
 }
 
@@ -256,4 +259,70 @@ fn starttls_takes_no_parameters_and_needs_a_greeting() {
     let mut session = session();
     let events = feed(&mut session, "STARTTLS\r\n");
     assert_eq!(code(&replies(&events)[0]), "503");
+}
+
+#[test]
+fn session_reports_transmission_protocol_by_greeting_and_tls() {
+    let check = |greeting: &str, use_tls: bool, expected: TransmissionProtocol| {
+        let mut session = session();
+        if use_tls {
+            feed(&mut session, "EHLO client.example\r\nSTARTTLS\r\n");
+            session.tls_started();
+        }
+        feed(&mut session, &format!("{greeting}\r\nMAIL FROM:<>\r\n"));
+        feed(&mut session, "RCPT TO:<mail@example.test>\r\n");
+        session.recipient_checked(RecipientStatus::Accepted);
+        let events = feed(&mut session, "DATA\r\n");
+        assert!(events.contains(&Event::MessageStarted {
+            helo: "client.example".to_owned(),
+            mail_from: String::new(),
+            recipients: vec![address("mail@example.test")],
+            protocol: expected,
+        }));
+    };
+    check("HELO client.example", false, TransmissionProtocol::Smtp);
+    check("HELO client.example", true, TransmissionProtocol::Smtps);
+    check("EHLO client.example", false, TransmissionProtocol::Esmtp);
+    check("EHLO client.example", true, TransmissionProtocol::Esmtps);
+}
+
+#[test]
+fn received_header_formats_rfc_5321_trace_and_sanitizes_domains() {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    let v4 = received_header(
+        "client.example",
+        Ipv4Addr::new(192, 0, 2, 1).into(),
+        "mx.example.test",
+        TransmissionProtocol::Esmtp,
+        1_796_589_121,
+    );
+    assert_eq!(
+        v4,
+        "Received: from client.example ([192.0.2.1]) by mx.example.test with ESMTP; Sun, 6 Dec 2026 20:32:01 +0000\r\n"
+    );
+
+    let v6 = received_header(
+        "[IPv6:2001:db8::1]",
+        Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1).into(),
+        "mx.example.test",
+        TransmissionProtocol::Esmtps,
+        0,
+    );
+    assert_eq!(
+        v6,
+        "Received: from [IPv6:2001:db8::1] ([IPv6:2001:db8::1]) by mx.example.test with ESMTPS; Thu, 1 Jan 1970 00:00:00 +0000\r\n"
+    );
+
+    let mapped_v4 = received_header(
+        "evil;foo\r\nX-Injected: 1",
+        Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc000, 0x0201).into(),
+        "",
+        TransmissionProtocol::Smtp,
+        0,
+    );
+    assert_eq!(
+        mapped_v4,
+        "Received: from evilfooX-Injected:1 ([192.0.2.1]) by unknown with SMTP; Thu, 1 Jan 1970 00:00:00 +0000\r\n"
+    );
 }

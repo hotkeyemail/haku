@@ -714,6 +714,7 @@ dependencies = [
  "haku-core",
  "haku-protocol",
  "haku-storage",
+ "http-body-util",
  "mail-parser",
  "secrecy",
  "serde",

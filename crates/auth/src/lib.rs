@@ -159,6 +159,171 @@ impl Authenticator {
     }
 }
 
+/// Removes `Authentication-Results` fields that claim `authserv_id` (RFC 8601 section 5).
+/// Every other header and the message body are kept byte for byte.
+#[must_use]
+pub fn strip_authentication_results(message: &[u8], authserv_id: &str) -> Vec<u8> {
+    let target = sanitize(authserv_id);
+    if target.is_empty() {
+        return message.to_vec();
+    }
+    let mut output = Vec::with_capacity(message.len());
+    let mut offset = 0;
+    let mut header_start: Option<usize> = None;
+
+    while let Some(line) = next_line(&message[offset..]) {
+        if line == b"\r\n" || line == b"\n" {
+            flush_header(message, header_start, offset, &target, &mut output);
+            output.extend_from_slice(&message[offset..]);
+            return output;
+        }
+        let continuation = line
+            .first()
+            .is_some_and(|&byte| byte == b' ' || byte == b'\t');
+        if !continuation {
+            flush_header(message, header_start, offset, &target, &mut output);
+            header_start = Some(offset);
+        } else if header_start.is_none() {
+            // A leading folded line has no field name, so it cannot match.
+            output.extend_from_slice(line);
+        }
+        offset += line.len();
+    }
+    flush_header(message, header_start, offset, &target, &mut output);
+    output
+}
+
+fn flush_header(
+    message: &[u8],
+    header_start: Option<usize>,
+    header_end: usize,
+    target: &str,
+    output: &mut Vec<u8>,
+) {
+    let Some(start) = header_start else {
+        return;
+    };
+    let field = &message[start..header_end];
+    if !has_matching_authserv_id(field, target) {
+        output.extend_from_slice(field);
+    }
+}
+
+fn next_line(bytes: &[u8]) -> Option<&[u8]> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let end = bytes
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .map_or(bytes.len(), |index| index + 1);
+    bytes.get(..end)
+}
+
+fn has_matching_authserv_id(field: &[u8], target: &str) -> bool {
+    let first_line_end = field
+        .iter()
+        .position(|&byte| byte == b'\r' || byte == b'\n')
+        .unwrap_or(field.len());
+    let Some(colon) = field[..first_line_end]
+        .iter()
+        .position(|&byte| byte == b':')
+    else {
+        return false;
+    };
+    if !field[..colon]
+        .trim_ascii_end()
+        .eq_ignore_ascii_case(b"authentication-results")
+    {
+        return false;
+    }
+    parse_authserv_id(&field[colon + 1..])
+        .is_some_and(|authserv_id| authserv_id.eq_ignore_ascii_case(target.as_bytes()))
+}
+
+fn parse_authserv_id(value: &[u8]) -> Option<Vec<u8>> {
+    let pos = skip_cfws(value, 0)?;
+    let rest = value.get(pos..)?;
+    if rest.first() == Some(&b'"') {
+        return parse_quoted_authserv_id(rest);
+    }
+    let end = rest
+        .iter()
+        .position(|&byte| is_authserv_delimiter(byte))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| rest[..end].to_vec())
+}
+
+fn parse_quoted_authserv_id(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut result = Vec::new();
+    let mut pos = 1;
+    while let Some(&byte) = bytes.get(pos) {
+        match byte {
+            b'"' => {
+                pos += 1;
+                let valid_end = bytes
+                    .get(pos)
+                    .is_none_or(|&next| is_authserv_delimiter(next));
+                return (valid_end && !result.is_empty()).then_some(result);
+            }
+            b'\\' => {
+                pos += 1;
+                let escaped = *bytes.get(pos)?;
+                result.push(escaped);
+                pos += 1;
+            }
+            b'\r' | b'\n' => {
+                pos += 1;
+            }
+            _ => {
+                result.push(byte);
+                pos += 1;
+            }
+        }
+    }
+    None
+}
+
+fn skip_cfws(bytes: &[u8], mut pos: usize) -> Option<usize> {
+    while let Some(&byte) = bytes.get(pos) {
+        if matches!(byte, b' ' | b'\t' | b'\r' | b'\n') {
+            pos += 1;
+        } else if byte == b'(' {
+            pos = skip_comment(bytes, pos)?;
+        } else {
+            break;
+        }
+    }
+    Some(pos)
+}
+
+fn skip_comment(bytes: &[u8], mut pos: usize) -> Option<usize> {
+    let mut depth = 1_usize;
+    pos += 1;
+    while let Some(&byte) = bytes.get(pos) {
+        match byte {
+            b'\\' => pos += 2,
+            b'(' => {
+                depth += 1;
+                pos += 1;
+            }
+            b')' => {
+                depth -= 1;
+                pos += 1;
+                if depth == 0 {
+                    return Some(pos);
+                }
+            }
+            _ => pos += 1,
+        }
+    }
+    None
+}
+
+fn is_authserv_delimiter(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | b'(' | b';')
+}
+
 /// Keeps only characters that cannot break the header's syntax.
 fn sanitize(value: &str) -> String {
     value

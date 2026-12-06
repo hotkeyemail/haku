@@ -150,3 +150,76 @@ async fn silent_dns_is_a_bounded_temporary_error() -> Result<()> {
 fn header_values_cannot_inject_lines() {
     assert_eq!(super::sanitize("evil\r\nX: y"), "evilX:y");
 }
+
+#[test]
+fn strips_matching_authserv_id_case_insensitively_and_keeps_others() {
+    let message = b"Authentication-Results: MX.Example.Test; spf=pass\r\n\
+        authentication-results: relay.other.example; dkim=pass\r\n\
+        Authentication-Results: mx.example.test.attacker.invalid; dmarc=pass\r\n\
+        From: sender@outside.example\r\n\
+        Subject: hi\r\n\r\n\
+        Authentication-Results: mx.example.test; spf=pass\r\n";
+
+    let stripped = super::strip_authentication_results(message, "mx.example.test");
+    assert_eq!(
+        String::from_utf8_lossy(&stripped),
+        "authentication-results: relay.other.example; dkim=pass\r\n\
+         Authentication-Results: mx.example.test.attacker.invalid; dmarc=pass\r\n\
+         From: sender@outside.example\r\n\
+         Subject: hi\r\n\r\n\
+         Authentication-Results: mx.example.test; spf=pass\r\n"
+    );
+}
+
+#[test]
+fn strips_folded_and_versioned_matching_headers() {
+    let message = b"Authentication-Results:\r\n\
+        \tmx.example.test 1;\r\n\
+        \tspf=pass smtp.mailfrom=outside.example;\r\n\
+        \tdkim=pass\r\n\
+        Authentication-Results: upstream.example\r\n\
+        \t1; arc=none\r\n\
+        Subject: folded\r\n\r\nbody\r\n";
+
+    let stripped = super::strip_authentication_results(message, "MX.EXAMPLE.TEST");
+    assert_eq!(
+        String::from_utf8_lossy(&stripped),
+        "Authentication-Results: upstream.example\r\n\
+         \t1; arc=none\r\n\
+         Subject: folded\r\n\r\nbody\r\n"
+    );
+}
+
+#[test]
+fn strips_matching_headers_with_comments_and_quoted_authserv_id() {
+    let message =
+        b"Authentication-Results: (outer (inner \\) ; fake)) mx.example.test; spf=pass\r\n\
+        Authentication-Results:(c)mx.example.test(trailing); dkim=pass\r\n\
+        Authentication-Results: \"MX.\\example.Test\"; dmarc=pass\r\n\
+        Authentication-Results: (mx.example.test) other.example; spf=pass\r\n\
+        Authentication-Results: (unclosed comment mx.example.test; spf=pass\r\n\
+        Subject: comments\r\n\r\nbody\r\n";
+
+    let stripped = super::strip_authentication_results(message, "mx.example.test");
+    assert_eq!(
+        String::from_utf8_lossy(&stripped),
+        "Authentication-Results: (mx.example.test) other.example; spf=pass\r\n\
+         Authentication-Results: (unclosed comment mx.example.test; spf=pass\r\n\
+         Subject: comments\r\n\r\nbody\r\n"
+    );
+}
+
+#[test]
+fn strips_multiple_matching_headers_with_lf_line_endings() {
+    let message = b"Authentication-Results: mx.example.test; spf=pass\n\
+        Authentication-Results: other.example; dkim=pass\n\
+        Authentication-Results: (folded\n comment) MX.EXAMPLE.TEST;\n dmarc=pass\n\
+        Subject: lf\n\nbody\n";
+
+    let stripped = super::strip_authentication_results(message, "mx.example.test");
+    assert_eq!(
+        String::from_utf8_lossy(&stripped),
+        "Authentication-Results: other.example; dkim=pass\n\
+         Subject: lf\n\nbody\n"
+    );
+}
