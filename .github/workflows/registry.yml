@@ -209,6 +209,68 @@ jobs:
                   hidden.rename(message_object)
           PYTHON
 
+          # Exercise warmed JMAP credentials across committed account changes.
+          python3 - <<'PYTHON'
+          import base64
+          import json
+          import os
+          import secrets
+          import sqlite3
+          import ssl
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          address = "credential-test@example.test"
+          password = secrets.token_hex(32)
+          origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+          tls = ssl.create_default_context(cafile=os.environ["HAKU_TLS_CERTIFICATE"])
+          provision = urllib.request.Request(
+              os.environ["HAKU_COMPUTE_URL"] + "/internal/mail-accounts",
+              data=json.dumps({"address": address, "password": password}).encode(),
+              headers={
+                  "Authorization": "Bearer " + os.environ["HAKU_CONTROL_PLANE_SECRET"],
+                  "Content-Type": "application/json",
+              },
+          )
+          with urllib.request.urlopen(provision, timeout=10) as response:
+              assert response.status == 201
+
+          def jmap(password, expected):
+              credentials = base64.b64encode(f"{address}:{password}".encode()).decode()
+              request = urllib.request.Request(
+                  origin + "/.well-known/jmap", headers={"Authorization": "Basic " + credentials},
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=10, context=tls) as response:
+                      assert response.status == expected
+              except urllib.error.HTTPError as error:
+                  assert error.code == expected
+
+          jmap(password, 200)
+          jmap(password, 200)
+          database = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / (os.environ["HAKU_SEED_INSTANCE_ID"] + ".sqlite3")
+          with sqlite3.connect(database) as db:
+              db.execute("PRAGMA foreign_keys=ON")
+              db.execute(
+                  "UPDATE mail_accounts SET password_hash = "
+                  "(SELECT password_hash FROM mail_accounts WHERE address = ?) WHERE address = ?",
+                  (os.environ["HAKU_SEED_MAIL_ADDRESS"].lower(), address),
+              )
+          replacement = os.environ["HAKU_SEED_MAIL_PASSWORD"]
+          jmap(password, 401)
+          jmap(replacement, 200)
+
+          # Simulate persisted removal under the pre-routing-change schema.
+          with sqlite3.connect(database) as db:
+              db.execute("PRAGMA foreign_keys=ON")
+              [(mail_account_id,)] = db.execute("SELECT id FROM mail_accounts WHERE address = ?", (address,))
+              db.execute("DELETE FROM subscriptions WHERE mail_account_id = ?", (mail_account_id,))
+              db.execute("DELETE FROM mailboxes WHERE mail_account_id = ?", (mail_account_id,))
+              db.execute("DELETE FROM mail_accounts WHERE id = ?", (mail_account_id,))
+          jmap(replacement, 401)
+          PYTHON
+
           # Edge keeps delivering to a cached address while PostgreSQL is down,
           # even after a refresh marks its cached routes as expired.
           docker stop "${{ job.services.postgres.id }}"
