@@ -32,7 +32,10 @@ use haku_storage::{InstanceId, MailAccountId, MessageObjectKey};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
-use crate::{Compute, MAX_MAIL_PASSWORD_LENGTH, access::verify_password, internal_error};
+use crate::{
+    Compute, MAX_MAIL_PASSWORD_LENGTH, access::verify_password, internal_error,
+    internal_error_caused_by,
+};
 
 /// The limits Compute enforces and the session advertises.
 pub(crate) const LIMITS: Limits = Limits::DEFAULT;
@@ -140,7 +143,9 @@ pub(crate) async fn download(
                 &key,
             )
             .await
-            .map_err(|_storage_error| internal_error("cannot look up a blob").into_response())?
+            .map_err(|cause| {
+                internal_error_caused_by("cannot look up a blob", cause).into_response()
+            })?
     } else {
         let now = crate::delivery::received_at().ok_or_else(|| {
             internal_error("system clock is before the Unix epoch").into_response()
@@ -149,7 +154,9 @@ pub(crate) async fn download(
             .databases
             .mail_account_has_blob(signed_in.instance_id, &signed_in.mail_account_id, &key, now)
             .await
-            .map_err(|_storage_error| internal_error("cannot look up a blob").into_response())?
+            .map_err(|cause| {
+                internal_error_caused_by("cannot look up a blob", cause).into_response()
+            })?
     };
     if !owned {
         return Err(not_found());
@@ -158,7 +165,9 @@ pub(crate) async fn download(
         .message_storage
         .get(signed_in.instance_id, &key)
         .await
-        .map_err(|_storage_error| internal_error("cannot read a message object").into_response())?;
+        .map_err(|cause| {
+            internal_error_caused_by("cannot read a message object", cause).into_response()
+        })?;
     let content = match part {
         Some(part) => part_content(&message, part).ok_or_else(not_found)?,
         None => message,
@@ -208,7 +217,9 @@ pub(crate) async fn upload(
         .message_storage
         .put(signed_in.instance_id, &bytes)
         .await
-        .map_err(|_storage_error| internal_error("cannot store uploaded blob").into_response())?;
+        .map_err(|cause| {
+            internal_error_caused_by("cannot store uploaded blob", cause).into_response()
+        })?;
     let uploaded_at = crate::delivery::received_at()
         .ok_or_else(|| internal_error("system clock is before the Unix epoch").into_response())?;
     compute
@@ -222,7 +233,9 @@ pub(crate) async fn upload(
             uploaded_at,
         )
         .await
-        .map_err(|_storage_error| internal_error("cannot record uploaded blob").into_response())?;
+        .map_err(|cause| {
+            internal_error_caused_by("cannot record uploaded blob", cause).into_response()
+        })?;
     let response = (
         StatusCode::CREATED,
         Json(serde_json::json!({
@@ -329,8 +342,8 @@ async fn sign_in(compute: &Compute, headers: &HeaderMap) -> Result<SignedIn, Res
             .databases
             .mail_account_credential(instance_id, &address)
             .await
-            .map_err(|_storage_error| {
-                internal_error("cannot look up a mail account").into_response()
+            .map_err(|cause| {
+                internal_error_caused_by("cannot look up a mail account", cause).into_response()
             })?
             .map(|credential| (instance_id, credential)),
         None => None,
@@ -341,7 +354,9 @@ async fn sign_in(compute: &Compute, headers: &HeaderMap) -> Result<SignedIn, Res
     );
     let verified = tokio::task::spawn_blocking(move || verify_password(&password, &hash))
         .await
-        .map_err(|_join_error| internal_error("mail credential check failed").into_response())?;
+        .map_err(|cause| {
+            internal_error_caused_by("mail credential check failed", cause).into_response()
+        })?;
     match credential {
         Some((instance_id, credential)) if verified => Ok(SignedIn {
             instance_id,

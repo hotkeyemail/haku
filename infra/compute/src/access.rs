@@ -13,7 +13,7 @@ use haku_core::email_address::EmailAddress;
 use haku_storage::{InstanceId, MailAccountId};
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::{Compute, MAX_MAIL_PASSWORD_LENGTH, internal_error};
+use crate::{Compute, MAX_MAIL_PASSWORD_LENGTH, internal_error_caused_by};
 
 /// Allows a mail account reference, a mailbox name or a credential encoded as JSON.
 pub(crate) const ACCESS_BODY_LIMIT: usize = 16 * 1024;
@@ -45,7 +45,7 @@ pub(crate) async fn authenticate(
     let password = request.password;
     let verified = tokio::task::spawn_blocking(move || verify_password(&password, &password_hash))
         .await
-        .map_err(|_join_error| internal_error("mail credential check failed"))?;
+        .map_err(|cause| internal_error_caused_by("mail credential check failed", cause))?;
     Ok(Json(AuthenticateMailAccountResponse {
         mail_account: access.filter(|_| verified),
     }))
@@ -61,7 +61,7 @@ pub(crate) async fn list_mailboxes(
         .databases
         .mailbox_names(instance_id, &mail_account_id)
         .await
-        .map_err(|_storage_error| internal_error("cannot list mailboxes"))?;
+        .map_err(|cause| internal_error_caused_by("cannot list mailboxes", cause))?;
     Ok(Json(ListMailboxesResponse { names }))
 }
 
@@ -77,7 +77,7 @@ pub(crate) async fn read_mailbox(
             .databases
             .change_summary(instance_id, &mail_account_id, Some(after))
             .await
-            .map_err(|_storage_error| internal_error("cannot read mailbox changes"))?;
+            .map_err(|cause| internal_error_caused_by("cannot read mailbox changes", cause))?;
         if log.0 <= after {
             let _elapsed = tokio::time::timeout(crate::changes::WAIT_TIMEOUT, async {
                 loop {
@@ -94,7 +94,7 @@ pub(crate) async fn read_mailbox(
         .databases
         .mailbox_contents(instance_id, &mail_account_id, &request.name)
         .await
-        .map_err(|_storage_error| internal_error("cannot read a mailbox"))?;
+        .map_err(|cause| internal_error_caused_by("cannot read a mailbox", cause))?;
     Ok(Json(ReadMailboxResponse {
         mailbox: contents.map(|contents| MailboxContents {
             id: contents.id,
@@ -132,13 +132,13 @@ pub(crate) async fn read_message(
             request.uid,
         )
         .await
-        .map_err(|_storage_error| internal_error("cannot look up a message"))?
+        .map_err(|cause| internal_error_caused_by("cannot look up a message", cause))?
         .ok_or(StatusCode::NOT_FOUND)?;
     compute
         .message_storage
         .get(instance_id, &key)
         .await
-        .map_err(|_storage_error| internal_error("cannot read a message object"))
+        .map_err(|cause| internal_error_caused_by("cannot read a message object", cause))
 }
 
 impl Compute {
@@ -154,7 +154,7 @@ impl Compute {
             .databases
             .mail_account_credential(instance_id, address)
             .await
-            .map_err(|_storage_error| internal_error("cannot read a mail credential"))?;
+            .map_err(|cause| internal_error_caused_by("cannot read a mail credential", cause))?;
         Ok(credential.map(|credential| {
             (
                 credential.password_hash,

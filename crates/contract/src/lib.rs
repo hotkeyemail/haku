@@ -1,6 +1,7 @@
 //! Internal Compute API contract.
 
 use haku_core::email_address::EmailAddress;
+use haku_core::message::Uid;
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -255,7 +256,7 @@ pub struct MailboxContents {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailboxMessage {
     /// The message's UID in the mailbox.
-    pub uid: haku_core::message::Uid,
+    pub uid: Uid,
     /// Size of the stored message in octets.
     pub size: u64,
     /// When the message was received, in seconds since the Unix epoch.
@@ -275,7 +276,7 @@ pub struct ReadMessageRequest {
     /// The mailbox ID from [`MailboxContents::id`].
     pub mailbox_id: String,
     /// The message's UID in the mailbox.
-    pub uid: haku_core::message::Uid,
+    pub uid: Uid,
 }
 
 /// Serializes a secret only where a request must carry it to Compute.
@@ -451,7 +452,7 @@ pub struct StoreFlagsRequest {
     /// The mailbox ID.
     pub mailbox_id: String,
     /// Target UIDs in the mailbox.
-    pub uids: Vec<u32>,
+    pub uids: Vec<Uid>,
     /// Update mode (`FLAGS`, `+FLAGS`, `-FLAGS`).
     pub mode: FlagUpdateMode,
     /// Whether `\Deleted` is in the argument flag list.
@@ -464,7 +465,7 @@ pub struct StoreFlagsRequest {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct StoredMessageFlags {
     /// The message's UID in the mailbox.
-    pub uid: u32,
+    pub uid: Uid,
     /// Whether `\Deleted` is set in this mailbox.
     pub deleted: bool,
     /// Persistent keywords on the message.
@@ -493,7 +494,7 @@ pub struct TransferMessagesRequest {
     /// The destination mailbox name.
     pub destination_name: String,
     /// Source UIDs to copy or move.
-    pub uids: Vec<u32>,
+    pub uids: Vec<Uid>,
 }
 
 /// Outcome of `COPY` or `MOVE`.
@@ -505,9 +506,9 @@ pub enum TransferOutcome {
         /// Destination mailbox's UIDVALIDITY.
         destination_uid_validity: u32,
         /// Source UIDs transferred, in ascending UID order.
-        source_uids: Vec<u32>,
+        source_uids: Vec<Uid>,
         /// Assigned destination UIDs, paired 1-to-1 with `source_uids`.
-        destination_uids: Vec<u32>,
+        destination_uids: Vec<Uid>,
         /// The mail account's change counter after the operation.
         change_counter: u64,
     },
@@ -526,7 +527,7 @@ pub struct ExpungeMailboxRequest {
     /// The mailbox ID.
     pub mailbox_id: String,
     /// Optional UID filter (`UID EXPUNGE`).
-    pub uids: Option<Vec<u32>>,
+    pub uids: Option<Vec<Uid>>,
 }
 
 /// Answer to an [`ExpungeMailboxRequest`].
@@ -537,7 +538,7 @@ pub struct ExpungeMailboxResponse {
     /// The mail account's change counter after the operation.
     pub change_counter: u64,
     /// Expunged UIDs in ascending UID order.
-    pub expunged_uids: Vec<u32>,
+    pub expunged_uids: Vec<Uid>,
 }
 
 /// Metadata sent in [`APPEND_REQUEST_HEADER`] when streaming a message to [`APPEND_MESSAGE_PATH`].
@@ -565,7 +566,7 @@ pub enum AppendOutcome {
         /// Destination mailbox's UIDVALIDITY.
         uid_validity: u32,
         /// Assigned UID in the destination mailbox.
-        uid: u32,
+        uid: Uid,
         /// The mail account's change counter after the append.
         change_counter: u64,
         /// Stored message size in octets.
@@ -654,5 +655,5 @@ pub struct SearchMailboxResponse {
     /// Whether the mailbox exists.
     pub found: bool,
     /// Matching UIDs in ascending UID order.
-    pub uids: Vec<u32>,
+    pub uids: Vec<Uid>,
 }

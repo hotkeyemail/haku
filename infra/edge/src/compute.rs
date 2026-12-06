@@ -328,7 +328,7 @@ impl Compute {
         let body = StoreFlagsRequest {
             mail_account: access.clone(),
             mailbox_id: request.mailbox_id.clone(),
-            uids: request.uids.iter().copied().map(Uid::get).collect(),
+            uids: request.uids.clone(),
             mode: match request.mode {
                 FlagUpdateMode::Replace => ContractFlagMode::Replace,
                 FlagUpdateMode::Add => ContractFlagMode::Add,
@@ -346,21 +346,15 @@ impl Compute {
         if !response.found {
             return StoreResult::NotFound;
         }
-        let Some(messages) = response
+        let messages = response
             .messages
             .into_iter()
-            .map(|entry| {
-                Some(StoredFlags {
-                    uid: Uid::new(entry.uid)?,
-                    deleted: entry.deleted,
-                    keywords: entry.keywords,
-                })
+            .map(|entry| StoredFlags {
+                uid: entry.uid,
+                deleted: entry.deleted,
+                keywords: entry.keywords,
             })
-            .collect()
-        else {
-            tracing::warn!("Compute returned an invalid stored UID");
-            return StoreResult::Unavailable;
-        };
+            .collect();
         StoreResult::Completed {
             change_counter: response.change_counter,
             messages,
@@ -397,7 +391,7 @@ impl Compute {
             mail_account: access.clone(),
             source_mailbox_id: request.source_mailbox_id.clone(),
             destination_name: request.destination_name.clone(),
-            uids: request.uids.iter().copied().map(Uid::get).collect(),
+            uids: request.uids.clone(),
         };
         let Ok(outcome) = self.call::<_, TransferOutcome>(path, &body).await else {
             return TransferResult::Unavailable;
@@ -414,10 +408,7 @@ impl Compute {
         let body = ExpungeMailboxRequest {
             mail_account: access.clone(),
             mailbox_id: request.mailbox_id.clone(),
-            uids: request
-                .uids
-                .as_ref()
-                .map(|uids| uids.iter().copied().map(Uid::get).collect()),
+            uids: request.uids.clone(),
         };
         let Ok(response) = self
             .call::<_, ExpungeMailboxResponse>(EXPUNGE_MAILBOX_PATH, &body)
@@ -428,13 +419,9 @@ impl Compute {
         if !response.found {
             return ExpungeResult::NotFound;
         }
-        let Some(expunged_uids) = parse_uids(response.expunged_uids) else {
-            tracing::warn!("Compute returned an invalid expunged UID");
-            return ExpungeResult::Unavailable;
-        };
         ExpungeResult::Completed {
             change_counter: response.change_counter,
-            expunged_uids,
+            expunged_uids: response.expunged_uids,
         }
     }
 
@@ -512,11 +499,7 @@ impl Compute {
         if !response.found {
             return SearchResult::NotFound;
         }
-        let Some(uids) = parse_uids(response.uids) else {
-            tracing::warn!("Compute returned an invalid search UID");
-            return SearchResult::Unavailable;
-        };
-        SearchResult::Found(uids)
+        SearchResult::Found(response.uids)
     }
 
     async fn call<Q: Serialize, R: DeserializeOwned>(
@@ -640,10 +623,6 @@ fn route(response: &CheckRecipientResponse) -> Option<Route> {
     }
 }
 
-fn parse_uids(uids: Vec<u32>) -> Option<Vec<Uid>> {
-    uids.into_iter().map(Uid::new).collect()
-}
-
 fn map_mutation_outcome(outcome: MailboxMutationOutcome) -> MailboxMutationResult {
     match outcome {
         MailboxMutationOutcome::Ok => MailboxMutationResult::Ok,
@@ -664,11 +643,7 @@ fn map_transfer_outcome(outcome: TransferOutcome) -> TransferResult {
             destination_uids,
             change_counter,
         } => {
-            if let (Some(destination_uid_validity), Some(source_uids), Some(destination_uids)) = (
-                NonZeroU32::new(destination_uid_validity),
-                parse_uids(source_uids),
-                parse_uids(destination_uids),
-            ) {
+            if let Some(destination_uid_validity) = NonZeroU32::new(destination_uid_validity) {
                 TransferResult::Completed {
                     destination_uid_validity,
                     source_uids,
@@ -676,7 +651,7 @@ fn map_transfer_outcome(outcome: TransferOutcome) -> TransferResult {
                     change_counter,
                 }
             } else {
-                tracing::warn!("Compute returned invalid transfer UIDs");
+                tracing::warn!("Compute returned an invalid destination UIDVALIDITY");
                 TransferResult::Unavailable
             }
         }
@@ -696,8 +671,7 @@ fn map_append_outcome(outcome: AppendOutcome) -> AppendResult {
             deleted,
             keywords,
         } => {
-            if let (Some(uid_validity), Some(uid)) = (NonZeroU32::new(uid_validity), Uid::new(uid))
-            {
+            if let Some(uid_validity) = NonZeroU32::new(uid_validity) {
                 AppendResult::Appended {
                     uid_validity,
                     uid,
@@ -708,7 +682,7 @@ fn map_append_outcome(outcome: AppendOutcome) -> AppendResult {
                     keywords,
                 }
             } else {
-                tracing::warn!("Compute returned invalid append UIDs");
+                tracing::warn!("Compute returned an invalid append UIDVALIDITY");
                 AppendResult::Unavailable
             }
         }

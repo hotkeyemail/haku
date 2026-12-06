@@ -2,7 +2,10 @@
 
 mod write;
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Display,
+};
 
 use haku_core::message::{MessageId, ThreadId};
 use haku_protocol::jmap::{
@@ -209,7 +212,7 @@ impl Reader<'_> {
             .databases
             .mailboxes(self.instance_id, self.mail_account_id)
             .await
-            .map_err(|_storage_error| server_fail("cannot read mailboxes"))?;
+            .map_err(|cause| server_fail_caused_by("cannot read mailboxes", cause))?;
         let mut not_found = Vec::new();
         let rows: Vec<&MailboxRow> = match &arguments.ids {
             None => snapshot.mailboxes.iter().collect(),
@@ -253,7 +256,7 @@ impl Reader<'_> {
             .databases
             .mailboxes(self.instance_id, self.mail_account_id)
             .await
-            .map_err(|_storage_error| server_fail("cannot read mailboxes"))?;
+            .map_err(|cause| server_fail_caused_by("cannot read mailboxes", cause))?;
         let by_id: HashMap<&str, &MailboxRow> = snapshot
             .mailboxes
             .iter()
@@ -297,7 +300,7 @@ impl Reader<'_> {
             .databases
             .threads(self.instance_id, self.mail_account_id, &thread_ids)
             .await
-            .map_err(|_storage_error| server_fail("cannot read threads"))?;
+            .map_err(|cause| server_fail_caused_by("cannot read threads", cause))?;
         let found: Vec<String> = snapshot
             .threads
             .iter()
@@ -348,7 +351,7 @@ impl Reader<'_> {
             .databases
             .emails(self.instance_id, self.mail_account_id, &message_ids)
             .await
-            .map_err(|_storage_error| server_fail("cannot read messages"))?;
+            .map_err(|cause| server_fail_caused_by("cannot read messages", cause))?;
         let found: Vec<String> = snapshot
             .emails
             .iter()
@@ -367,7 +370,9 @@ impl Reader<'_> {
                     .message_storage
                     .get(self.instance_id, &row.message_object)
                     .await
-                    .map_err(|_storage_error| server_fail("cannot read a message object"))?;
+                    .map_err(|cause| {
+                        server_fail_caused_by("cannot read a message object", cause)
+                    })?;
                 Some(bytes)
             } else {
                 None
@@ -424,7 +429,7 @@ impl Reader<'_> {
                 },
             )
             .await
-            .map_err(|_storage_error| server_fail("cannot query messages"))?;
+            .map_err(|cause| server_fail_caused_by("cannot query messages", cause))?;
         let ids = result.emails.iter().map(|(id, _)| id.to_string()).collect();
         Ok(arguments.window(ids)?.into_arguments(
             &arguments.account_id,
@@ -453,7 +458,7 @@ impl Reader<'_> {
                 since.change_counter(),
             )
             .await
-            .map_err(|_storage_error| server_fail("cannot read the change log"))?;
+            .map_err(|cause| server_fail_caused_by("cannot read the change log", cause))?;
         let log: Vec<LoggedChange> = entries
             .into_iter()
             .map(|entry| LoggedChange {
@@ -474,8 +479,15 @@ impl Reader<'_> {
     }
 }
 
+/// Logs a server failure that has no underlying error, and returns the method error to send.
 fn server_fail(message: &'static str) -> MethodError {
     tracing::error!(message);
+    MethodError::new(MethodErrorKind::ServerFail)
+}
+
+/// Logs a server failure with the error that caused it, and returns the method error to send.
+fn server_fail_caused_by(message: &'static str, cause: impl Display) -> MethodError {
+    tracing::error!(%cause, message);
     MethodError::new(MethodErrorKind::ServerFail)
 }
 

@@ -64,6 +64,6 @@ pub(crate) async fn publish(registry: &PgPool, instance: InstanceId) {
     )
     .await;
     if !matches!(result, Ok(Ok(_))) {
-        tracing::debug!(%instance, "mail change hint unavailable");
+        tracing::debug!(instance_id = %instance, "mail change hint unavailable");
     }
 }

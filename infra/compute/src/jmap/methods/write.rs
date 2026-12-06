@@ -22,7 +22,7 @@ use haku_storage::{
 };
 use serde_json::{Map, Value, json};
 
-use super::{Reader, server_fail};
+use super::{Reader, server_fail, server_fail_caused_by};
 
 impl Reader<'_> {
     pub(super) async fn mailbox_set(
@@ -308,12 +308,16 @@ impl Reader<'_> {
             self.databases
                 .mail_account_has_message_object(self.instance_id, self.mail_account_id, &key)
                 .await
-                .map_err(|_err| ImportPrepError::Method(server_fail("cannot look up blob")))?
+                .map_err(|cause| {
+                    ImportPrepError::Method(server_fail_caused_by("cannot look up blob", cause))
+                })?
         } else {
             self.databases
                 .mail_account_has_blob(self.instance_id, self.mail_account_id, &key, now)
                 .await
-                .map_err(|_err| ImportPrepError::Method(server_fail("cannot look up blob")))?
+                .map_err(|cause| {
+                    ImportPrepError::Method(server_fail_caused_by("cannot look up blob", cause))
+                })?
         };
         if !has_blob {
             return Err(ImportPrepError::Item(SetError::invalid_properties(
@@ -326,7 +330,9 @@ impl Reader<'_> {
             .message_storage
             .get(self.instance_id, &key)
             .await
-            .map_err(|_err| ImportPrepError::Method(server_fail("cannot read blob")))?;
+            .map_err(|cause| {
+                ImportPrepError::Method(server_fail_caused_by("cannot read blob", cause))
+            })?;
         let (raw_bytes, stored_key) = if let Some(part_id) = part {
             let extracted = part_content(&stored_bytes, part_id).ok_or_else(|| {
                 ImportPrepError::Item(SetError::invalid_properties(
@@ -338,8 +344,11 @@ impl Reader<'_> {
                 .message_storage
                 .put(self.instance_id, &extracted)
                 .await
-                .map_err(|_err| {
-                    ImportPrepError::Method(server_fail("cannot store extracted message"))
+                .map_err(|cause| {
+                    ImportPrepError::Method(server_fail_caused_by(
+                        "cannot store extracted message",
+                        cause,
+                    ))
                 })?;
             (extracted, new_key)
         } else {
@@ -357,10 +366,9 @@ impl Reader<'_> {
         }
 
         let metadata = crate::delivery::MessageMetadata::parse(&raw_bytes);
-        let assigned_id =
-            MessageId::from(crate::delivery::new_uuid().map_err(|_status| {
-                ImportPrepError::Method(server_fail("cannot assign message ID"))
-            })?);
+        let assigned_id = MessageId::from(crate::delivery::new_uuid().map_err(|cause| {
+            ImportPrepError::Method(server_fail_caused_by("cannot assign message ID", cause))
+        })?);
         let size = u64::try_from(raw_bytes.len()).unwrap_or(u64::MAX);
         let received_at = parsed.received_at.unwrap_or(now);
         let blob_id = stored_key.as_str().to_owned();
@@ -405,7 +413,7 @@ impl Reader<'_> {
             .databases
             .change_summary(self.instance_id, self.mail_account_id, None)
             .await
-            .map_err(|_storage_error| server_fail("cannot read current state"))?;
+            .map_err(|cause| server_fail_caused_by("cannot read current state", cause))?;
         if state.change_counter() != current {
             return Err(MethodError::new(MethodErrorKind::StateMismatch));
         }
@@ -443,7 +451,7 @@ fn prepare_mailbox_creates(
                     *parent = resolve_creation_id(parent, created_ids);
                 }
                 let assigned_id = crate::delivery::new_uuid()
-                    .map_err(|_status| server_fail("cannot assign a mailbox ID"))?
+                    .map_err(|cause| server_fail_caused_by("cannot assign a mailbox ID", cause))?
                     .to_string();
                 inputs.push(CreateMailboxInput {
                     creation_id: creation_id.clone(),
@@ -508,7 +516,7 @@ fn map_write_error(error: &JmapWriteError, fallback: &'static str) -> MethodErro
     if error.is_state_mismatch() {
         MethodError::new(MethodErrorKind::StateMismatch)
     } else {
-        server_fail(fallback)
+        server_fail_caused_by(fallback, error)
     }
 }
 

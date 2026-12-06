@@ -38,8 +38,8 @@ pub struct Envelope<'a> {
 
 /// The resolver configuration could not be read or used.
 #[derive(Debug, thiserror::Error)]
-#[error("cannot configure the DNS resolver: {0}")]
-pub struct ResolverError(String);
+#[error("cannot configure the DNS resolver")]
+pub struct ResolverError(#[source] Box<dyn std::error::Error + Send + Sync>);
 
 /// Checks messages against DNS with short timeouts.
 #[derive(Clone)]
@@ -63,7 +63,7 @@ impl Authenticator {
     /// Returns an error if the system resolver configuration cannot be read.
     pub fn from_system() -> Result<Self, ResolverError> {
         let (config, options) =
-            read_system_conf().map_err(|error| ResolverError(error.to_string()))?;
+            read_system_conf().map_err(|error| ResolverError(Box::new(error)))?;
         Self::build(config, options)
     }
 
@@ -91,7 +91,7 @@ impl Authenticator {
         options.timeout = DNS_TIMEOUT;
         options.attempts = 1;
         let inner = MessageAuthenticator::new(config, options)
-            .map_err(|error| ResolverError(error.to_string()))?;
+            .map_err(|error| ResolverError(Box::new(error)))?;
         Ok(Self { inner })
     }
 

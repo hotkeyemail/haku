@@ -23,7 +23,7 @@ use haku_core::{email_address::EmailAddress, message::MessageId};
 use haku_storage::{DeliveryFingerprint, InstanceId, MessageObjectKey, NewMessage};
 use mail_parser::MessageParser;
 
-use crate::{Compute, internal_error};
+use crate::{Compute, internal_error, internal_error_caused_by};
 
 /// Allows one address encoded as JSON.
 pub(crate) const CHECK_RECIPIENT_BODY_LIMIT: usize = 1024;
@@ -43,7 +43,7 @@ pub(crate) async fn check_recipient(
         .databases
         .mail_account_exists(instance_id, &request.address)
         .await
-        .map_err(|_storage_error| internal_error("cannot look up a recipient"))?;
+        .map_err(|cause| internal_error_caused_by("cannot look up a recipient", cause))?;
     Ok(Json(CheckRecipientResponse {
         recipient: if exists {
             RecipientCheck::Accepted
@@ -135,7 +135,7 @@ async fn get_or_store_message_object(
         .message_storage
         .put(instance_id, message)
         .await
-        .map_err(|_storage_error| internal_error("cannot store a message object"))?;
+        .map_err(|cause| internal_error_caused_by("cannot store a message object", cause))?;
     objects.insert(instance_id, key.clone());
     Ok(key)
 }
@@ -150,7 +150,7 @@ async fn store(
         .databases
         .deliver_message(instance_id, recipient, message)
         .await
-        .map_err(|_storage_error| internal_error("cannot store message metadata"))?
+        .map_err(|cause| internal_error_caused_by("cannot store message metadata", cause))?
         .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     crate::changes::publish(&compute.registry, instance_id).await;
     tracing::info!(
@@ -166,7 +166,7 @@ async fn store(
 pub(crate) fn new_uuid() -> Result<uuid::Uuid, StatusCode> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes)
-        .map_err(|_random_error| internal_error("cannot generate a random identifier"))?;
+        .map_err(|cause| internal_error_caused_by("cannot generate a random identifier", cause))?;
     Ok(uuid::Builder::from_random_bytes(bytes).into_uuid())
 }
 

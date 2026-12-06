@@ -21,7 +21,6 @@ use haku_contract::{
     SearchMailboxResponse, StoreFlagsRequest, StoreFlagsResponse, StoredMessageFlags,
     SubscribeMailboxRequest, SubscribedMailbox, TransferMessagesRequest, TransferOutcome,
 };
-use haku_core::message::Uid;
 use haku_storage::{self as storage, AppendMessage, InstanceDatabases, MailAccountId};
 
 use crate::{
@@ -29,7 +28,7 @@ use crate::{
     access::{ACCESS_BODY_LIMIT, parse_access},
     changes,
     delivery::{MessageMetadata, new_message_id, received_at},
-    internal_error,
+    internal_error, internal_error_caused_by,
 };
 
 /// Allows large UID lists and nested search criteria encoded as JSON.
@@ -95,7 +94,7 @@ pub(crate) async fn list_subscribed_mailboxes(
         .databases
         .subscribed_mailboxes(instance_id, &mail_account_id)
         .await
-        .map_err(|_storage_error| internal_error("cannot list subscribed mailboxes"))?;
+        .map_err(|cause| internal_error_caused_by("cannot list subscribed mailboxes", cause))?;
     Ok(Json(ListSubscribedMailboxesResponse {
         mailboxes: mailboxes
             .into_iter()
@@ -117,7 +116,7 @@ pub(crate) async fn create_mailbox(
         .databases
         .create_mailbox(instance_id, &mail_account_id, &request.name)
         .await
-        .map_err(|_storage_error| internal_error("cannot create mailbox"))?;
+        .map_err(|cause| internal_error_caused_by("cannot create mailbox", cause))?;
     if outcome == storage::MailboxMutationOutcome::Ok {
         changes::publish(&compute.registry, instance_id).await;
     }
@@ -136,7 +135,7 @@ pub(crate) async fn delete_mailbox(
         .databases
         .delete_mailbox(instance_id, &mail_account_id, &request.name)
         .await
-        .map_err(|_storage_error| internal_error("cannot delete mailbox"))?;
+        .map_err(|cause| internal_error_caused_by("cannot delete mailbox", cause))?;
     if outcome == storage::MailboxMutationOutcome::Ok {
         changes::publish(&compute.registry, instance_id).await;
     }
@@ -155,7 +154,7 @@ pub(crate) async fn rename_mailbox(
         .databases
         .rename_mailbox(instance_id, &mail_account_id, &request.from, &request.to)
         .await
-        .map_err(|_storage_error| internal_error("cannot rename mailbox"))?;
+        .map_err(|cause| internal_error_caused_by("cannot rename mailbox", cause))?;
     if outcome == storage::MailboxMutationOutcome::Ok {
         changes::publish(&compute.registry, instance_id).await;
     }
@@ -179,7 +178,7 @@ pub(crate) async fn subscribe_mailbox(
             request.subscribed,
         )
         .await
-        .map_err(|_storage_error| internal_error("cannot update subscription"))?;
+        .map_err(|cause| internal_error_caused_by("cannot update subscription", cause))?;
     if changed {
         changes::publish(&compute.registry, instance_id).await;
     }
@@ -194,7 +193,6 @@ pub(crate) async fn store_flags(
 ) -> Result<Json<StoreFlagsResponse>, StatusCode> {
     let Json(request) = request.map_err(|rejection| rejection.status())?;
     let (instance_id, mail_account_id) = parse_access(&request.mail_account)?;
-    let uids = parse_uids(&request.uids)?;
     let mode = match request.mode {
         FlagUpdateMode::Replace => storage::FlagUpdateMode::Replace,
         FlagUpdateMode::Add => storage::FlagUpdateMode::Add,
@@ -206,13 +204,13 @@ pub(crate) async fn store_flags(
             instance_id,
             &mail_account_id,
             &request.mailbox_id,
-            &uids,
+            &request.uids,
             mode,
             request.deleted,
             &request.keywords,
         )
         .await
-        .map_err(|_storage_error| internal_error("cannot update message flags"))?;
+        .map_err(|cause| internal_error_caused_by("cannot update message flags", cause))?;
     if result.changed {
         changes::publish(&compute.registry, instance_id).await;
     }
@@ -223,7 +221,7 @@ pub(crate) async fn store_flags(
             .messages
             .into_iter()
             .map(|entry| StoredMessageFlags {
-                uid: entry.uid.get(),
+                uid: entry.uid,
                 deleted: entry.deleted,
                 keywords: entry.keywords,
             })
@@ -252,8 +250,7 @@ async fn transfer_messages(
 ) -> Result<Json<TransferOutcome>, StatusCode> {
     let Json(request) = request.map_err(|rejection| rejection.status())?;
     let (instance_id, mail_account_id) = parse_access(&request.mail_account)?;
-    let uids = parse_uids(&request.uids)?;
-    let fallback_ids: Vec<_> = (0..uids.len())
+    let fallback_ids: Vec<_> = (0..request.uids.len())
         .map(|_| new_message_id())
         .collect::<Result<_, _>>()?;
     let outcome = if is_move {
@@ -264,7 +261,7 @@ async fn transfer_messages(
                 &mail_account_id,
                 &request.source_mailbox_id,
                 &request.destination_name,
-                &uids,
+                &request.uids,
                 &fallback_ids,
             )
             .await
@@ -276,12 +273,12 @@ async fn transfer_messages(
                 &mail_account_id,
                 &request.source_mailbox_id,
                 &request.destination_name,
-                &uids,
+                &request.uids,
                 &fallback_ids,
             )
             .await
     }
-    .map_err(|_storage_error| internal_error("cannot transfer messages"))?;
+    .map_err(|cause| internal_error_caused_by("cannot transfer messages", cause))?;
     let response = match outcome {
         storage::TransferOutcome::Completed {
             destination_uid_validity,
@@ -295,8 +292,8 @@ async fn transfer_messages(
             }
             TransferOutcome::Completed {
                 destination_uid_validity,
-                source_uids: source_uids.into_iter().map(Uid::get).collect(),
-                destination_uids: destination_uids.into_iter().map(Uid::get).collect(),
+                source_uids,
+                destination_uids,
                 change_counter,
             }
         }
@@ -312,24 +309,23 @@ pub(crate) async fn expunge_mailbox(
 ) -> Result<Json<ExpungeMailboxResponse>, StatusCode> {
     let Json(request) = request.map_err(|rejection| rejection.status())?;
     let (instance_id, mail_account_id) = parse_access(&request.mail_account)?;
-    let uids = request.uids.as_deref().map(parse_uids).transpose()?;
     let result = compute
         .databases
         .expunge_mailbox(
             instance_id,
             &mail_account_id,
             &request.mailbox_id,
-            uids.as_deref(),
+            request.uids.as_deref(),
         )
         .await
-        .map_err(|_storage_error| internal_error("cannot expunge mailbox"))?;
+        .map_err(|cause| internal_error_caused_by("cannot expunge mailbox", cause))?;
     if !result.expunged_uids.is_empty() {
         changes::publish(&compute.registry, instance_id).await;
     }
     Ok(Json(ExpungeMailboxResponse {
         found: result.found,
         change_counter: result.change_counter,
-        expunged_uids: result.expunged_uids.into_iter().map(Uid::get).collect(),
+        expunged_uids: result.expunged_uids,
     }))
 }
 
@@ -365,7 +361,7 @@ pub(crate) async fn append_message(
         .message_storage
         .put(instance_id, &bytes)
         .await
-        .map_err(|_storage_error| internal_error("cannot store appended message object"))?;
+        .map_err(|cause| internal_error_caused_by("cannot store appended message object", cause))?;
     let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     let outcome = compute
         .databases
@@ -388,7 +384,7 @@ pub(crate) async fn append_message(
             },
         )
         .await
-        .map_err(|_storage_error| internal_error("cannot append message metadata"))?;
+        .map_err(|cause| internal_error_caused_by("cannot append message metadata", cause))?;
     match outcome {
         storage::AppendResult::Appended {
             uid_validity,
@@ -398,7 +394,7 @@ pub(crate) async fn append_message(
             changes::publish(&compute.registry, instance_id).await;
             Ok(Json(AppendOutcome::Appended {
                 uid_validity,
-                uid: uid.get(),
+                uid,
                 change_counter,
                 size,
                 received_at,
@@ -426,10 +422,10 @@ pub(crate) async fn search_mailbox(
             &criteria,
         )
         .await
-        .map_err(|_storage_error| internal_error("cannot search mailbox"))?;
+        .map_err(|cause| internal_error_caused_by("cannot search mailbox", cause))?;
     Ok(Json(SearchMailboxResponse {
         found: result.found,
-        uids: result.uids.into_iter().map(Uid::get).collect(),
+        uids: result.uids,
     }))
 }
 
@@ -445,7 +441,7 @@ async fn mailbox_exists(
     let names = databases
         .mailbox_names(instance_id, mail_account_id)
         .await
-        .map_err(|_storage_error| internal_error("cannot read mailboxes"))?;
+        .map_err(|cause| internal_error_caused_by("cannot read mailboxes", cause))?;
     Ok(names.iter().any(|existing| existing == &name))
 }
 
@@ -458,12 +454,6 @@ fn parse_append_header(headers: &HeaderMap) -> Result<AppendMessageRequest, Stat
         .decode(encoded)
         .map_err(|_decode_error| StatusCode::BAD_REQUEST)?;
     serde_json::from_slice(&json).map_err(|_json_error| StatusCode::BAD_REQUEST)
-}
-
-fn parse_uids(raw: &[u32]) -> Result<Vec<Uid>, StatusCode> {
-    raw.iter()
-        .map(|&value| Uid::new(value).ok_or(StatusCode::BAD_REQUEST))
-        .collect()
 }
 
 fn map_mutation_outcome(outcome: storage::MailboxMutationOutcome) -> MailboxMutationOutcome {
@@ -530,7 +520,7 @@ mod tests {
         MailboxSearch, SearchMailboxRequest, StoreFlagsRequest, TransferMessagesRequest,
         TransferOutcome,
     };
-    use haku_core::email_address::EmailAddress;
+    use haku_core::{email_address::EmailAddress, message::Uid};
     use haku_storage::{DataType, InstanceDatabases, InstanceId, MailAccountId, MessageStorage};
     use sqlx::postgres::PgPoolOptions;
     use tokio::sync::broadcast;
@@ -575,10 +565,14 @@ mod tests {
         Ok((dir, compute, access))
     }
 
+    fn test_uid(value: u32) -> Uid {
+        Uid::new(value).expect("test UIDs are nonzero")
+    }
+
     async fn append_sample(
         compute: &Arc<Compute>,
         access: &MailAccountAccess,
-    ) -> anyhow::Result<u32> {
+    ) -> anyhow::Result<Uid> {
         let raw = b"From: =?utf-8?q?Ana_Garc=C3=ADa?= <ana@outside.test>\r\n\
             Subject: =?utf-8?q?Caf=C3=A9_Budget?=\r\n\
             Date: Fri, 4 Dec 2026 10:00:00 +0000\r\n\r\nHello\r\n";
@@ -623,7 +617,7 @@ mod tests {
         assert_eq!(created.outcome, MailboxMutationOutcome::Ok);
 
         let uid = append_sample(&compute, &access).await?;
-        assert_eq!(uid, 1);
+        assert_eq!(uid, test_uid(1));
 
         let instance_id = InstanceId::from(access.instance_id.parse::<uuid::Uuid>()?);
         let account_id: MailAccountId = access.mail_account_id.parse()?;
@@ -649,14 +643,14 @@ mod tests {
         )
         .await
         .map_err(|status| anyhow::anyhow!("search failed: {status}"))?;
-        assert_eq!(searched.uids, [1]);
+        assert_eq!(searched.uids, [test_uid(1)]);
 
         let Json(stored) = store_flags(
             State(Arc::clone(&compute)),
             Ok(Json(StoreFlagsRequest {
                 mail_account: access.clone(),
                 mailbox_id: inbox.id.clone(),
-                uids: vec![1],
+                uids: vec![test_uid(1)],
                 mode: FlagUpdateMode::Add,
                 deleted: true,
                 keywords: vec!["$seen".to_owned()],
@@ -673,7 +667,7 @@ mod tests {
                 mail_account: access.clone(),
                 source_mailbox_id: inbox.id.clone(),
                 destination_name: "Archive".to_owned(),
-                uids: vec![1],
+                uids: vec![test_uid(1)],
             })),
         )
         .await
@@ -690,7 +684,7 @@ mod tests {
         )
         .await
         .map_err(|status| anyhow::anyhow!("expunge failed: {status}"))?;
-        assert_eq!(expunged.expunged_uids, [1]);
+        assert_eq!(expunged.expunged_uids, [test_uid(1)]);
 
         let archive = compute
             .databases
@@ -703,7 +697,7 @@ mod tests {
                 mail_account: access,
                 source_mailbox_id: archive.id,
                 destination_name: "INBOX".to_owned(),
-                uids: vec![1],
+                uids: vec![test_uid(1)],
             })),
         )
         .await

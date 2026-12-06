@@ -7,7 +7,7 @@ mod delivery;
 mod imap;
 mod jmap;
 
-use std::sync::Arc;
+use std::{fmt::Display, sync::Arc};
 
 use anyhow::{Context, Result};
 use argon2::{Argon2, PasswordHasher};
@@ -186,18 +186,21 @@ async fn create_mail_account(
         .ok_or(StatusCode::NOT_FOUND)?;
 
     let mut salt = [0; MAIL_PASSWORD_SALT_LENGTH];
-    getrandom::fill(&mut salt)
-        .map_err(|_random_error| internal_error("cannot generate a mail credential salt"))?;
+    getrandom::fill(&mut salt).map_err(|cause| {
+        internal_error_caused_by("cannot generate a mail credential salt", cause)
+    })?;
     let password_hash =
         tokio::task::spawn_blocking(move || hash_password(&request.password, &salt))
             .await
-            .map_err(|_join_error| internal_error("mail credential hashing task failed"))?
-            .map_err(|_hash_error| internal_error("cannot hash mail credential"))?;
+            .map_err(|cause| {
+                internal_error_caused_by("mail credential hashing task failed", cause)
+            })?
+            .map_err(|cause| internal_error_caused_by("cannot hash mail credential", cause))?;
     let created = compute
         .databases
         .create_mail_account(instance_id, &request.address, &password_hash)
         .await
-        .map_err(|_storage_error| internal_error("cannot store mail account"))?;
+        .map_err(|cause| internal_error_caused_by("cannot store mail account", cause))?;
     let status = if created {
         StatusCode::CREATED
     } else {
@@ -216,7 +219,7 @@ impl Compute {
         .fetch_optional(&self.registry)
         .await
         .map(|instance| instance.map(InstanceId::from))
-        .map_err(|_registry_error| internal_error("cannot resolve a domain route"))
+        .map_err(|cause| internal_error_caused_by("cannot resolve a domain route", cause))
     }
 }
 
@@ -246,8 +249,15 @@ fn hash_password(
         .map(|hash| hash.to_string())
 }
 
+/// Logs an internal failure that has no underlying error, and returns the status to send.
 fn internal_error(message: &'static str) -> StatusCode {
     tracing::error!(message);
+    StatusCode::INTERNAL_SERVER_ERROR
+}
+
+/// Logs an internal failure with the error that caused it, and returns the status to send.
+fn internal_error_caused_by(message: &'static str, cause: impl Display) -> StatusCode {
+    tracing::error!(%cause, message);
     StatusCode::INTERNAL_SERVER_ERROR
 }
 

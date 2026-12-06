@@ -605,6 +605,10 @@ mod tests {
             )
     }
 
+    fn test_uid(value: u32) -> haku_core::message::Uid {
+        haku_core::message::Uid::new(value).expect("test UIDs are nonzero")
+    }
+
     fn fake_message_organise_routes(router: Router) -> Router {
         router
             .route(
@@ -631,7 +635,7 @@ mod tests {
                     Json(TransferOutcome::Completed {
                         destination_uid_validity: 9,
                         source_uids: request.uids,
-                        destination_uids: vec![11],
+                        destination_uids: vec![test_uid(11)],
                         change_counter: 3,
                     })
                 }),
@@ -642,7 +646,7 @@ mod tests {
                     Json(TransferOutcome::Completed {
                         destination_uid_validity: 9,
                         source_uids: request.uids,
-                        destination_uids: vec![12],
+                        destination_uids: vec![test_uid(12)],
                         change_counter: 4,
                     })
                 }),
@@ -653,7 +657,7 @@ mod tests {
                     Json(ExpungeMailboxResponse {
                         found: true,
                         change_counter: 5,
-                        expunged_uids: vec![1],
+                        expunged_uids: vec![test_uid(1)],
                     })
                 }),
             )
@@ -669,7 +673,7 @@ mod tests {
                     let bytes = to_bytes(body, 1024).await.expect("body fits");
                     Json(AppendOutcome::Appended {
                         uid_validity: 7,
-                        uid: 2,
+                        uid: test_uid(2),
                         change_counter: 6,
                         size: bytes.len() as u64,
                         received_at: meta.received_at.unwrap_or(100),
@@ -683,7 +687,7 @@ mod tests {
                 post(|Json(_request): Json<SearchMailboxRequest>| async move {
                     Json(SearchMailboxResponse {
                         found: true,
-                        uids: vec![1],
+                        uids: vec![test_uid(1)],
                     })
                 }),
             )

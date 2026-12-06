@@ -16,7 +16,7 @@ use tokio::{
 };
 
 use super::{SignedIn, sign_in};
-use crate::{Compute, changes::WAIT_TIMEOUT, internal_error};
+use crate::{Compute, changes::WAIT_TIMEOUT, internal_error_caused_by};
 
 #[derive(Deserialize)]
 pub(crate) struct EventQuery {
@@ -63,8 +63,8 @@ pub(crate) async fn event_source(
         .databases
         .change_summary(signed_in.instance_id, &signed_in.mail_account_id, None)
         .await
-        .map_err(|_storage_error| {
-            internal_error("cannot read the current mail state").into_response()
+        .map_err(|cause| {
+            internal_error_caused_by("cannot read the current mail state", cause).into_response()
         })?;
     let counter = headers
         .get("last-event-id")

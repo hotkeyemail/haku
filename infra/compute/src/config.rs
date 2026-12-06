@@ -73,9 +73,12 @@ fn optional_setting(name: &str) -> Result<Option<String>> {
 }
 
 fn setting(name: &str) -> Result<String> {
-    // VarError::NotUnicode can contain the original value.
-    let value = env::var(name)
-        .map_err(|_environment_error| anyhow::anyhow!("{name} must be set to valid UTF-8"))?;
+    let value = match env::var(name) {
+        Ok(value) => value,
+        Err(env::VarError::NotPresent) => anyhow::bail!("{name} must be set"),
+        // VarError::NotUnicode can contain the original value, so it is not reported.
+        Err(env::VarError::NotUnicode(_)) => anyhow::bail!("{name} must be valid UTF-8"),
+    };
     ensure!(!value.is_empty(), "{name} must not be empty");
     Ok(value)
 }

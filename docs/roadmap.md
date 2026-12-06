@@ -28,22 +28,19 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 
 Open while building it:
 
-- [x] Edge's local routing cache, so it keeps accepting mail during a short PostgreSQL outage ([architecture](architecture.md#routing)).
+- [ ] A test that stops PostgreSQL itself and still delivers to a cached address. Edge's routing cache is built and tested against a fake registry outage, so this part of Edge's outage behavior is still unproven ([architecture](architecture.md#routing)).
 - [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
 - [ ] Health checks for Edge and Compute in Docker Compose, so the seed waits for a ready Compute instead of retrying, and published images so self-hosters need not build them ([Compose setup](../deploy/docker/README.md)).
 - [ ] TLS on the JMAP listener through Edge's shared certificate set once the listener exists ([architecture](architecture.md#routing)).
 - [ ] TLS on the IMAP listener, implicit and `STARTTLS`, with `LOGINDISABLED` until a connection is protected. Until then Edge serves IMAP in plain text and must listen on a private address ([architecture](architecture.md#imap-access)).
 - [ ] Stored `ENVELOPE` and `BODYSTRUCTURE`, so listing a mailbox does not read every message object. Until then Edge fetches and parses each message the listing asks about.
-- [x] CORS policy on Edge for JMAP clients served from another origin ([ADR 0012](adr/0012-jmap-cors-allows-any-origin.md)).
 - [ ] JMAP reads beyond the first slice: the Email `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
-- [ ] Enforcing `maxConcurrentRequests` and `maxConcurrentUpload`, which the session advertises.
+- [ ] Enforcing `maxConcurrentRequests` and `maxConcurrentUpload`, which the session advertises ([#27](https://github.com/hotkeyemail/haku/issues/27)).
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
-- [x] Serving the upload URL the session already advertises.
-- [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4).
+- [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4, [#25](https://github.com/hotkeyemail/haku/issues/25)).
 - [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.
-- [ ] Removing `Authentication-Results` headers a sender forged with Haku's own `authserv-id` (RFC 8601 section 5).
+- [ ] Removing `Authentication-Results` headers a sender forged with Haku's own `authserv-id` (RFC 8601 section 5, [#26](https://github.com/hotkeyemail/haku/issues/26)).
 - [ ] ARC verification and the `iprev` check, if filtering or forwarding needs them.
-- [x] The documented workaround for the clients' outgoing server while Haku cannot send (in [Compose README](../deploy/docker/README.md#outgoing-mail-workaround)).
 
 ## Before real users
 
