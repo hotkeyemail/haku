@@ -612,7 +612,7 @@ pub(super) fn internal_date(seconds: i64) -> String {
 
 /// Computes encoded IMAP metadata once for a newly delivered message.
 #[must_use]
-pub fn message_metadata(content: &[u8]) -> (Vec<u8>, Vec<u8>) {
+pub fn message_metadata(content: &[u8]) -> haku_core::message::ImapMetadata {
     let parsed = MessageParser::new().parse(content);
     let envelope = parsed
         .as_ref()
@@ -633,7 +633,10 @@ pub fn message_metadata(content: &[u8]) -> (Vec<u8>, Vec<u8>) {
         sequence,
         MessageDataItem::BodyStructure(body),
     );
-    (envelope_response.to_vec(), body_response.to_vec())
+    haku_core::message::ImapMetadata {
+        envelope: envelope_response.to_vec(),
+        body_structure: body_response.to_vec(),
+    }
 }
 
 #[cfg(test)]

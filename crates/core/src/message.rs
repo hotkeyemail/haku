@@ -12,6 +12,15 @@ pub struct MessageId(Uuid);
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ThreadId(Uuid);
 
+/// Encoded envelope and MIME body structure for a stored message.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct ImapMetadata {
+    /// The encoded IMAP ENVELOPE value.
+    pub envelope: Vec<u8>,
+    /// The encoded IMAP BODYSTRUCTURE value.
+    pub body_structure: Vec<u8>,
+}
+
 /// An IMAP unique identifier of a message in one mailbox, never zero (RFC 3501 section 2.3.1.1).
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,

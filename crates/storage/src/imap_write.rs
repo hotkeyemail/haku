@@ -143,7 +143,7 @@ pub struct AppendMessage {
     /// Decoded headers `(lowercase name, value)` indexed for search.
     pub headers: Vec<(String, String)>,
     /// Encoded IMAP envelope and body structure.
-    pub imap_metadata: (Vec<u8>, Vec<u8>),
+    pub imap_metadata: haku_core::message::ImapMetadata,
     /// Calendar date `YYYY-MM-DD` from the `Date` header, if valid.
     pub sent_date: Option<String>,
     /// Whether `\Deleted` is initially set in the target mailbox.
@@ -2196,8 +2196,8 @@ async fn insert_appended_message_rows(
     .bind(message.subject.as_deref())
     .bind(base_subject(message.subject.as_deref().unwrap_or_default()))
     .bind(message.header_message_id.as_deref())
-    .bind(&message.imap_metadata.0)
-    .bind(&message.imap_metadata.1)
+    .bind(&message.imap_metadata.envelope)
+    .bind(&message.imap_metadata.body_structure)
     .execute(&mut **transaction)
     .await?;
     for key in message.header_message_id.iter().chain(&message.references) {

@@ -614,8 +614,14 @@ mod tests {
             .mailbox_contents(instance_id, &account_id, "INBOX")
             .await?
             .ok_or_else(|| anyhow::anyhow!("INBOX exists"))?;
-        assert_eq!(inbox.messages[0].envelope.as_ref(), Some(&expected.0));
-        assert_eq!(inbox.messages[0].body_structure.as_ref(), Some(&expected.1));
+        assert_eq!(
+            inbox.messages[0].envelope.as_ref(),
+            Some(&expected.envelope)
+        );
+        assert_eq!(
+            inbox.messages[0].body_structure.as_ref(),
+            Some(&expected.body_structure)
+        );
         Ok(uid)
     }
 

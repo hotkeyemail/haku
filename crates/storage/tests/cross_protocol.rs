@@ -65,7 +65,7 @@ async fn jmap_email_import_is_indexed_for_imap_search() -> TestResult {
             &account,
             None,
             &[ImportEmailInput {
-                imap_metadata: (Vec::new(), Vec::new()),
+                imap_metadata: haku_core::message::ImapMetadata::default(),
                 creation_id: "e1".into(),
                 assigned_id: msg_id(1),
                 blob_id: blob,
@@ -115,7 +115,7 @@ async fn jmap_email_destroy_cleans_up_search_headers_and_sent_dates() -> TestRes
         id: message_id,
         message_object: key(42),
         fingerprint: DeliveryFingerprint::of(b"destroy-me"),
-        imap_metadata: None,
+        imap_metadata: haku_core::message::ImapMetadata::default(),
         size: 256,
         received_at: 1_700_000_000,
         subject: Some("Ephemeral".into()),
