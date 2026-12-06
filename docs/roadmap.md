@@ -21,7 +21,7 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 - Ships Edge and Compute only. Worker, the queue and the outbox arrive with sending.
 - Until the control plane exists, a seed script creates instances and domains in the platform registry, and creates mail accounts through the internal Compute API with its own secret, so routing and lookups use the production path from day one.
 - JMAP covers the core protocol, reading and organising mail, blob upload, `Email/import` and EventSource push. Message submission and push subscriptions arrive with sending.
-- SPF, DKIM and DMARC are checked in Compute, through `crates/auth`, and recorded in a message header. Edge passes along the sender's IP address and SMTP details, and DNS lookups have a short timeout; a DNS failure is recorded rather than delaying acceptance. Nothing is rejected or spam-filtered on those results.
+- SPF, DKIM, DMARC, ARC and iprev are checked in Compute, through `crates/auth`, and recorded in a message header. Edge passes along the sender's IP address and SMTP details, and DNS lookups have a short timeout; a DNS failure is recorded rather than delaying acceptance. Nothing is rejected or spam-filtered on those results.
 - Backup and restore are out of scope.
 
 **Done** means Thunderbird and Apple Mail can set up a seeded mail account over IMAP, receive a message from an outside provider and show it through IDLE without a manual refresh; aerc, with meli as a second check, does the same over JMAP. CI runs automated end-to-end tests against Docker Compose, including a Himalaya script and `jmap-test-suite` pinned to a commit with a list of expected failures. CI blocks the outside service its push tests call. Sending comes later, so the clients' outgoing server setup may need a documented workaround.
@@ -32,8 +32,6 @@ Open while building it:
 - [ ] Stored `ENVELOPE` and `BODYSTRUCTURE`, so listing a mailbox does not read every message object. Until then Edge fetches and parses each message the listing asks about.
 - [ ] JMAP reads beyond the first slice: the Email `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
-- [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.
-- [ ] ARC verification and the `iprev` check, if filtering or forwarding needs them.
 
 ## Before real users
 

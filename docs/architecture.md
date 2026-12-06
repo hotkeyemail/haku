@@ -95,6 +95,7 @@ Every instance in a deployment uses shared hostnames for MX, IMAP, SMTP and JMAP
 - Edge replies `250 OK` only after Compute has durably stored the message object and its metadata. Otherwise it replies with a temporary `4xx` so the sender retries. Edge keeps no spool ([ADR 0007](adr/0007-accept-mail-only-after-durable-storage.md)).
 - Command lines must end in CRLF; a bare LF gets `500`, which closes one SMTP smuggling path. The data ends only at `CRLF.CRLF`, and dot transparency applies to every line including the first, so `.` alone is an empty message. Haku keeps its own copy of `smtp-proto` with this fix ([stack](stack.md#mail-engine)).
 - Compute prepends Edge's `Received` trace header (RFC 5321 section 4.4) and an `Authentication-Results` header (RFC 8601) before storing the message, preserving any earlier trace headers in order below them.
+- Compute records SPF, DKIM, DMARC, ARC verification and reverse IP verification (`iprev`). Its DNS resolver shares a bounded cache across messages and respects DNS TTLs. Lookups have a two-second timeout and Compute bounds all authentication checks for a message to five seconds.
 - Before adding its own `Authentication-Results` header, Compute removes every incoming `Authentication-Results` header whose **authserv-id** matches the receiving host name Edge sends with the message, so a sender cannot pass off a result as Haku's (RFC 8601 section 5). Headers with any other **authserv-id** are kept.
 - If storing succeeds for only some recipients, Edge replies `4xx`. On the retry, Compute recognises recipients that already have the message and does not deliver a second copy. It matches on the recipient and the message's **Delivery Fingerprint**, a SHA-256 hash that skips the `Received`, `Return-Path` and `Authentication-Results` fields, within 5 days of the earlier copy, the longest senders keep retrying (RFC 5321 section 4.5.4.1).
 
@@ -129,7 +130,7 @@ The platform registry knows where each instance's data lives; the mail engine do
 - SMTP and ESMTP for inbound and outbound transport, and authenticated submission for mail clients.
 - JMAP and IMAP, with IDLE, for mailbox access and synchronization. Both are served by Edge from the first release.
 - MIME and RFC 5322 for messages.
-- SPF, DKIM and DMARC for mail authentication.
+- SPF, DKIM, DMARC, ARC and iprev for mail authentication.
 
 ## JMAP access
 

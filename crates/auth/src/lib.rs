@@ -1,4 +1,4 @@
-//! SPF, DKIM and DMARC checks.
+//! SPF, DKIM, DMARC, ARC and reverse DNS checks.
 //!
 //! [`Authenticator::authentication_results`] checks a received message and
 //! returns the `Authentication-Results` header (RFC 8601) to record with it.
@@ -21,6 +21,9 @@ use mail_auth::{
 
 /// How long one DNS query may take before it is recorded as a temporary error.
 pub const DNS_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Maximum DNS responses retained by the shared resolver cache.
+pub const DNS_CACHE_SIZE: u64 = 8_192;
 
 /// The bound on all checks for one message, so a slow resolver never delays acceptance for long.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -90,12 +93,15 @@ impl Authenticator {
     fn build(config: ResolverConfig, mut options: ResolverOpts) -> Result<Self, ResolverError> {
         options.timeout = DNS_TIMEOUT;
         options.attempts = 1;
+        options.cache_size = DNS_CACHE_SIZE;
+        options.positive_min_ttl = None;
+        options.negative_min_ttl = None;
         let inner = MessageAuthenticator::new(config, options)
             .map_err(|error| ResolverError(Box::new(error)))?;
         Ok(Self { inner })
     }
 
-    /// Checks SPF, DKIM and DMARC and returns the `Authentication-Results` header line, ending in CRLF.
+    /// Checks mail authentication and returns the `Authentication-Results` header line, ending in CRLF.
     ///
     /// `authserv_id` names the host that received the message (RFC 8601 section 2.5).
     pub async fn authentication_results(
@@ -109,7 +115,7 @@ impl Authenticator {
             tokio::time::timeout(CHECK_TIMEOUT, self.check(&authserv_id, envelope, message))
                 .await
                 .unwrap_or_else(|_elapsed| {
-                    ";\r\n\tspf=temperror;\r\n\tdkim=temperror;\r\n\tdmarc=temperror".to_owned()
+                    ";\r\n\tspf=temperror;\r\n\tdkim=temperror;\r\n\tdmarc=temperror;\r\n\tarc=temperror;\r\n\tiprev=temperror".to_owned()
                 });
         format!("Authentication-Results: {authserv_id}{results}\r\n")
     }
@@ -127,10 +133,22 @@ impl Authenticator {
         let mut results = AuthenticationResults::new("")
             .with_spf_result(&spf, &spf_parameters)
             .to_string();
+        let iprev = self.inner.verify_iprev(envelope.client_ip).await;
+        results.push_str(
+            &AuthenticationResults::new("")
+                .with_iprev_result(&iprev, envelope.client_ip)
+                .to_string(),
+        );
         let Some(message) = AuthenticatedMessage::parse(message) else {
-            results.push_str(";\r\n\tdkim=permerror;\r\n\tdmarc=permerror");
+            results.push_str(";\r\n\tdkim=permerror;\r\n\tdmarc=permerror;\r\n\tarc=permerror");
             return results;
         };
+        let arc = self.inner.verify_arc(&message).await;
+        results.push_str(
+            &AuthenticationResults::new("")
+                .with_arc_result(&arc, envelope.client_ip)
+                .to_string(),
+        );
         let dkim = self.inner.verify_dkim(&message).await;
         if dkim.is_empty() {
             results.push_str(";\r\n\tdkim=none");

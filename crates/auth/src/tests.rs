@@ -1,13 +1,19 @@
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Instant,
 };
 
 use hickory_proto::{
     op::{Message, MessageType, ResponseCode},
-    rr::{Name, RData, Record, RecordType, rdata::TXT},
+    rr::{
+        Name, RData, Record, RecordType,
+        rdata::{A, PTR, TXT},
+    },
 };
 use tokio::net::UdpSocket;
 
@@ -20,8 +26,26 @@ const CLIENT: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
 const MESSAGE: &[u8] = b"From: sender@outside.example\r\nTo: mail@example.test\r\n\
     Subject: hi\r\nMessage-ID: <1@outside.example>\r\n\r\nbody\r\n";
 
-/// Answers TXT queries from `records` and everything else with NXDOMAIN.
+const SEED: [u8; 32] = [
+    157, 97, 177, 157, 239, 253, 90, 96, 186, 132, 74, 244, 146, 236, 44, 196, 68, 73, 197, 105,
+    123, 50, 105, 25, 112, 59, 172, 3, 28, 174, 127, 96,
+];
+const PUBLIC: [u8; 32] = [
+    215, 90, 152, 1, 130, 177, 10, 183, 213, 75, 254, 211, 201, 100, 7, 58, 14, 225, 114, 243, 218,
+    166, 35, 37, 175, 2, 26, 104, 247, 7, 81, 26,
+];
+const ED25519_DNS: &str = "v=DKIM1; k=ed25519; p=11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+
+/// Answers TXT, PTR and A queries from `records`.
 async fn fake_dns(records: &[(&str, &str)]) -> Result<SocketAddr> {
+    fake_dns_counted(records, 60, Arc::new(AtomicUsize::new(0))).await
+}
+
+async fn fake_dns_counted(
+    records: &[(&str, &str)],
+    ttl: u32,
+    count: Arc<AtomicUsize>,
+) -> Result<SocketAddr> {
     let records: Arc<HashMap<String, String>> = Arc::new(
         records
             .iter()
@@ -35,7 +59,7 @@ async fn fake_dns(records: &[(&str, &str)]) -> Result<SocketAddr> {
         while let Ok((length, peer)) = socket.recv_from(&mut buffer).await {
             let Some(reply) = buffer
                 .get(..length)
-                .and_then(|query| answer(query, &records))
+                .and_then(|query| answer(query, &records, ttl, &count))
             else {
                 continue;
             };
@@ -47,7 +71,12 @@ async fn fake_dns(records: &[(&str, &str)]) -> Result<SocketAddr> {
     Ok(address)
 }
 
-fn answer(query: &[u8], records: &HashMap<String, String>) -> Option<Vec<u8>> {
+fn answer(
+    query: &[u8],
+    records: &HashMap<String, String>,
+    ttl: u32,
+    count: &AtomicUsize,
+) -> Option<Vec<u8>> {
     let query = Message::from_vec(query).ok()?;
     let question = query.queries.first()?.clone();
     let mut reply = Message::new(
@@ -61,10 +90,25 @@ fn answer(query: &[u8], records: &HashMap<String, String>) -> Option<Vec<u8>> {
     let name = question.name().to_lowercase().to_ascii();
     match records.get(&name) {
         Some(value) if question.query_type() == RecordType::TXT => {
+            count.fetch_add(1, Ordering::SeqCst);
             reply.add_answer(Record::from_rdata(
                 Name::from_ascii(&name).ok()?,
-                60,
+                ttl,
                 RData::TXT(TXT::try_new(std::iter::once(value.as_bytes().to_vec())).ok()?),
+            ));
+        }
+        Some(value) if question.query_type() == RecordType::PTR => {
+            reply.add_answer(Record::from_rdata(
+                Name::from_ascii(&name).ok()?,
+                ttl,
+                RData::PTR(PTR(Name::from_ascii(value).ok()?)),
+            ));
+        }
+        Some(value) if question.query_type() == RecordType::A => {
+            reply.add_answer(Record::from_rdata(
+                Name::from_ascii(&name).ok()?,
+                ttl,
+                RData::A(A(value.parse().ok()?)),
             ));
         }
         Some(_) => {}
@@ -222,4 +266,124 @@ fn strips_multiple_matching_headers_with_lf_line_endings() {
         "Authentication-Results: other.example; dkim=pass\n\
          Subject: lf\n\nbody\n"
     );
+}
+
+#[tokio::test]
+async fn spf_dkim_and_dmarc_dns_answers_are_reused_until_their_ttl() -> Result<()> {
+    use mail_auth::{crypto::Ed25519Key, dkim::DkimSigner, headers::HeaderWriter};
+
+    let signature = DkimSigner::from_key(Ed25519Key::from_seed_and_public_key(&SEED, &PUBLIC)?)
+        .domain("outside.example")
+        .selector("ed")
+        .headers(["From", "To", "Subject"])
+        .sign(MESSAGE)?;
+    let signed = format!("{}{}", signature.to_header(), std::str::from_utf8(MESSAGE)?);
+    let records = [
+        ("outside.example", "v=spf1 ip4:192.0.2.1 -all"),
+        ("ed._domainkey.outside.example", ED25519_DNS),
+        ("_dmarc.outside.example", "v=DMARC1; p=reject"),
+    ];
+    for (ttl, expected_queries) in [(60, 3), (0, 6)] {
+        let count = Arc::new(AtomicUsize::new(0));
+        let dns = fake_dns_counted(&records, ttl, Arc::clone(&count)).await?;
+        let auth = Authenticator::with_name_servers(&[dns])?;
+        for resolver in [&auth, &auth.clone()] {
+            let results = resolver
+                .authentication_results(
+                    "mx.example.test",
+                    envelope("sender@outside.example"),
+                    signed.as_bytes(),
+                )
+                .await;
+            for expected in ["spf=pass", "dkim=pass", "dmarc=pass"] {
+                assert!(results.contains(expected), "{results}");
+            }
+        }
+        assert_eq!(count.load(Ordering::SeqCst), expected_queries);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn iprev_pass_fail_and_missing_are_reported() -> Result<()> {
+    for (forward, expected) in [("192.0.2.1", "iprev=pass"), ("192.0.2.2", "iprev=fail")] {
+        let dns = fake_dns(&[
+            ("1.2.0.192.in-addr.arpa", "client.example"),
+            ("client.example", forward),
+        ])
+        .await?;
+        let auth = Authenticator::with_name_servers(&[dns])?;
+        let header = auth
+            .authentication_results(
+                "mx.example.test",
+                envelope("sender@outside.example"),
+                MESSAGE,
+            )
+            .await;
+        assert!(header.contains(expected), "{header}");
+        assert!(header.contains("arc=none"), "{header}");
+    }
+    let dns = fake_dns(&[]).await?;
+    let auth = Authenticator::with_name_servers(&[dns])?;
+    let header = auth
+        .authentication_results(
+            "mx.example.test",
+            envelope("sender@outside.example"),
+            MESSAGE,
+        )
+        .await;
+    assert!(header.contains("iprev=permerror"), "{header}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn arc_chain_passes_then_fails_when_broken() -> Result<()> {
+    use mail_auth::{
+        AuthenticatedMessage, AuthenticationResults, arc::ArcSealer, crypto::Ed25519Key,
+        headers::HeaderWriter,
+    };
+    let dns = fake_dns(&[("ed._domainkey.example.test", ED25519_DNS)]).await?;
+    let auth = Authenticator::with_name_servers(&[dns])?;
+    let message = AuthenticatedMessage::parse(MESSAGE).ok_or("invalid fixture")?;
+    let arc = auth.inner.verify_arc(&message).await;
+    let results = AuthenticationResults::new("mx.example.test");
+    let seal = ArcSealer::from_key(Ed25519Key::from_seed_and_public_key(&SEED, &PUBLIC)?)
+        .domain("example.test")
+        .selector("ed")
+        .headers(["From", "To", "Subject"])
+        .seal(&message, &results, &arc)?;
+    let signed = format!(
+        "{}{}{}",
+        seal.to_header(),
+        results.to_header(),
+        std::str::from_utf8(MESSAGE)?
+    );
+    let header = auth
+        .authentication_results(
+            "mx.example.test",
+            envelope("sender@outside.example"),
+            signed.as_bytes(),
+        )
+        .await;
+    assert!(header.contains("arc=pass"), "{header}");
+    let broken = signed.replace("ARC-Seal: i=1", "ARC-Seal: i=2");
+    let header = auth
+        .authentication_results(
+            "mx.example.test",
+            envelope("sender@outside.example"),
+            broken.as_bytes(),
+        )
+        .await;
+    assert!(header.contains("arc=fail"), "{header}");
+    let missing_dns = fake_dns(&[]).await?;
+    let missing_auth = Authenticator::with_name_servers(&[missing_dns])?;
+    let header = missing_auth
+        .authentication_results(
+            "mx.example.test",
+            envelope("sender@outside.example"),
+            signed.as_bytes(),
+        )
+        .await;
+    assert!(header.contains("arc=permerror"), "{header}");
+    Ok(())
 }
