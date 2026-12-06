@@ -169,8 +169,8 @@ impl FetchItems {
         Ok(Self { items })
     }
 
-    pub(super) fn needs_content(&self) -> bool {
-        self.items.iter().any(Item::needs_content)
+    pub(super) fn needs_content(&self, target: &FetchTarget) -> bool {
+        self.items.iter().any(|item| item.needs_content(target))
     }
 
     pub(super) fn marks_seen(&self) -> bool {
@@ -273,10 +273,12 @@ impl Item {
         )
     }
 
-    fn needs_content(&self) -> bool {
+    fn needs_content(&self, target: &FetchTarget) -> bool {
         match self {
             Self::Uid | Self::Flags | Self::InternalDate | Self::Size => false,
-            Self::Envelope | Self::Body | Self::BodyStructure | Self::Section { .. } => true,
+            Self::Envelope => target.message.envelope.is_none(),
+            Self::BodyStructure => target.message.body_structure.is_none(),
+            Self::Body | Self::Section { .. } => true,
         }
     }
 
@@ -307,6 +309,16 @@ impl Item {
                 internal_date(target.message.received_at)
             )),
             Self::Size => response.text(&format!("RFC822.SIZE {}", target.message.size)),
+            Self::Envelope if target.message.envelope.is_some() => {
+                response.extend([Chunk::Owned(
+                    target.message.envelope.clone().unwrap_or_default(),
+                )]);
+            }
+            Self::BodyStructure if target.message.body_structure.is_some() => {
+                response.extend([Chunk::Owned(
+                    target.message.body_structure.clone().unwrap_or_default(),
+                )]);
+            }
             Self::Envelope => {
                 let envelope = parsed.map(|message| structure::envelope(&message.root()));
                 encoded_item(
@@ -596,6 +608,32 @@ fn encoded_item(response: &mut FetchResponse<'_>, sequence: NonZeroU32, item: Me
 /// Formats seconds since the Unix epoch as an IMAP `date-time` in UTC.
 pub(super) fn internal_date(seconds: i64) -> String {
     crate::imap::date::internal_date(seconds)
+}
+
+/// Computes encoded IMAP metadata once for a newly delivered message.
+#[must_use]
+pub fn message_metadata(content: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let parsed = MessageParser::new().parse(content);
+    let envelope = parsed
+        .as_ref()
+        .map_or_else(structure::empty_envelope, |message| {
+            structure::envelope(&message.root())
+        });
+    let body = structure::body_structure(parsed.as_ref().map(Message::root_part), true);
+    let sequence = NonZeroU32::MIN;
+    let mut envelope_response = FetchResponse::default();
+    encoded_item(
+        &mut envelope_response,
+        sequence,
+        MessageDataItem::Envelope(envelope),
+    );
+    let mut body_response = FetchResponse::default();
+    encoded_item(
+        &mut body_response,
+        sequence,
+        MessageDataItem::BodyStructure(body),
+    );
+    (envelope_response.to_vec(), body_response.to_vec())
 }
 
 #[cfg(test)]

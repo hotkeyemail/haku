@@ -142,6 +142,8 @@ pub struct AppendMessage {
     pub references: Vec<String>,
     /// Decoded headers `(lowercase name, value)` indexed for search.
     pub headers: Vec<(String, String)>,
+    /// Encoded IMAP envelope and body structure.
+    pub imap_metadata: (Vec<u8>, Vec<u8>),
     /// Calendar date `YYYY-MM-DD` from the `Date` header, if valid.
     pub sent_date: Option<String>,
     /// Whether `\Deleted` is initially set in the target mailbox.
@@ -1886,9 +1888,10 @@ async fn duplicate_message(
     sqlx::query(
         "INSERT INTO messages (id, mail_account_id, thread_id, message_object, size,
                                received_at, subject, base_subject, header_message_id,
-                               delivery_fingerprint)
+                               delivery_fingerprint, imap_envelope, imap_body_structure)
          SELECT ?, mail_account_id, thread_id, message_object, size,
-                received_at, subject, base_subject, header_message_id, NULL
+                received_at, subject, base_subject, header_message_id, NULL,
+                imap_envelope, imap_body_structure
          FROM messages WHERE id = ?",
     )
     .bind(new_id)
@@ -2181,8 +2184,8 @@ async fn insert_appended_message_rows(
     sqlx::query(
         "INSERT INTO messages (id, mail_account_id, thread_id, message_object, size,
                                received_at, subject, base_subject, header_message_id,
-                               delivery_fingerprint)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                               delivery_fingerprint, imap_envelope, imap_body_structure)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
     )
     .bind(message_id)
     .bind(mail_account_id.as_str())
@@ -2193,6 +2196,8 @@ async fn insert_appended_message_rows(
     .bind(message.subject.as_deref())
     .bind(base_subject(message.subject.as_deref().unwrap_or_default()))
     .bind(message.header_message_id.as_deref())
+    .bind(&message.imap_metadata.0)
+    .bind(&message.imap_metadata.1)
     .execute(&mut **transaction)
     .await?;
     for key in message.header_message_id.iter().chain(&message.references) {

@@ -137,11 +137,13 @@ jobs:
           PYTHON
           python3 - <<'PYTHON'
           import base64
+          import imaplib
           import json
           import os
           import ssl
           import urllib.error
           import urllib.request
+          from pathlib import Path
 
           origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
           tls = ssl.create_default_context(cafile=os.environ["HAKU_TLS_CERTIFICATE"])
@@ -186,6 +188,25 @@ jobs:
           assert blob.startswith(b"Received:")
           assert b"\r\nAuthentication-Results:" in blob
           assert b"From: <sender@outside.example>" in blob
+
+          def fetch_metadata(imap):
+              status, [reply] = imap.fetch("1", "(ENVELOPE BODYSTRUCTURE)")
+              assert status == "OK"
+              assert all(part in reply for part in (b"ENVELOPE", b"BODYSTRUCTURE", b'"Hello"', b'"PLAIN"'))
+              return reply
+
+          instance = os.environ["HAKU_SEED_INSTANCE_ID"]
+          message_object = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / instance / email["blobId"]
+          hidden = message_object.with_suffix(".hidden")
+          with imaplib.IMAP4_SSL("127.0.0.1", 1993, ssl_context=tls, timeout=10) as imap:
+              imap.login("seed-mail@example.test", os.environ["HAKU_SEED_MAIL_PASSWORD"])
+              assert imap.select("INBOX") == ("OK", [b"1"])
+              expected = fetch_metadata(imap)
+              message_object.rename(hidden)
+              try:
+                  assert fetch_metadata(imap) == expected
+              finally:
+                  hidden.rename(message_object)
           PYTHON
 
           # Edge keeps delivering to a cached address while PostgreSQL is down,

@@ -270,6 +270,10 @@ pub struct MailboxMessage {
     pub deleted: bool,
     /// Persistent keywords on the message.
     pub keywords: Vec<String>,
+    /// Encoded IMAP envelope, if available.
+    pub envelope: Option<Vec<u8>>,
+    /// Encoded IMAP body structure, if available.
+    pub body_structure: Option<Vec<u8>>,
 }
 
 /// Reads a stored message by its UID in a mailbox.
@@ -582,6 +586,8 @@ pub enum AppendOutcome {
         deleted: bool,
         /// Stored persistent keywords.
         keywords: Vec<String>,
+        /// Encoded IMAP envelope and body structure.
+        imap_metadata: (Vec<u8>, Vec<u8>),
     },
     /// The destination mailbox does not exist.
     MailboxNotFound,

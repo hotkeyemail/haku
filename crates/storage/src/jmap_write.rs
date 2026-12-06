@@ -306,6 +306,8 @@ pub struct ImportEmailInput {
     pub references: Vec<String>,
     /// Decoded headers `(lowercase name, value)` indexed for search.
     pub headers: Vec<(String, String)>,
+    /// Encoded IMAP envelope and body structure.
+    pub imap_metadata: (Vec<u8>, Vec<u8>),
     /// Calendar date `YYYY-MM-DD` from the `Date` header, if valid.
     pub sent_date: Option<String>,
 }
@@ -1945,8 +1947,8 @@ async fn insert_imported_email(
     sqlx::query(
         "INSERT INTO messages (id, mail_account_id, thread_id, message_object, size,
                                received_at, subject, base_subject, header_message_id,
-                               delivery_fingerprint)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                               delivery_fingerprint, imap_envelope, imap_body_structure)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
     )
     .bind(&message_id)
     .bind(mail_account_id)
@@ -1957,6 +1959,8 @@ async fn insert_imported_email(
     .bind(item.subject.as_deref())
     .bind(base_subject(item.subject.as_deref().unwrap_or_default()))
     .bind(item.header_message_id.as_deref())
+    .bind(&item.imap_metadata.0)
+    .bind(&item.imap_metadata.1)
     .execute(&mut **transaction)
     .await?;
 

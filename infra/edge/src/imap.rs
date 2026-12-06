@@ -353,7 +353,7 @@ where
     S: AsyncWrite + Unpin,
 {
     for target in &request.messages {
-        let content = if request.needs_content {
+        let content = if target.needs_content {
             stream.flush().await?;
             let Some(content) = compute
                 .read_message(access, &request.mailbox_id, target.message.uid)
@@ -458,6 +458,8 @@ mod tests {
                             uid_next: 2,
                             change_counter: 1,
                             messages: vec![MailboxMessage {
+                                envelope: None,
+                                body_structure: None,
                                 uid: haku_core::message::Uid::new(1).expect("nonzero UID"),
                                 size: MESSAGE.len() as u64,
                                 received_at: 0,
@@ -660,6 +662,8 @@ mod tests {
                             uid_next: 2,
                             change_counter: 1,
                             messages: vec![MailboxMessage {
+                                envelope: None,
+                                body_structure: None,
                                 uid: haku_core::message::Uid::new(1).expect("nonzero UID"),
                                 size: MESSAGE.len() as u64,
                                 received_at: 0,
@@ -797,6 +801,7 @@ mod tests {
                         received_at: meta.received_at.unwrap_or(100),
                         deleted: meta.deleted,
                         keywords: meta.keywords,
+                        imap_metadata: haku_protocol::imap::message_metadata(&bytes),
                     })
                 }),
             )

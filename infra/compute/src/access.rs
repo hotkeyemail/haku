@@ -110,6 +110,8 @@ pub(crate) async fn read_mailbox(
                     received_at: entry.received_at,
                     deleted: entry.deleted,
                     keywords: entry.keywords,
+                    envelope: entry.envelope,
+                    body_structure: entry.body_structure,
                 })
                 .collect(),
         }),

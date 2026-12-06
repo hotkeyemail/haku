@@ -28,6 +28,7 @@ fn message(value: u128, subject: &str, received_at: i64, references: &[&str]) ->
         id: id(value),
         message_object: format!("{value:064x}").parse().expect("test key is valid"),
         fingerprint: DeliveryFingerprint::of(&value.to_be_bytes()),
+        imap_metadata: None,
         size: u64::try_from(value).expect("small test ID") * 100,
         received_at,
         subject: Some(subject.to_owned()),

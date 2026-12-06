@@ -12,6 +12,7 @@
 
 pub mod date;
 mod fetch;
+pub use fetch::message_metadata;
 mod mailbox;
 mod search;
 mod structure;
@@ -90,8 +91,6 @@ pub struct FetchRequest {
     pub mailbox_id: String,
     /// The messages to answer, in response order.
     pub messages: Vec<FetchTarget>,
-    /// Whether [`Session::fetch_response`] needs each message's content.
-    pub needs_content: bool,
     /// UIDs of unseen messages that must be marked `\Seen` because of a non-`.PEEK` fetch.
     pub mark_seen_uids: Vec<Uid>,
 }
@@ -99,6 +98,8 @@ pub struct FetchRequest {
 /// One message of a [`FetchRequest`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FetchTarget {
+    /// Whether [`Session::fetch_response`] needs this message's content.
+    pub needs_content: bool,
     /// The message sequence number in the selected mailbox.
     pub sequence: NonZeroU32,
     /// What the snapshot knows about the message.
@@ -271,6 +272,8 @@ pub enum AppendResult {
         deleted: bool,
         /// Stored persistent keywords.
         keywords: Vec<String>,
+        /// Encoded IMAP envelope and body structure.
+        imap_metadata: (Vec<u8>, Vec<u8>),
     },
     /// The destination mailbox does not exist (`[TRYCREATE]`).
     MailboxNotFound,
@@ -963,6 +966,7 @@ impl Session {
                 received_at,
                 deleted,
                 keywords,
+                imap_metadata,
             } => {
                 let exists_line = if let Some(selected) = &mut self.selected
                     && selected.name == mailbox_name
@@ -976,6 +980,8 @@ impl Session {
                         received_at,
                         deleted,
                         keywords,
+                        envelope: Some(imap_metadata.0),
+                        body_structure: Some(imap_metadata.1),
                     });
                     Some(format!("* {} EXISTS", selected.snapshot.messages.len()))
                 } else {
@@ -1092,7 +1098,7 @@ impl Session {
     /// Renders one message of the pending [`Event::Fetch`].
     ///
     /// `content` is the message as stored, required when the request
-    /// [needs content](FetchRequest::needs_content). Message sections are
+    /// [needs content](FetchTarget::needs_content). Message sections are
     /// borrowed from `content` rather than copied, so a response holds
     /// little more memory than the message it answers.
     #[must_use]
@@ -1975,7 +1981,10 @@ impl Session {
             self.reply(format!("{tag} BAD Unsupported FETCH item"));
             return;
         };
-        let messages = selected.snapshot.resolve(sequence_set, uid);
+        let mut messages = selected.snapshot.resolve(sequence_set, uid);
+        for target in &mut messages {
+            target.needs_content = items.needs_content(target);
+        }
         if messages.is_empty() {
             self.reply(format!("{tag} OK FETCH completed"));
             return;
@@ -1992,7 +2001,6 @@ impl Session {
         let request = FetchRequest {
             mailbox_id: selected.snapshot.id.clone(),
             messages,
-            needs_content: items.needs_content(),
             mark_seen_uids: mark_seen_uids.clone(),
         };
         self.state = State::AwaitingFetch {
