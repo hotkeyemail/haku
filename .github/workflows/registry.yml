@@ -55,7 +55,7 @@ jobs:
           export HAKU_EDGE_IMAP_TLS_BIND=127.0.0.1:1993
           export HAKU_EDGE_HOSTNAME=mx.example.test
           export HAKU_EDGE_JMAP_BIND=127.0.0.1:8080
-          export HAKU_EDGE_JMAP_ORIGIN=http://127.0.0.1:8080
+          export HAKU_EDGE_JMAP_ORIGIN=https://127.0.0.1:8080
           export HAKU_TLS_CERTIFICATE="$RUNNER_TEMP/chain.pem"
           export HAKU_TLS_KEY="$RUNNER_TEMP/key.pem"
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
@@ -130,17 +130,21 @@ jobs:
               )
               assert (uid, name, change) == (1, "INBOX", 1)
           stored = Path(os.environ["HAKU_INSTANCE_DIRECTORY"]) / "messages" / os.environ["HAKU_SEED_INSTANCE_ID"] / key
-          assert stored.read_bytes().startswith(b"Authentication-Results:")
-          assert stored.read_bytes().endswith(message)
+          stored_bytes = stored.read_bytes()
+          assert stored_bytes.startswith(b"Received:")
+          assert b"\r\nAuthentication-Results:" in stored_bytes
+          assert stored_bytes.endswith(message)
           PYTHON
           python3 - <<'PYTHON'
           import base64
           import json
           import os
+          import ssl
           import urllib.error
           import urllib.request
 
           origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+          tls = ssl.create_default_context(cafile=os.environ["HAKU_TLS_CERTIFICATE"])
           credentials = "seed-mail@example.test:" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
           authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
 
@@ -149,7 +153,7 @@ jobs:
               request.add_header("Authorization", authorization)
               if body:
                   request.add_header("Content-Type", "application/json")
-              with urllib.request.urlopen(request, timeout=30) as response:
+              with urllib.request.urlopen(request, timeout=30, context=tls) as response:
                   return response.read()
 
           try:
@@ -179,7 +183,8 @@ jobs:
           download = session["downloadUrl"].replace("{accountId}", account).replace("{blobId}", email["blobId"]) \
               .replace("{name}", "message.eml").replace("{type}", "message/rfc822")
           blob = call(download)
-          assert blob.startswith(b"Authentication-Results:")
+          assert blob.startswith(b"Received:")
+          assert b"\r\nAuthentication-Results:" in blob
           assert b"From: <sender@outside.example>" in blob
           PYTHON
 
