@@ -1,6 +1,7 @@
 //! Evaluates filters that need message content or other Emails in the Thread.
 
 use haku_protocol::jmap::{
+    email::is_valid_header_name,
     query::{EmailCondition, Filter, Operator, parse_utc_date},
     request::MethodError,
     set::resolve_creation_id,
@@ -66,12 +67,7 @@ pub(super) fn validate(filter: &Filter<EmailCondition>) -> Result<(), MethodErro
         }
         Filter::Condition(c) => {
             if c.header.as_ref().is_some_and(|header| {
-                header.is_empty()
-                    || header.len() > 2
-                    || header[0].is_empty()
-                    || !header[0]
-                        .bytes()
-                        .all(|b| (33..=126).contains(&b) && b != b':')
+                header.is_empty() || header.len() > 2 || !is_valid_header_name(&header[0])
             }) {
                 return Err(MethodError::invalid_arguments(
                     "header must contain a header name and an optional value",
@@ -141,14 +137,7 @@ fn condition(
             .headers()
             .iter()
             .filter(|header| header.name().as_str().eq_ignore_ascii_case(name))
-            .any(|header| {
-                let parsed = header.parse_as(mail_parser::HeaderForm::Text);
-                parsed
-                    .value()
-                    .as_text()
-                    .is_some_and(|value| contains(value, text))
-                    || contains(&String::from_utf8_lossy(header.raw_value()), text)
-            })
+            .any(|header| header_field_contains(header, text))
     };
     if c.subject
         .as_ref()
@@ -187,19 +176,24 @@ fn condition(
         return false;
     }
     if let Some(text) = &c.text {
-        let headers = message.headers().iter().any(|header| {
-            let parsed = header.parse_as(mail_parser::HeaderForm::Text);
-            parsed
-                .value()
-                .as_text()
-                .is_some_and(|value| contains(value, text))
-                || contains(&String::from_utf8_lossy(header.raw_value()), text)
-        });
+        let headers = message
+            .headers()
+            .iter()
+            .any(|header| header_field_contains(header, text));
         if !headers && !body_matches(text) {
             return false;
         }
     }
     true
+}
+
+fn header_field_contains(header: mail_parser::Header<'_>, text: &str) -> bool {
+    let parsed = header.parse_as(mail_parser::HeaderForm::Text);
+    parsed
+        .value()
+        .as_text()
+        .is_some_and(|value| contains(value, text))
+        || contains(&String::from_utf8_lossy(header.raw_value()), text)
 }
 
 fn metadata_matches(

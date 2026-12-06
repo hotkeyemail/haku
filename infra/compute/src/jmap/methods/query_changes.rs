@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use haku_protocol::jmap::{
-    query::{Comparator, QueryArguments},
+    query::{Comparator, EmailCondition, Filter, QueryArguments, parse_filter},
     request::{Arguments, MethodError, MethodErrorKind},
     state::State,
 };
@@ -11,7 +11,7 @@ use haku_storage::{DataType, LoggedChangeRow};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{Reader, server_fail_caused_by};
+use super::{Reader, content_filter, server_fail_caused_by};
 
 #[derive(Debug, Deserialize)]
 #[expect(
@@ -57,15 +57,23 @@ impl Reader<'_> {
         if i64::try_from(since.change_counter()).is_err() {
             return Err(MethodError::new(MethodErrorKind::CannotCalculateChanges));
         }
-        let immutable = matches!(data_type, DataType::Email)
-            && !arguments
+        let email_filter = match data_type {
+            DataType::Email => arguments
                 .filter
-                .as_ref()
-                .is_some_and(has_mutable_email_filter);
+                .clone()
+                .map(parse_filter::<EmailCondition>)
+                .transpose()?,
+            DataType::Mailbox => None,
+            DataType::Thread => return Err(MethodError::new(MethodErrorKind::UnknownMethod)),
+        };
+        let immutable = matches!(data_type, DataType::Email)
+            && !email_filter.as_ref().is_some_and(has_mutable_email_filter);
         if arguments.collapse_threads
             || arguments.sort_as_tree
             || arguments.filter_as_tree
-            || arguments.filter.as_ref().is_some_and(has_thread_filter)
+            || email_filter
+                .as_ref()
+                .is_some_and(content_filter::has_thread_keyword)
         {
             return Err(MethodError::new(MethodErrorKind::CannotCalculateChanges));
         }
@@ -82,9 +90,9 @@ impl Reader<'_> {
             sort_as_tree: false,
             filter_as_tree: false,
         };
-        let result = match data_type {
-            DataType::Email => self.email_query(query, created_ids).await?,
-            DataType::Mailbox => self.mailbox_query(query, created_ids).await?,
+        let (query_state, ids, _) = match data_type {
+            DataType::Email => self.email_query_result(&query, created_ids).await?,
+            DataType::Mailbox => self.mailbox_query_result(&query, created_ids).await?,
             DataType::Thread => return Err(MethodError::new(MethodErrorKind::UnknownMethod)),
         };
         let log = self
@@ -98,22 +106,15 @@ impl Reader<'_> {
             .await
             .map_err(|cause| server_fail_caused_by("cannot read query changes", cause))?;
         let current = State::new(log.change_counter);
-        if since > current
-            || result.get("queryState").and_then(Value::as_str)
-                != Some(current.to_string().as_str())
-        {
+        if since > current || query_state != current {
             return Err(MethodError::new(MethodErrorKind::CannotCalculateChanges));
         }
-        let ids = result
-            .get("ids")
-            .and_then(Value::as_array)
-            .ok_or_else(|| MethodError::new(MethodErrorKind::ServerFail))?;
         let (removed, added) = calculate_changes(
             log.entries,
             since,
-            ids,
+            &ids,
             immutable,
-            arguments.up_to_id.as_ref(),
+            arguments.up_to_id.as_deref(),
         );
         if arguments
             .max_changes
@@ -128,10 +129,7 @@ impl Reader<'_> {
         response.insert("removed".into(), removed.into());
         response.insert("added".into(), added.into());
         if arguments.calculate_total {
-            response.insert(
-                "total".into(),
-                result.get("total").cloned().unwrap_or(Value::Null),
-            );
+            response.insert("total".into(), ids.len().into());
         }
         Ok(response)
     }
@@ -140,9 +138,9 @@ impl Reader<'_> {
 fn calculate_changes(
     entries: Vec<LoggedChangeRow>,
     since: State,
-    ids: &[Value],
+    ids: &[String],
     immutable: bool,
-    up_to_id: Option<&String>,
+    up_to_id: Option<&str>,
 ) -> (Vec<String>, Vec<Value>) {
     let mut changed = BTreeMap::new();
     for entry in entries {
@@ -166,7 +164,7 @@ fn calculate_changes(
         .collect();
     let end = if immutable {
         up_to_id
-            .and_then(|up_to| ids.iter().position(|id| id.as_str() == Some(up_to)))
+            .and_then(|up_to| ids.iter().position(|id| id == up_to))
             .map_or(ids.len(), |index| index + 1)
     } else {
         ids.len()
@@ -175,12 +173,8 @@ fn calculate_changes(
         .iter()
         .take(end)
         .enumerate()
-        .filter_map(|(index, id)| {
-            let id = id.as_str()?;
-            changed
-                .contains_key(id)
-                .then(|| json!({"id": id, "index": index}))
-        })
+        .filter(|(_, id)| changed.contains_key(*id))
+        .map(|(index, id)| json!({"id": id, "index": index}))
         .collect();
     (removed, added)
 }
@@ -194,36 +188,15 @@ pub(super) fn data_type(name: &str) -> DataType {
     }
 }
 
-/// Thread-wide filters depend on other Emails that may change independently.
-pub(super) fn has_thread_filter(filter: &Value) -> bool {
+/// Membership or keyword updates can change the results of these filters.
+fn has_mutable_email_filter(filter: &Filter<EmailCondition>) -> bool {
     match filter {
-        Value::Object(object) => object.iter().any(|(key, value)| {
-            matches!(
-                key.as_str(),
-                "someInThreadHaveKeyword" | "allInThreadHaveKeyword" | "noneInThreadHaveKeyword"
-            ) || has_thread_filter(value)
-        }),
-        Value::Array(values) => values.iter().any(has_thread_filter),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
-    }
-}
-
-/// These Email filter properties can change without replacing the message.
-fn has_mutable_email_filter(filter: &Value) -> bool {
-    match filter {
-        Value::Object(object) => object.iter().any(|(key, value)| {
-            matches!(
-                key.as_str(),
-                "inMailbox"
-                    | "inMailboxOtherThan"
-                    | "hasKeyword"
-                    | "notKeyword"
-                    | "someInThreadHaveKeyword"
-                    | "allInThreadHaveKeyword"
-                    | "noneInThreadHaveKeyword"
-            ) || has_mutable_email_filter(value)
-        }),
-        Value::Array(values) => values.iter().any(has_mutable_email_filter),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
+        Filter::Operator(operator) => operator.conditions.iter().any(has_mutable_email_filter),
+        Filter::Condition(condition) => {
+            condition.has_keyword.is_some()
+                || condition.not_keyword.is_some()
+                || condition.in_mailbox.is_some()
+                || condition.in_mailbox_other_than.is_some()
+        }
     }
 }

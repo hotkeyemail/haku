@@ -469,15 +469,22 @@ enum HeaderFieldForm {
     URLs,
 }
 
+/// Checks whether a value is a nonempty header field name (RFC 5322 section 3.6.8).
+#[must_use]
+pub fn is_valid_header_name(name: &str) -> bool {
+    /// Inclusive ranges of printable ASCII field-name bytes around the colon delimiter.
+    const FTEXT: [std::ops::RangeInclusive<u8>; 2] = [b'!'..=b'9', b';'..=b'~'];
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| FTEXT.iter().any(|range| range.contains(&byte)))
+}
+
 fn header_spec(property: &str) -> Option<(&str, HeaderFieldForm, bool)> {
     use HeaderFieldForm as HeaderForm;
     let mut parts = property.strip_prefix("header:")?.split(':');
     let name = parts.next()?;
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|byte| (33..=126).contains(&byte) && byte != b':')
-    {
+    if !is_valid_header_name(name) {
         return None;
     }
     let next = parts.next();
