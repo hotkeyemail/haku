@@ -103,21 +103,35 @@ async fn up_to_id_limits_immutable_additions_and_invalid_states_are_rejected() -
     let account = fixture.account();
     let sort = json!([{"property": "receivedAt", "isAscending": true}]);
     let query = fixture
-        .request(json!([["Email/query", {"accountId": account, "sort": sort}, "q"]]))
+        .request(json!([
+            ["Email/query", {"accountId": account, "sort": sort}, "q"],
+            ["Mailbox/get", {"accountId": account}, "m"]
+        ]))
         .await?;
     let state = query[0][1]["queryState"].as_str().context("state")?;
     let id = query[0][1]["ids"][0].as_str().context("email id")?;
+    let mailbox = query[1][1]["list"][0]["id"]
+        .as_str()
+        .context("mailbox id")?;
     fixture.deliver(2, "Earlier", 50).await?;
     fixture.deliver(3, "Later", 150).await?;
     let changes = fixture.request(json!([
         ["Email/queryChanges", {"accountId": account, "sinceQueryState": state, "sort": sort, "upToId": id}, "c"],
         ["Email/query", {"accountId": account, "sort": sort}, "q"],
-        ["Email/queryChanges", {"accountId": account, "sinceQueryState": "18446744073709551615"}, "bad"]
+        ["Email/queryChanges", {"accountId": account, "sinceQueryState": "18446744073709551615"}, "bad"],
+        ["Email/queryChanges", {"accountId": account, "sinceQueryState": state, "sort": sort, "upToId": "missing"}, "absent"],
+        ["Email/queryChanges", {"accountId": account, "sinceQueryState": state, "sort": sort, "upToId": id, "filter": {"inMailbox": mailbox}}, "mutable"]
     ])).await?;
     assert_eq!(
         changes[0][1]["added"],
         json!([{"id": changes[1][1]["ids"][0], "index": 0}])
     );
     assert_eq!(changes[2][1]["type"], "cannotCalculateChanges");
+    let all_additions = json!([
+        {"id": changes[1][1]["ids"][0], "index": 0},
+        {"id": changes[1][1]["ids"][2], "index": 2}
+    ]);
+    assert_eq!(changes[3][1]["added"], all_additions);
+    assert_eq!(changes[4][1]["added"], all_additions);
     Ok(())
 }
