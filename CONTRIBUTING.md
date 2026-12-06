@@ -86,7 +86,7 @@ Enforced by: review.
 
 ### Title and description
 
-The title is a Conventional Commit subject, such as `fix(compute): keep UIDs increasing after expunge`, because it becomes the squash commit's subject. The description follows the [template](.github/pull_request_template.md): a Summary that shows the change in the smallest useful view, Evidence that it works, and its Merge Danger.
+The title is a Conventional Commit subject, such as `fix(compute): keep UIDs increasing after expunge`, as the commit subjects are, so the pull request reads the same in the list as in the history. The description follows the [template](.github/pull_request_template.md): a Summary that shows the change in the smallest useful view, Evidence that it works, and its Merge Danger.
 
 Enforced by: the `conventions` workflow for the title, and review for the description.
 
@@ -94,12 +94,12 @@ Enforced by: the `conventions` workflow for the title, and review for the descri
 
 - Every change reaches `main` through a pull request whose checks pass.
 - While Haku has one maintainer, the maintainer may merge their own pull requests. Once there is a second, every pull request needs an approval from someone other than its author, and a `CODEOWNERS` file assigns reviewers.
-- Pull requests are squash-merged, the only merge method the repository allows, so `main` has one commit per pull request and a linear history. The squash commit is written by whoever merges:
-  - the pull request's title as its subject,
-  - a short body saying why, taken from the Summary,
-  - the `Signed-off-by` line of everyone who committed to the pull request.
+- Pull requests are rebase-merged, the only merge method the repository allows, so each commit of the pull request lands on `main` as written and the history stays linear. Because those commits are the history:
+  - every commit is a Conventional Commit with its `Signed-off-by` line, as the commit checks require,
+  - every commit leaves `main` working, so fixups are squashed away with an interactive rebase before the merge,
+  - the commit body says why, where the subject does not.
 
-Enforced by: the repository's merge settings for squash merging, the merger for the squash message, and, once the repository is public, branch protection for passing checks.
+Enforced by: the repository's merge settings for rebase merging, the `conventions` workflow for each commit's format and sign-off, and, once the repository is public, branch protection for passing checks.
 
 ## Documentation
 
