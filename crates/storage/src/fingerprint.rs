@@ -2,8 +2,8 @@
 
 use sha2::{Digest, Sha256};
 
-/// Header fields that a relay adds on every attempt, so they differ between retries.
-const TRACE_FIELDS: [&[u8]; 2] = [b"received", b"return-path"];
+/// Header fields that differ between delivery attempts, so they do not identify the message.
+const TRACE_FIELDS: [&[u8]; 3] = [b"received", b"return-path", b"authentication-results"];
 
 /// A hash of a message that ignores the trace fields added on each delivery attempt.
 ///
@@ -104,6 +104,16 @@ mod tests {
         assert_ne!(
             DeliveryFingerprint::of(b"Subject: hi\r\nMessage-ID: <1@x>\r\n\r\n"),
             DeliveryFingerprint::of(received_in_body)
+        );
+    }
+
+    #[test]
+    fn authentication_results_added_on_retry_are_ignored() {
+        let first = b"Subject: hi\r\nMessage-ID: <1@x>\r\n\r\nbody\r\n";
+        let retried = b"Authentication-Results: mx; spf=pass\r\nSubject: hi\r\nMessage-ID: <1@x>\r\n\r\nbody\r\n";
+        assert_eq!(
+            DeliveryFingerprint::of(first),
+            DeliveryFingerprint::of(retried)
         );
     }
 }

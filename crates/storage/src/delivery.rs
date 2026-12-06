@@ -309,7 +309,7 @@ async fn write_batch(
         &mut transaction,
         &snapshot.mail_account_id,
         change,
-        &message_id,
+        message.id,
         snapshot,
     )
     .await?;
@@ -493,21 +493,16 @@ async fn insert_change_log(
     transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     mail_account_id: &str,
     change: i64,
-    message_id: &str,
+    message_id: MessageId,
     snapshot: &Snapshot,
 ) -> Result<(), sqlx::Error> {
-    let thread_kind = if snapshot.thread_id
-        == ThreadId::from(
-            message_id
-                .parse::<Uuid>()
-                .expect("message_id is a valid UUID"),
-        ) {
+    let thread_kind = if snapshot.thread_id == ThreadId::from(message_id) {
         "created"
     } else {
         "updated"
     };
     for (data_type, entity_id, kind) in [
-        (DataType::Email, message_id.to_owned(), "created"),
+        (DataType::Email, message_id.to_string(), "created"),
         (
             DataType::Thread,
             snapshot.thread_id.to_string(),

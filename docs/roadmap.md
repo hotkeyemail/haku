@@ -40,7 +40,6 @@ Open while building it:
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
 - [x] Serving the upload URL the session already advertises.
 - [ ] The `Received` trace header Edge prepends to each message (RFC 5321 section 4.4).
-- [ ] A retry whose `Authentication-Results` header differs from the earlier attempt's stores a new message object for the recipients it adds. The delivery fingerprint covers the message as received, so it should then also pick the earlier attempt's object; the same holds once each attempt carries its own trace header.
 - [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.
 - [ ] Removing `Authentication-Results` headers a sender forged with Haku's own `authserv-id` (RFC 8601 section 5).
 - [ ] ARC verification and the `iprev` check, if filtering or forwarding needs them.
