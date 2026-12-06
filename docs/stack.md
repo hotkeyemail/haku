@@ -68,8 +68,8 @@ Constraints:
 | SMTP protocol | Haku's own copy of `smtp-proto` 0.2.5, keeping its notices | Direction |
 | JMAP | Built in this repository | Direction |
 | MIME parsing | `mail-parser` | Direction |
-| Unicode normalization | `unicode-normalization` | Direction; NFC for JMAP header text |
 | Mail composition | `mail-builder`, once Haku composes messages | Candidate |
+| Unicode normalization | `unicode-normalization` | Direction; NFC for JMAP header text |
 | SPF, DKIM, DMARC, ARC and iprev | `mail-auth`, in `crates/auth` | Direction |
 | Unix signals | rustix for Edge to raise SIGHUP in its own process | Direction |
 | Native async runtime | Tokio | Direction |

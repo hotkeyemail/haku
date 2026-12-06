@@ -299,3 +299,69 @@ async fn same_message_after_the_retry_window_is_a_new_copy() -> TestResult {
     assert_eq!(later.uid.get(), 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn removing_one_mail_account_keeps_the_other_delivery_and_shared_object() -> TestResult {
+    let (directory, databases) = seeded().await?;
+    let instance_id = instance(INSTANCE);
+    let removed = address();
+    let remaining: EmailAddress = "remaining@example.test".parse()?;
+    databases
+        .create_mail_account(instance_id, &remaining, "other hash")
+        .await?;
+    let storage = MessageStorage::new(directory.path().join("messages"));
+    let bytes = b"Subject: Shared message\r\n\r\nShared body\r\n";
+    let key = storage.put(instance_id, bytes).await?;
+    for (id, recipient) in [(1, &removed), (2, &remaining)] {
+        let mut delivery = message(id, "Shared message", "<shared@example.test>", &[]);
+        delivery.message_object = key.clone();
+        assert!(
+            databases
+                .deliver_message(instance_id, recipient, &delivery)
+                .await?
+                .is_some()
+        );
+    }
+
+    let removed_id = databases
+        .mail_account_credential(instance_id, &removed)
+        .await?
+        .ok_or("removed account exists before deletion")?
+        .id;
+    assert!(databases.remove_mail_account(instance_id, &removed).await?);
+    assert!(!databases.remove_mail_account(instance_id, &removed).await?);
+    assert!(
+        databases
+            .mail_account_credential(instance_id, &removed)
+            .await?
+            .is_none()
+    );
+    let credential = databases
+        .mail_account_credential(instance_id, &remaining)
+        .await?
+        .ok_or("remaining account exists")?;
+    let inbox = databases
+        .mailbox_contents(instance_id, &credential.id, "INBOX")
+        .await?
+        .ok_or("remaining INBOX exists")?;
+    assert_eq!(inbox.messages.len(), 1);
+    assert!(
+        databases
+            .mailbox_contents(instance_id, &removed_id, "INBOX")
+            .await?
+            .is_none()
+    );
+    assert_eq!(
+        databases
+            .mailbox_message(
+                instance_id,
+                &credential.id,
+                &inbox.id,
+                inbox.messages[0].uid
+            )
+            .await?,
+        Some(key.clone())
+    );
+    assert_eq!(storage.get(instance_id, &key).await?, bytes);
+    Ok(())
+}

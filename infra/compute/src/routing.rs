@@ -53,15 +53,21 @@ async fn forward(registry: &PgPool, revision: &watch::Sender<Uuid>) -> Result<()
 
 pub(crate) async fn account_changed(compute: &Compute) {
     advance(&compute.routing_revision);
-    let result = timeout(
-        PUBLISH_TIMEOUT,
-        sqlx::query("SELECT pg_notify($1, '')")
-            .bind(CHANNEL)
-            .execute(&compute.registry),
-    )
-    .await;
-    if !matches!(result, Ok(Ok(_))) {
-        tracing::warn!("could not forward routing change through the registry");
+    if timeout(PUBLISH_TIMEOUT, notify_registry(&compute.registry))
+        .await
+        .is_err()
+    {
+        tracing::warn!("routing change notification timed out");
+    }
+}
+
+async fn notify_registry(registry: &PgPool) {
+    if let Err(error) = sqlx::query("SELECT pg_notify($1, '')")
+        .bind(CHANNEL)
+        .execute(registry)
+        .await
+    {
+        tracing::warn!(%error, "could not forward routing change through the registry");
     }
 }
 
