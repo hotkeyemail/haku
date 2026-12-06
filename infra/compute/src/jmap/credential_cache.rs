@@ -9,7 +9,7 @@ use hmac::{KeyInit, Mac, SimpleHmac};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
-/// Maximum number of successful credential checks retained by one Compute process.
+/// Maximum retained credential checks, an internal tuning bound for each Compute process.
 const CAPACITY: usize = 1024;
 
 /// Size of the process-local HMAC key generated during startup.
@@ -29,9 +29,14 @@ impl CredentialCache {
         }
     }
 
-    pub(super) fn fingerprint(&self, account: &str, hash: &str, password: &str) -> [u8; 32] {
+    pub(super) fn fingerprint(
+        &self,
+        mail_account_key: &str,
+        hash: &str,
+        password: &str,
+    ) -> [u8; 32] {
         let mut mac = self.key.clone();
-        for part in [account, hash, password] {
+        for part in [mail_account_key, hash, password] {
             mac.update(&part.len().to_be_bytes());
             mac.update(part.as_bytes());
         }
@@ -66,13 +71,13 @@ mod tests {
     #[test]
     fn only_the_same_account_hash_and_password_hit() {
         let cache = CredentialCache::new(&[1; KEY_LENGTH]);
-        let valid = cache.fingerprint("account", "hash", "password");
+        let valid = cache.fingerprint("mail-account", "hash", "password");
         assert!(!cache.contains(&valid));
         cache.insert(valid);
         assert!(cache.contains(&valid));
         assert!(!cache.contains(&cache.fingerprint("other", "hash", "password")));
-        assert!(!cache.contains(&cache.fingerprint("account", "new hash", "password")));
-        assert!(!cache.contains(&cache.fingerprint("account", "hash", "wrong")));
+        assert!(!cache.contains(&cache.fingerprint("mail-account", "new hash", "password")));
+        assert!(!cache.contains(&cache.fingerprint("mail-account", "hash", "wrong")));
     }
 
     #[test]
