@@ -55,6 +55,7 @@ struct Compute {
     stand_in_password_hash: String,
     authenticator: haku_auth::Authenticator,
     jmap_concurrency: jmap::ConcurrencyLimits,
+    credential_cache: jmap::CredentialCache,
 }
 
 #[tokio::main]
@@ -71,7 +72,11 @@ async fn main() -> Result<()> {
         .await
         .map_err(|_connection_error| anyhow::anyhow!("cannot connect using HAKU_REGISTRY_URL"))?;
     let stand_in_password_hash = stand_in_password_hash().await?;
+    let mut credential_cache_key = [0; jmap::CREDENTIAL_CACHE_KEY_LENGTH];
+    getrandom::fill(&mut credential_cache_key)
+        .context("cannot generate a JMAP credential cache key")?;
     let compute = Arc::new(Compute {
+        credential_cache: jmap::CredentialCache::new(&credential_cache_key),
         mail_changes: changes::listen(registry.clone()),
         registry,
         message_storage: MessageStorage::new(config.instance_directory.join("messages")),

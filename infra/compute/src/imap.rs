@@ -553,6 +553,9 @@ mod tests {
         let registry = PgPoolOptions::new().connect_lazy("postgres://postgres@127.0.0.1:1/haku")?;
         let (mail_changes, _) = broadcast::channel(8);
         let compute = Arc::new(Compute {
+            credential_cache: crate::jmap::CredentialCache::new(
+                &[0; crate::jmap::CREDENTIAL_CACHE_KEY_LENGTH],
+            ),
             registry,
             mail_changes,
             databases,
