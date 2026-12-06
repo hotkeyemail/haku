@@ -69,6 +69,7 @@ Constraints:
 | JMAP | Built in this repository | Direction |
 | MIME parsing | `mail-parser` | Direction |
 | Mail composition | `mail-builder`, once Haku composes messages | Candidate |
+| Unicode normalization | `unicode-normalization` | Direction; NFC for JMAP header text |
 | SPF, DKIM, DMARC, ARC and iprev | `mail-auth`, in `crates/auth` | Direction |
 | Native async runtime | Tokio | Direction |
 | Native HTTP services | Axum | Direction |

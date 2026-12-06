@@ -60,14 +60,16 @@ test "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$seed")
 # Wait for Edge's JMAP listener before connecting.
 python3 - <<'PYTHON'
 import os
+import ssl
 import time
 import urllib.error
 import urllib.request
 
 url = os.environ["HAKU_EDGE_JMAP_ORIGIN"] + "/.well-known/jmap"
+context = ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
 for _ in range(40):
     try:
-        urllib.request.urlopen(url, timeout=2).close()
+        urllib.request.urlopen(url, timeout=2, context=context).close()
         break
     except urllib.error.HTTPError:
         break

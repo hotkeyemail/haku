@@ -29,7 +29,6 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 Open while building it:
 
 - [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
-- [ ] JMAP reads beyond the first slice: the Email `header:` properties, the `text`, `from`, `to`, `cc`, `bcc`, `body`, `header` and keyword filter conditions, `/queryChanges`, and `Email/get` or `Thread/get` without `ids`, which answer `requestTooLarge` today.
 - [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
 
 ## Before real users
@@ -70,7 +69,7 @@ Not tied to a milestone. Each one starts when a user, a client or a measurement 
 
 - [ ] Custom hostnames for each domain, and built-in ACME ([architecture](architecture.md#routing)).
 - [ ] Bearer tokens, OAuth (the `draft-ietf-mailmaint-oauth-public` profile) and app-specific passwords ([architecture](architecture.md#jmap-access), [JMAP research](research/jmap.md)).
-- [ ] Full-text body search, which needs its own design ([architecture](architecture.md#imap-access)).
+- [ ] Indexed full-text body search, which needs its own design ([architecture](architecture.md#imap-access)).
 - [ ] `CONDSTORE`, marked unfinished in the IMAP codec ([library research](research/mail-protocol-libraries.md)).
 - [ ] JMAP over WebSocket (RFC 8887), `JMAPACCESS` (RFC 9698) and the EmailPush draft ([JMAP research](research/jmap.md)).
 - [ ] Failed-login limits shared between Edges, once there is more than one ([architecture](architecture.md#imap-access)).
