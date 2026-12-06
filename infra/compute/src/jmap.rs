@@ -6,6 +6,9 @@
 //! against that mail account's instance only.
 
 mod concurrency;
+mod credential_cache;
+
+pub(crate) use credential_cache::{CredentialCache, KEY_LENGTH as CREDENTIAL_CACHE_KEY_LENGTH};
 mod events;
 mod methods;
 
@@ -30,7 +33,7 @@ use haku_protocol::jmap::{
     request::{RequestError, parse_request},
     session::Session,
 };
-use haku_storage::{InstanceId, MailAccountId, MessageObjectKey};
+use haku_storage::{InstanceId, MailAccountCredential, MailAccountId, MessageObjectKey};
 use http_body_util::LengthLimitError;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -426,15 +429,7 @@ async fn sign_in(compute: &Compute, headers: &HeaderMap) -> Result<SignedIn, Res
             .map(|credential| (instance_id, credential)),
         None => None,
     };
-    let hash = credential.as_ref().map_or_else(
-        || compute.stand_in_password_hash.clone(),
-        |(_, credential)| credential.password_hash.clone(),
-    );
-    let verified = tokio::task::spawn_blocking(move || verify_password(&password, &hash))
-        .await
-        .map_err(|cause| {
-            internal_error_caused_by("mail credential check failed", cause).into_response()
-        })?;
+    let verified = verify_jmap_password(compute, credential.as_ref(), password).await?;
     match credential {
         Some((instance_id, credential)) if verified => Ok(SignedIn {
             instance_id,
@@ -446,6 +441,40 @@ async fn sign_in(compute: &Compute, headers: &HeaderMap) -> Result<SignedIn, Res
             Err(unauthorized())
         }
     }
+}
+
+async fn verify_jmap_password(
+    compute: &Compute,
+    credential: Option<&(InstanceId, MailAccountCredential)>,
+    password: SecretString,
+) -> Result<bool, Response> {
+    let hash = credential.map_or_else(
+        || compute.stand_in_password_hash.clone(),
+        |(_, credential)| credential.password_hash.clone(),
+    );
+    // Re-read the credential on every request: deletion, replacement, and password
+    // changes must take effect even while a successful verification is cached.
+    let fingerprint = credential.map(|(instance_id, credential)| {
+        let account = format!("{instance_id}:{}", credential.id.as_str());
+        compute
+            .credential_cache
+            .fingerprint(&account, &hash, password.expose_secret())
+    });
+    if fingerprint
+        .as_ref()
+        .is_some_and(|fingerprint| compute.credential_cache.contains(fingerprint))
+    {
+        return Ok(true);
+    }
+    let verified = tokio::task::spawn_blocking(move || verify_password(&password, &hash))
+        .await
+        .map_err(|cause| {
+            internal_error_caused_by("mail credential check failed", cause).into_response()
+        })?;
+    if verified && let Some(fingerprint) = fingerprint {
+        compute.credential_cache.insert(fingerprint);
+    }
+    Ok(verified)
 }
 
 /// Reads `Basic` credentials (RFC 7617): a mail account address and its password.
@@ -515,6 +544,9 @@ mod tests {
                 PgPoolOptions::new().connect_lazy("postgres://postgres@127.0.0.1:1/haku")?;
             let (mail_changes, _) = broadcast::channel(8);
             let compute = Arc::new(Compute {
+                credential_cache: crate::jmap::CredentialCache::new(
+                    &[0; crate::jmap::CREDENTIAL_CACHE_KEY_LENGTH],
+                ),
                 registry,
                 mail_changes,
                 databases,

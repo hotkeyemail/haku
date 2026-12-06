@@ -77,6 +77,7 @@ Constraints:
 | TLS | rustls with the aws-lc-rs provider, for Compute’s PostgreSQL connection and, through tokio-rustls, Edge’s protocol services | Direction |
 | Test certificates | rcgen 0.13, in tests only; 0.14 would add a second `base64` | Direction |
 | Serialization | serde and JSON for the internal Compute API | Direction |
+| Credential cache fingerprints | HMAC-SHA-256 from RustCrypto in Compute | Direction |
 | Errors | thiserror in libraries, anyhow in services | Direction |
 | Logging and tracing | tracing, tracing-subscriber | Direction |
 | Databases | sqlx for PostgreSQL and bundled SQLite | Direction |

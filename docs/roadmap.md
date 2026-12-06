@@ -29,7 +29,6 @@ Receive mail end to end: SMTP in, stored in an instance, read over IMAP with IDL
 Open while building it:
 
 - [ ] Something that sends Edge `SIGHUP` after a routing change (a new or removed mail account or domain), so Edge refreshes its routing cache before the 1 minute freshness window ends.
-- [ ] The cost of checking a Basic credential on every JMAP request, since Argon2 runs each time.
 
 ## Before real users
 
