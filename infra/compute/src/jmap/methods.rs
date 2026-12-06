@@ -265,6 +265,22 @@ impl Reader<'_> {
         arguments: QueryArguments,
         created_ids: &Map<String, Value>,
     ) -> Result<Arguments, MethodError> {
+        let (state, ids, can_calculate_changes) =
+            self.mailbox_query_result(&arguments, created_ids).await?;
+        let mut response = arguments.window(ids)?.into_arguments(
+            &arguments.account_id,
+            state,
+            arguments.calculate_total,
+        );
+        response.insert("canCalculateChanges".into(), can_calculate_changes.into());
+        Ok(response)
+    }
+
+    async fn mailbox_query_result(
+        &self,
+        arguments: &QueryArguments,
+        created_ids: &Map<String, Value>,
+    ) -> Result<(State, Vec<String>, bool), MethodError> {
         self.check_account(&arguments.account_id)?;
         let filter = arguments
             .filter
@@ -301,16 +317,11 @@ impl Reader<'_> {
             sort_mailbox_slice(&mut rows, &sort);
             rows.into_iter().map(|row| row.id.clone()).collect()
         };
-        let mut response = arguments.window(ids)?.into_arguments(
-            &arguments.account_id,
+        Ok((
             State::new(snapshot.change_counter),
-            arguments.calculate_total,
-        );
-        response.insert(
-            "canCalculateChanges".into(),
-            (!arguments.sort_as_tree && !arguments.filter_as_tree).into(),
-        );
-        Ok(response)
+            ids,
+            !arguments.sort_as_tree && !arguments.filter_as_tree,
+        ))
     }
 
     async fn thread_get(&self, arguments: GetArguments) -> Result<Arguments, MethodError> {
@@ -458,6 +469,22 @@ impl Reader<'_> {
         arguments: QueryArguments,
         created_ids: &Map<String, Value>,
     ) -> Result<Arguments, MethodError> {
+        let (state, ids, can_calculate_changes) =
+            self.email_query_result(&arguments, created_ids).await?;
+        let mut response = arguments.window(ids)?.into_arguments(
+            &arguments.account_id,
+            state,
+            arguments.calculate_total,
+        );
+        response.insert("canCalculateChanges".into(), can_calculate_changes.into());
+        Ok(response)
+    }
+
+    async fn email_query_result(
+        &self,
+        arguments: &QueryArguments,
+        created_ids: &Map<String, Value>,
+    ) -> Result<(State, Vec<String>, bool), MethodError> {
         self.check_account(&arguments.account_id)?;
         let parsed_filter = arguments
             .filter
@@ -535,20 +562,14 @@ impl Reader<'_> {
         } else {
             result.emails.iter().map(|(id, _)| id.to_string()).collect()
         };
-        let mut response = arguments.window(ids)?.into_arguments(
-            &arguments.account_id,
+        Ok((
             State::new(result.change_counter),
-            arguments.calculate_total,
-        );
-        response.insert(
-            "canCalculateChanges".into(),
-            (!arguments.collapse_threads
+            ids,
+            !arguments.collapse_threads
                 && !parsed_filter
                     .as_ref()
-                    .is_some_and(content_filter::has_thread_keyword))
-            .into(),
-        );
-        Ok(response)
+                    .is_some_and(content_filter::has_thread_keyword),
+        ))
     }
 
     async fn changes(

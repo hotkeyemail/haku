@@ -244,12 +244,12 @@ async fn calls_outside_the_account_or_capabilities_fail_alone() -> Result<()> {
     let other_account = fixture
         .request(json!([
             ["Mailbox/get", {"accountId": "0".repeat(32)}, "m"],
-            ["Email/query", {"accountId": account, "filter": {"hasKeyword": "$seen"}}, "q"],
+            ["Email/query", {"accountId": account, "filter": {"unknownCondition": "$seen"}}, "q"],
             ["Email/changes", {"accountId": account, "sinceState": "99"}, "c"]
         ]))
         .await?;
     assert_eq!(other_account[0][1]["type"], "accountNotFound");
-    assert_eq!(other_account[1][1]["ids"], json!([]));
+    assert_eq!(other_account[1][1]["type"], "unsupportedFilter");
     assert_eq!(other_account[2][1]["type"], "cannotCalculateChanges");
     Ok(())
 }
@@ -421,10 +421,13 @@ async fn email_import_indexes_headers_and_sent_date_for_imap_search() -> Result<
         .await?
         .context("archive exists")?;
     let expected = haku_protocol::imap::message_metadata(raw);
-    assert_eq!(mailbox.messages[0].envelope.as_ref(), Some(&expected.0));
+    assert_eq!(
+        mailbox.messages[0].envelope.as_ref(),
+        Some(&expected.envelope)
+    );
     assert_eq!(
         mailbox.messages[0].body_structure.as_ref(),
-        Some(&expected.1)
+        Some(&expected.body_structure)
     );
     Ok(())
 }
