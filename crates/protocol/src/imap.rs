@@ -273,7 +273,7 @@ pub enum AppendResult {
         /// Stored persistent keywords.
         keywords: Vec<String>,
         /// Encoded IMAP envelope and body structure.
-        imap_metadata: (Vec<u8>, Vec<u8>),
+        imap_metadata: haku_core::message::ImapMetadata,
     },
     /// The destination mailbox does not exist (`[TRYCREATE]`).
     MailboxNotFound,
@@ -980,8 +980,8 @@ impl Session {
                         received_at,
                         deleted,
                         keywords,
-                        envelope: Some(imap_metadata.0),
-                        body_structure: Some(imap_metadata.1),
+                        envelope: Some(imap_metadata.envelope),
+                        body_structure: Some(imap_metadata.body_structure),
                     });
                     Some(format!("* {} EXISTS", selected.snapshot.messages.len()))
                 } else {

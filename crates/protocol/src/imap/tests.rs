@@ -486,7 +486,10 @@ fn stored_metadata_fetch_matches_message_without_loading_content() {
     next(&mut session, "s SELECT INBOX\r\n");
     let mut mailbox = snapshot();
     for (entry, content) in mailbox.messages.iter_mut().zip([PLAIN, MULTIPART]) {
-        let (envelope, body_structure) = super::message_metadata(content);
+        let haku_core::message::ImapMetadata {
+            envelope,
+            body_structure,
+        } = super::message_metadata(content);
         entry.envelope = Some(envelope);
         entry.body_structure = Some(body_structure);
     }
@@ -502,7 +505,10 @@ fn mixed_metadata_fetch_reads_only_legacy_message() {
     let mut session = logged_in();
     next(&mut session, "s SELECT INBOX\r\n");
     let mut mailbox = snapshot();
-    let (envelope, body_structure) = super::message_metadata(PLAIN);
+    let haku_core::message::ImapMetadata {
+        envelope,
+        body_structure,
+    } = super::message_metadata(PLAIN);
     mailbox.messages[0].envelope = Some(envelope);
     mailbox.messages[0].body_structure = Some(body_structure);
     session.mailbox_read(MailboxRead::Found(mailbox));

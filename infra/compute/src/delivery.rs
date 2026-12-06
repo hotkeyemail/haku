@@ -117,7 +117,7 @@ async fn deliver_at(
             references: metadata.references.clone(),
             headers: metadata.headers.clone(),
             sent_date: metadata.sent_date.clone(),
-            imap_metadata: Some(imap_metadata.clone()),
+            imap_metadata: imap_metadata.clone(),
         };
         store(compute, instance_id, recipient, &new_message).await?;
     }
@@ -632,7 +632,10 @@ mod tests {
             .mailbox_contents(instance(), &account_id, "INBOX")
             .await?
             .ok_or_else(|| anyhow::anyhow!("INBOX exists"))?;
-        let (envelope, body_structure) = haku_protocol::imap::message_metadata(&bob_messages[0].1);
+        let haku_core::message::ImapMetadata {
+            envelope,
+            body_structure,
+        } = haku_protocol::imap::message_metadata(&bob_messages[0].1);
         assert_eq!(mailbox.messages[0].envelope.as_ref(), Some(&envelope));
         assert_eq!(
             mailbox.messages[0].body_structure.as_ref(),

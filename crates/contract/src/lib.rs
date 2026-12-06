@@ -587,7 +587,7 @@ pub enum AppendOutcome {
         /// Stored persistent keywords.
         keywords: Vec<String>,
         /// Encoded IMAP envelope and body structure.
-        imap_metadata: (Vec<u8>, Vec<u8>),
+        imap_metadata: haku_core::message::ImapMetadata,
     },
     /// The destination mailbox does not exist.
     MailboxNotFound,

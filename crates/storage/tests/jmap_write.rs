@@ -69,7 +69,7 @@ fn sample_message(id: u128, subject: &str, header_id: &str, refs: &[&str]) -> Ne
         id: msg_id(id),
         message_object: key(id),
         fingerprint: DeliveryFingerprint::of(header_id.as_bytes()),
-        imap_metadata: None,
+        imap_metadata: haku_core::message::ImapMetadata::default(),
         size: 128,
         received_at: 1_700_000_000 + i64::try_from(id).expect("small id"),
         subject: Some(subject.to_owned()),
@@ -510,7 +510,7 @@ async fn uploads_expire_after_24_hours_and_email_import_threads() -> TestResult 
             Some(0),
             &[
                 ImportEmailInput {
-                    imap_metadata: (Vec::new(), Vec::new()),
+                    imap_metadata: haku_core::message::ImapMetadata::default(),
                     creation_id: "e1".into(),
                     assigned_id: msg_id(101),
                     blob_id: blob.clone(),
@@ -525,7 +525,7 @@ async fn uploads_expire_after_24_hours_and_email_import_threads() -> TestResult 
                     sent_date: None,
                 },
                 ImportEmailInput {
-                    imap_metadata: (Vec::new(), Vec::new()),
+                    imap_metadata: haku_core::message::ImapMetadata::default(),
                     creation_id: "e2".into(),
                     assigned_id: msg_id(102),
                     blob_id: blob.clone(),

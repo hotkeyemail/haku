@@ -66,7 +66,7 @@ impl Fixture {
                     id: MessageId::from(uuid::Uuid::from_u128(id)),
                     message_object: key,
                     fingerprint: DeliveryFingerprint::of(bytes.as_bytes()),
-                    imap_metadata: None,
+                    imap_metadata: haku_core::message::ImapMetadata::default(),
                     size: u64::try_from(bytes.len())?,
                     received_at,
                     subject: Some(subject.to_owned()),

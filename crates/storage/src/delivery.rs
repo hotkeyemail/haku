@@ -45,7 +45,7 @@ pub struct NewMessage {
     /// Decoded headers `(lowercase name, value)` indexed for search.
     pub headers: Vec<(String, String)>,
     /// Encoded IMAP envelope and body structure.
-    pub imap_metadata: Option<(Vec<u8>, Vec<u8>)>,
+    pub imap_metadata: haku_core::message::ImapMetadata,
     /// Calendar date `YYYY-MM-DD` from the `Date` header, if valid.
     pub sent_date: Option<String>,
 }
@@ -414,8 +414,8 @@ async fn insert_message(
     .bind(base_subject(message.subject.as_deref().unwrap_or_default()))
     .bind(message.header_message_id.as_deref())
     .bind(message.fingerprint.as_str())
-    .bind(message.imap_metadata.as_ref().map(|metadata| &metadata.0))
-    .bind(message.imap_metadata.as_ref().map(|metadata| &metadata.1))
+    .bind(&message.imap_metadata.envelope)
+    .bind(&message.imap_metadata.body_structure)
     .execute(&mut **transaction)
     .await?;
     Ok(())

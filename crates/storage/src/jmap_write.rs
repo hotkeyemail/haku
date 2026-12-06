@@ -307,7 +307,7 @@ pub struct ImportEmailInput {
     /// Decoded headers `(lowercase name, value)` indexed for search.
     pub headers: Vec<(String, String)>,
     /// Encoded IMAP envelope and body structure.
-    pub imap_metadata: (Vec<u8>, Vec<u8>),
+    pub imap_metadata: haku_core::message::ImapMetadata,
     /// Calendar date `YYYY-MM-DD` from the `Date` header, if valid.
     pub sent_date: Option<String>,
 }
@@ -1959,8 +1959,8 @@ async fn insert_imported_email(
     .bind(item.subject.as_deref())
     .bind(base_subject(item.subject.as_deref().unwrap_or_default()))
     .bind(item.header_message_id.as_deref())
-    .bind(&item.imap_metadata.0)
-    .bind(&item.imap_metadata.1)
+    .bind(&item.imap_metadata.envelope)
+    .bind(&item.imap_metadata.body_structure)
     .execute(&mut **transaction)
     .await?;
 
