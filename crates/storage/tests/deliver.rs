@@ -74,6 +74,37 @@ async fn delivered_message_enters_the_inbox_with_increasing_uids() -> TestResult
 }
 
 #[tokio::test]
+async fn exhausted_uid_range_rejects_delivery_without_writing() -> TestResult {
+    use sqlx::Connection;
+
+    let (directory, databases) = seeded().await?;
+    let path = directory
+        .path()
+        .join(format!("{}.sqlite3", instance(INSTANCE)));
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path);
+    let mut connection = sqlx::SqliteConnection::connect_with(&options).await?;
+    sqlx::query("UPDATE mailboxes SET uid_next = ? WHERE role = 'inbox'")
+        .bind(i64::from(u32::MAX) + 1)
+        .execute(&mut connection)
+        .await?;
+    assert!(
+        databases
+            .deliver_message(
+                instance(INSTANCE),
+                &address(),
+                &message(1, "a", "<1@x>", &[])
+            )
+            .await
+            .is_err()
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM messages")
+        .fetch_one(&mut connection)
+        .await?;
+    assert_eq!(count, 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn unknown_mail_account_is_not_delivered() -> TestResult {
     let (_directory, databases) = seeded().await?;
     let stranger: EmailAddress = "nobody@example.test".parse()?;

@@ -427,7 +427,7 @@ mod tests {
                             uid_next: 2,
                             change_counter: 1,
                             messages: vec![MailboxMessage {
-                                uid: 1,
+                                uid: haku_core::message::Uid::new(1).expect("nonzero UID"),
                                 size: MESSAGE.len() as u64,
                                 received_at: 0,
                                 deleted: false,
@@ -440,7 +440,7 @@ mod tests {
             .route(
                 READ_MESSAGE_PATH,
                 post(|Json(request): Json<ReadMessageRequest>| async move {
-                    if request.mailbox_id == "inbox" && request.uid == 1 {
+                    if request.mailbox_id == "inbox" && request.uid.get() == 1 {
                         Ok(MESSAGE.to_vec())
                     } else {
                         Err(StatusCode::NOT_FOUND)
@@ -542,7 +542,7 @@ mod tests {
                             uid_next: 2,
                             change_counter: 1,
                             messages: vec![MailboxMessage {
-                                uid: 1,
+                                uid: haku_core::message::Uid::new(1).expect("nonzero UID"),
                                 size: MESSAGE.len() as u64,
                                 received_at: 0,
                                 deleted: false,

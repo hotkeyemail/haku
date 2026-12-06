@@ -13,7 +13,10 @@ pub struct MessageId(Uuid);
 pub struct ThreadId(Uuid);
 
 /// An IMAP unique identifier of a message in one mailbox, never zero (RFC 3501 section 2.3.1.1).
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
+#[serde(transparent)]
 pub struct Uid(NonZeroU32);
 
 macro_rules! uuid_identifier {
@@ -64,5 +67,19 @@ impl Uid {
 impl fmt::Display for Uid {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Uid;
+
+    #[test]
+    fn uid_json_round_trip_rejects_zero() -> Result<(), serde_json::Error> {
+        let uid = Uid::new(42).expect("42 is nonzero");
+        assert_eq!(serde_json::to_string(&uid)?, "42");
+        assert_eq!(serde_json::from_str::<Uid>("42")?, uid);
+        assert!(serde_json::from_str::<Uid>("0").is_err());
+        Ok(())
     }
 }

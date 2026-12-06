@@ -269,23 +269,20 @@ impl Compute {
         let Some(mailbox) = response.mailbox else {
             return MailboxRead::NotFound;
         };
-        let messages: Option<Vec<MessageSummary>> = mailbox
+        let messages: Vec<MessageSummary> = mailbox
             .messages
             .iter()
-            .map(|message| {
-                Some(MessageSummary {
-                    uid: Uid::new(message.uid)?,
-                    size: message.size,
-                    received_at: message.received_at,
-                    deleted: message.deleted,
-                    keywords: message.keywords.clone(),
-                })
+            .map(|message| MessageSummary {
+                uid: message.uid,
+                size: message.size,
+                received_at: message.received_at,
+                deleted: message.deleted,
+                keywords: message.keywords.clone(),
             })
             .collect();
-        if let (Some(uid_validity), Some(uid_next), Some(messages)) = (
+        if let (Some(uid_validity), Some(uid_next)) = (
             NonZeroU32::new(mailbox.uid_validity),
             NonZeroU32::new(mailbox.uid_next),
-            messages,
         ) {
             MailboxRead::Found(MailboxSnapshot {
                 id: mailbox.id,
@@ -310,7 +307,7 @@ impl Compute {
         let request = ReadMessageRequest {
             mail_account: access.clone(),
             mailbox_id: mailbox_id.to_owned(),
-            uid: uid.get(),
+            uid,
         };
         let response = self.post(READ_MESSAGE_PATH, &request).await.ok()?;
         match response.bytes().await {

@@ -9,7 +9,7 @@ use haku_contract::{
     ListMailboxesResponse, MailAccountAccess, MailboxContents, MailboxMessage, ReadMailboxRequest,
     ReadMailboxResponse, ReadMessageRequest,
 };
-use haku_core::{email_address::EmailAddress, message::Uid};
+use haku_core::email_address::EmailAddress;
 use haku_storage::{InstanceId, MailAccountId};
 use secrecy::{ExposeSecret, SecretString};
 
@@ -105,7 +105,7 @@ pub(crate) async fn read_mailbox(
                 .messages
                 .into_iter()
                 .map(|entry| MailboxMessage {
-                    uid: entry.uid.get(),
+                    uid: entry.uid,
                     size: entry.size,
                     received_at: entry.received_at,
                     deleted: entry.deleted,
@@ -123,10 +123,14 @@ pub(crate) async fn read_message(
 ) -> Result<Vec<u8>, StatusCode> {
     let Json(request) = request.map_err(|rejection| rejection.status())?;
     let (instance_id, mail_account_id) = parse_access(&request.mail_account)?;
-    let uid = Uid::new(request.uid).ok_or(StatusCode::NOT_FOUND)?;
     let key = compute
         .databases
-        .mailbox_message(instance_id, &mail_account_id, &request.mailbox_id, uid)
+        .mailbox_message(
+            instance_id,
+            &mail_account_id,
+            &request.mailbox_id,
+            request.uid,
+        )
         .await
         .map_err(|_storage_error| internal_error("cannot look up a message"))?
         .ok_or(StatusCode::NOT_FOUND)?;

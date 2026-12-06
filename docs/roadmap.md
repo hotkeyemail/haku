@@ -43,7 +43,6 @@ Open while building it:
 - [ ] A DNS cache shared across messages for the SPF, DKIM and DMARC checks; today each message queries afresh, bounded by a 2 second timeout per query and 5 seconds per message.
 - [ ] Removing `Authentication-Results` headers a sender forged with Haku's own `authserv-id` (RFC 8601 section 5).
 - [ ] ARC verification and the `iprev` check, if filtering or forwarding needs them.
-- [ ] Memory use of IMAP responses for large messages, since the encoder works on in-memory values ([library research](research/mail-protocol-libraries.md)).
 - [x] The documented workaround for the clients' outgoing server while Haku cannot send (in [Compose README](../deploy/docker/README.md#outgoing-mail-workaround)).
 
 ## Before real users

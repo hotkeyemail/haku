@@ -62,18 +62,22 @@ pub struct StoredMessage {
 }
 
 impl StoredMessage {
-    fn from_snapshot(snapshot: &Snapshot, change: i64, message_id: MessageId) -> Self {
+    fn from_snapshot(
+        snapshot: &Snapshot,
+        change: i64,
+        message_id: MessageId,
+    ) -> Result<Self, sqlx::Error> {
         let uid = u32::try_from(snapshot.uid_next)
             .ok()
             .and_then(Uid::new)
-            .expect("UID within IMAP range");
+            .ok_or_else(|| sqlx::Error::Protocol("UID outside the IMAP range".into()))?;
         let change = u64::try_from(change).expect("change counter fits in u64");
-        Self {
+        Ok(Self {
             id: message_id,
             thread_id: snapshot.thread_id,
             uid,
             change,
-        }
+        })
     }
 }
 
@@ -270,6 +274,7 @@ async fn write_batch(
     message: &NewMessage,
 ) -> Result<Option<StoredMessage>, sqlx::Error> {
     let change = snapshot.change_counter + 1;
+    let stored = StoredMessage::from_snapshot(snapshot, change, message.id)?;
     let message_id = message.id.to_string();
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
 
@@ -315,9 +320,7 @@ async fn write_batch(
     .await?;
 
     transaction.commit().await?;
-    Ok(Some(StoredMessage::from_snapshot(
-        snapshot, change, message.id,
-    )))
+    Ok(Some(stored))
 }
 
 pub(crate) fn counter_u64(value: i64) -> Result<u64, sqlx::Error> {

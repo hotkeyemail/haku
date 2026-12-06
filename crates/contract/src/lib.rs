@@ -255,7 +255,7 @@ pub struct MailboxContents {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MailboxMessage {
     /// The message's UID in the mailbox.
-    pub uid: u32,
+    pub uid: haku_core::message::Uid,
     /// Size of the stored message in octets.
     pub size: u64,
     /// When the message was received, in seconds since the Unix epoch.
@@ -275,7 +275,7 @@ pub struct ReadMessageRequest {
     /// The mailbox ID from [`MailboxContents::id`].
     pub mailbox_id: String,
     /// The message's UID in the mailbox.
-    pub uid: u32,
+    pub uid: haku_core::message::Uid,
 }
 
 /// Serializes a secret only where a request must carry it to Compute.

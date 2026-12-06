@@ -144,7 +144,7 @@ Edge passes each HTTP JMAP request whole to Compute, which authenticates it and 
 ## IMAP access
 
 - IMAP `SEARCH` and JMAP `Email/query` search metadata and headers with plain SQL. Full-text body search is on the [roadmap](roadmap.md#mail-access).
-- The baseline is IMAP4rev1 with IDLE and MOVE (RFC 6851), plus only the extensions real clients turn out to need.
+- Edge advertises IMAP4rev1 with IDLE and MOVE (RFC 6851).
 - Change numbers (modification sequences) come from the mail account's change counter, so `CONDSTORE` can be added without a schema change.
 - Edge shares failed sign-in limits across IMAP and JMAP. The in-memory limits allow up to 20 attempts per peer address and five per canonical mail account address in a one-minute window. Successful checks and temporary Compute failures release their reservations. If a reverse proxy terminates HTTPS, Edge uses the proxy peer address and still applies the per-mail-account limit.
 - Edge checks IMAP credentials through Compute, which names the instance from the registry's route for the address's domain. Edge keeps that mail account for the connection and names it in every later Compute call, so the instance never comes from the client.
