@@ -1,0 +1,148 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Answers #52: how first-run setup and sign-in look on a fresh install.
+  Three variants, switchable with ?variant=A|B|C, the bottom bar, or ← →.
+  The top-right panel flips deployment state (SMTP, GitHub, users) so each variant shows every case.
+  Not wired to anything; no persistence. Open this file in a browser.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>First-run prototype</title>
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+</head>
+<body class="bg-zinc-50 text-zinc-900 min-h-screen">
+<div id="app"></div>
+
+<!-- Prototype state panel (not part of the design) -->
+<div class="fixed top-3 right-3 z-50 bg-zinc-900 text-zinc-100 text-xs rounded-lg p-3 shadow-xl w-60 space-y-1.5 font-mono">
+  <div class="font-bold text-amber-300">PROTOTYPE STATE</div>
+  <label class="flex gap-2"><input type="checkbox" data-k="hasUsers"> Users exist (setup done)</label>
+  <label class="flex gap-2"><input type="checkbox" data-k="smtp"> SMTP configured</label>
+  <label class="flex gap-2"><input type="checkbox" data-k="github"> GitHub configured</label>
+  <label class="flex gap-2"><input type="checkbox" data-k="openSignUp"> Sign-up open</label>
+  <pre id="statedump" class="text-[10px] text-zinc-400 pt-1 border-t border-zinc-700"></pre>
+</div>
+
+<!-- Variant switcher (not part of the design) -->
+<div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-black text-white rounded-full px-4 py-2 shadow-2xl text-sm">
+  <button id="prev" class="px-2">←</button>
+  <span id="vlabel" class="font-medium min-w-[14rem] text-center"></span>
+  <button id="next" class="px-2">→</button>
+</div>
+
+<script>
+const S = { hasUsers: false, smtp: false, github: false, openSignUp: false, step: 0, sent: false };
+const VARIANTS = { A: 'Guided wizard', B: 'One form + config sidebar', C: 'Adaptive single card' };
+const keys = Object.keys(VARIANTS);
+let variant = new URLSearchParams(location.search).get('variant') || 'A';
+if (!keys.includes(variant)) variant = 'A';
+
+const RESTART = 'Set the environment variables, then restart Haku to turn this on.';
+const btn = (label, on, extra='') => on
+  ? `<button class="w-full rounded-md bg-zinc-900 text-white py-2 text-sm font-medium ${extra}">${label}</button>`
+  : `<button disabled class="w-full rounded-md border border-dashed border-zinc-300 text-zinc-400 py-2 text-sm cursor-not-allowed ${extra}">${label}</button>`;
+const input = (label, ph, type='text') => `<label class="block text-sm"><span class="text-zinc-600">${label}</span><input type="${type}" placeholder="${ph}" class="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"></label>`;
+const tag = (on) => on ? '<span class="text-xs rounded bg-emerald-100 text-emerald-800 px-1.5 py-0.5">On</span>' : '<span class="text-xs rounded bg-zinc-200 text-zinc-600 px-1.5 py-0.5">Not configured</span>';
+
+/* ---------- Variant A: guided wizard ---------- */
+function A() {
+  if (!S.hasUsers) {
+    const steps = ['Administrator', 'Mail hostname', 'Optional features'];
+    const body = [
+      `${input('Your name', 'Ada Lovelace')}${input('Email', 'ada@example.org', 'email')}
+       <p class="text-xs text-zinc-500">You'll be signed in right away. No password: Haku signs you in with links.</p>`,
+      `${input('Public mail hostname', 'mail.example.org')}
+       <p class="text-xs text-zinc-500">Mail clients and DNS records point here. You can change it later.</p>`,
+      `<ul class="space-y-3 text-sm">
+         <li class="flex justify-between items-start"><div><div class="font-medium">Email sign-in links (SMTP)</div><div class="text-xs text-zinc-500">${S.smtp ? 'Links are emailed.' : 'Without SMTP you hand out sign-in links from the console or <code>haku sign-in-link</code>. ' + RESTART}</div></div>${tag(S.smtp)}</li>
+         <li class="flex justify-between items-start"><div><div class="font-medium">GitHub sign-in</div><div class="text-xs text-zinc-500">${S.github ? 'Users can sign in with GitHub.' : RESTART}</div></div>${tag(S.github)}</li>
+       </ul><p class="text-xs text-zinc-500 mt-3">Nothing here is required. You can finish now.</p>`
+    ][S.step];
+    return `<div class="min-h-screen flex items-center justify-center p-4"><div class="w-full max-w-md bg-white rounded-xl shadow p-6 space-y-5">
+      <div class="flex gap-2">${steps.map((s,i)=>`<div class="flex-1 h-1 rounded ${i<=S.step?'bg-zinc-900':'bg-zinc-200'}"></div>`).join('')}</div>
+      <div><div class="text-xs text-zinc-500">Step ${S.step+1} of 3</div><h1 class="text-xl font-semibold">${['Create the Administrator','Where mail lives','What\'s turned on'][S.step]}</h1></div>
+      <div class="space-y-3">${body}</div>
+      <div class="flex gap-2">${S.step>0?`<button data-act="back" class="flex-1 rounded-md border py-2 text-sm">Back</button>`:''}<button data-act="${S.step<2?'next':'finish'}" class="flex-1 rounded-md bg-zinc-900 text-white py-2 text-sm">${S.step<2?'Continue':'Finish and sign in'}</button></div>
+    </div></div>`;
+  }
+  return `<div class="min-h-screen flex items-center justify-center p-4"><div class="w-full max-w-sm bg-white rounded-xl shadow p-6 space-y-4">
+    <h1 class="text-xl font-semibold">Sign in to Haku</h1>
+    ${input('Email', 'you@example.org', 'email')}
+    <div title="${S.smtp?'':RESTART}">${btn('Email me a sign-in link', S.smtp)}</div>
+    ${S.smtp?'':`<p class="text-xs text-zinc-500 -mt-2">Email links aren't set up. Ask your Administrator for a sign-in link.</p>`}
+    <div class="flex items-center gap-2 text-xs text-zinc-400"><div class="flex-1 h-px bg-zinc-200"></div>or<div class="flex-1 h-px bg-zinc-200"></div></div>
+    <div title="${S.github?'':RESTART}">${btn('Continue with GitHub', S.github)}</div>
+    ${S.github?'':`<p class="text-xs text-zinc-500 -mt-2">GitHub isn't configured. ${RESTART}</p>`}
+    ${S.openSignUp?'<p class="text-xs text-center text-zinc-500">New here? Signing in creates your account.</p>':''}
+  </div></div>`;
+}
+
+/* ---------- Variant B: one form + configuration sidebar ---------- */
+function B() {
+  const side = `<aside class="lg:w-80 bg-zinc-100 border-l border-zinc-200 p-6 space-y-4 text-sm">
+    <h2 class="font-semibold">Deployment configuration</h2>
+    ${[['Database','DATABASE_URL',true],['Secret','HAKU_SECRET',true],['SMTP (email sign-in links)','HAKU_SMTP_URL',S.smtp],['GitHub sign-in','HAKU_GITHUB_CLIENT_ID / _SECRET',S.github],['Open sign-up','HAKU_OPEN_SIGN_UP',S.openSignUp]]
+      .map(([n,v,on])=>`<div class="flex justify-between gap-2"><div><div>${n}</div><code class="text-[11px] text-zinc-500">${v}</code></div>${tag(on)}</div>`).join('')}
+    <p class="text-xs text-zinc-500 border-t pt-3">${RESTART}</p>
+  </aside>`;
+  const main = !S.hasUsers
+    ? `<div class="max-w-lg space-y-6"><div><div class="text-xs uppercase tracking-wide text-zinc-500">Fresh install</div><h1 class="text-2xl font-semibold">Set up Haku</h1></div>
+        <fieldset class="space-y-3"><legend class="font-medium mb-1">Administrator</legend>${input('Name','Ada Lovelace')}${input('Email','ada@example.org','email')}</fieldset>
+        <fieldset class="space-y-3"><legend class="font-medium mb-1">Mail</legend>${input('Public mail hostname','mail.example.org')}</fieldset>
+        <button data-act="finish" class="rounded-md bg-zinc-900 text-white px-4 py-2 text-sm">Create Administrator and sign in</button></div>`
+    : `<div class="max-w-sm space-y-4"><h1 class="text-2xl font-semibold">Sign in</h1>
+        ${S.smtp ? `${input('Email','you@example.org','email')}${btn('Email me a sign-in link',true)}` : ''}
+        ${S.github ? btn('Continue with GitHub',true) : ''}
+        ${!S.smtp && !S.github ? `<div class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">This deployment signs people in with links from the Administrator. Ask them for one, or run <code>haku sign-in-link &lt;email&gt;</code> on the server.</div>`:''}
+        ${(!S.smtp || !S.github) && (S.smtp || S.github) ? `<p class="text-xs text-zinc-500">Other sign-in methods are off. See the configuration panel.</p>`:''}</div>`;
+  return `<div class="min-h-screen flex flex-col lg:flex-row"><main class="flex-1 p-8 lg:p-16">${main}</main>${side}</div>`;
+}
+
+/* ---------- Variant C: adaptive single card, email first ---------- */
+function C() {
+  if (!S.hasUsers) {
+    return `<div class="min-h-screen flex items-center justify-center p-4"><div class="w-full max-w-md space-y-6">
+      <div class="text-center"><div class="text-4xl">✉︎</div><h1 class="text-2xl font-semibold mt-2">Welcome to Haku</h1><p class="text-sm text-zinc-500">One thing before you start.</p></div>
+      <div class="bg-white rounded-xl shadow p-6 space-y-3">${input('Your email','ada@example.org','email')}${input('Public mail hostname','mail.example.org')}
+        <button data-act="finish" class="w-full rounded-md bg-zinc-900 text-white py-2 text-sm">Start</button></div>
+      <p class="text-xs text-center text-zinc-500">Optional features (email sign-in links, GitHub) are set up later from <b>Settings → Deployment</b>.</p>
+    </div></div>`;
+  }
+  const methods = [];
+  if (S.smtp) methods.push('link');
+  if (S.github) methods.push('github');
+  return `<div class="min-h-screen flex items-center justify-center p-4"><div class="w-full max-w-sm bg-white rounded-xl shadow p-6 space-y-4">
+    <h1 class="text-xl font-semibold">Sign in</h1>
+    ${S.sent ? `<div class="text-sm">${S.smtp ? 'Check your inbox for a sign-in link.' : 'Email links are off on this deployment. Ask your Administrator for a sign-in link.'}</div><button data-act="reset" class="text-xs underline">Use another email</button>`
+      : `${input('Email','you@example.org','email')}<button data-act="send" class="w-full rounded-md bg-zinc-900 text-white py-2 text-sm">Continue</button>
+         ${S.github ? btn('Continue with GitHub',true) : ''}`}
+    <details class="text-xs text-zinc-500"><summary class="cursor-pointer">Why are some options missing?</summary>
+      <p class="mt-2">${!S.smtp?'Email sign-in links need SMTP. ':''}${!S.github?'GitHub needs OAuth credentials. ':''}${(!S.smtp||!S.github)?RESTART:'Every option is on.'}</p></details>
+  </div></div>`;
+}
+
+const R = { A, B, C };
+function render() {
+  document.getElementById('app').innerHTML = R[variant]();
+  document.getElementById('vlabel').textContent = `${variant} (${VARIANTS[variant]}) · ${S.hasUsers ? 'sign-in' : 'setup'}`;
+  document.getElementById('statedump').textContent = JSON.stringify({ variant, ...S }, null, 1);
+  document.querySelectorAll('[data-k]').forEach(c => c.checked = S[c.dataset.k]);
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-act]')?.dataset.act; if (!a) return;
+  if (a === 'next') S.step++; if (a === 'back') S.step--;
+  if (a === 'finish') { S.hasUsers = true; S.step = 0; }
+  if (a === 'send') S.sent = true; if (a === 'reset') S.sent = false;
+  render();
+});
+document.querySelectorAll('[data-k]').forEach(c => c.onchange = () => { S[c.dataset.k] = c.checked; S.sent = false; render(); });
+function go(d) { variant = keys[(keys.indexOf(variant) + d + keys.length) % keys.length]; history.replaceState(null, '', '?variant=' + variant); render(); }
+document.getElementById('prev').onclick = () => go(-1);
+document.getElementById('next').onclick = () => go(1);
+addEventListener('keydown', e => { if (e.target.closest('input,textarea,[contenteditable]')) return; if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
+render();
+</script>
+</body>
+</html>
