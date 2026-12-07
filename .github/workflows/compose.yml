@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   compose:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
     steps:
       - uses: actions/checkout@v4
       - name: Install Himalaya
@@ -24,7 +24,7 @@ jobs:
         run: deploy/docker/test.sh
 
   jmap-test-suite:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
