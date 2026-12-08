@@ -1,0 +1,243 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource/commit-mono/400.css";
+@import "@fontsource/commit-mono/500.css";
+@import "@fontsource/commit-mono/700.css";
+
+@custom-variant dark (&:is(.dark *));
+@source "../**/*.{ts,tsx}";
+
+@theme inline {
+  --font-heading: var(--font-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --font-mono: "Commit Mono", ui-monospace, monospace;
+  --font-sans: var(--font-mono);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+}
+
+:root {
+  /* Light mode is provisional: colours and glow still need a design pass (#58). */
+  --background: #fafafa;
+  --foreground: #0e0e11;
+  --card: #ffffff;
+  --card-foreground: #0e0e11;
+  --popover: #ffffff;
+  --popover-foreground: #0e0e11;
+  --primary: #0e0e11;
+  --primary-foreground: #fafafa;
+  --secondary: #f0f0f3;
+  --secondary-foreground: #0e0e11;
+  --muted: #f0f0f3;
+  --muted-foreground: #5a5a66;
+  --accent: #f0f0f3;
+  --accent-foreground: #0e0e11;
+  --destructive: #b91c1c;
+  --success: #0e9f6e;
+  --warning: #b7791f;
+  --info: #1c8fd0;
+  --border: #e2e2e8;
+  --input: #d4d4dc;
+  --ring: #8a8a96;
+  --chart-1: #0e0e11;
+  --chart-2: #383842;
+  --chart-3: #5a5a66;
+  --chart-4: #8a8a96;
+  --chart-5: #c4c4cc;
+  --radius: 0px;
+  --sidebar: #f4f4f6;
+  --sidebar-foreground: #0e0e11;
+  --sidebar-primary: #0e0e11;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #e9e9ee;
+  --sidebar-accent-foreground: #0e0e11;
+  --sidebar-border: #e2e2e8;
+  --sidebar-ring: #8a8a96;
+  /* Glow strength for status dots and lit edges; light mode scales it down. */
+  --glow: 0.45;
+  --glow-k: 0.35;
+  color-scheme: light;
+}
+
+.dark {
+  --background: #09090b;
+  --foreground: #ececf1;
+  --card: #0e0e11;
+  --card-foreground: #ececf1;
+  --popover: #0e0e11;
+  --popover-foreground: #ececf1;
+  --primary: #ececf1;
+  --primary-foreground: #09090b;
+  --secondary: #15151a;
+  --secondary-foreground: #ececf1;
+  --muted: #15151a;
+  --muted-foreground: #8a8a96;
+  --accent: #15151a;
+  --accent-foreground: #ececf1;
+  --destructive: #ff5f5f;
+  --success: #3ee0a6;
+  --warning: #f5b544;
+  --info: #5cc8ff;
+  --border: #24242b;
+  --input: #383842;
+  --ring: #5a5a66;
+  --chart-1: #ececf1;
+  --chart-2: #8a8a96;
+  --chart-3: #5a5a66;
+  --chart-4: #383842;
+  --chart-5: #24242b;
+  --sidebar: #0e0e11;
+  --sidebar-foreground: #ececf1;
+  --sidebar-primary: #ececf1;
+  --sidebar-primary-foreground: #09090b;
+  --sidebar-accent: #15151a;
+  --sidebar-accent-foreground: #ececf1;
+  --sidebar-border: #24242b;
+  --sidebar-ring: #5a5a66;
+  --glow-k: 1;
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    /* Haku runs a size up from shadcn: every rem-based size scales with this. */
+    font-size: 112.5%;
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+  }
+}
+
+/* Secondary buttons: side brackets, [ like this ], that close into a frame on hover. */
+@utility bracket {
+  position: relative;
+  border-color: transparent;
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    top: -1px;
+    bottom: -1px;
+    width: 7px;
+    border: 1px solid var(--input);
+    transition:
+      width 200ms,
+      border-color 200ms;
+    pointer-events: none;
+  }
+  &::before {
+    left: -1px;
+    border-right: 0;
+  }
+  &::after {
+    right: -1px;
+    border-left: 0;
+  }
+  @media (hover: hover) {
+    &:hover::before,
+    &:hover::after {
+      /* Overlap the halves so the frame closes without a seam at odd widths. */
+      width: calc(50% + 2px);
+      border-color: var(--bracket-hover, var(--foreground));
+    }
+  }
+  &:disabled::before,
+  &:disabled::after {
+    border-style: dashed;
+  }
+  &[aria-expanded="true"]::before,
+  &[aria-expanded="true"]::after {
+    width: calc(50% + 2px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &::before,
+    &::after {
+      transition: none;
+    }
+  }
+}
+
+/* Status dots glow in their own colour, scaled per theme. */
+@utility status-glow {
+  box-shadow: 0 0 calc(8px * var(--glow-k))
+    color-mix(in oklch, currentColor calc(var(--glow) * 100% * var(--glow-k)), transparent);
+}
+
+/* Panels: a thin lit detail at the centre of the top edge. */
+@utility lit-edge {
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: 30%;
+    right: 30%;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklch, var(--foreground) calc(var(--glow) * 40% * var(--glow-k)), transparent),
+      transparent
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+}
+
+/* Primary buttons: a faint halo on hover, close to invisible in light mode. */
+@utility glow-hover {
+  @media (hover: hover) {
+    &:hover {
+      box-shadow: 0 0 8px
+        color-mix(
+          in oklch,
+          var(--primary) calc(var(--glow) * 30% * var(--glow-k) * var(--glow-k)),
+          transparent
+        );
+    }
+  }
+}

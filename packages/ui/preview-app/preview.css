@@ -1,0 +1,77 @@
+@import "../src/styles/globals.css";
+@source "./**/*.{ts,tsx}";
+
+/* PROTOTYPE — uppercase systems, switched with ?case=1..5. Throwaway. */
+.kicker {
+  font-size: 0.75rem;
+}
+[data-case="1"] {
+  .kicker,
+  .label,
+  [data-slot="table-head"],
+  [data-slot="tabs-trigger"] {
+    text-transform: none;
+    letter-spacing: 0;
+  }
+}
+[data-case="2"] {
+  .kicker,
+  .label,
+  [data-slot="table-head"] {
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+  }
+}
+[data-case="3"] {
+  .kicker,
+  .label,
+  [data-slot="table-head"],
+  [data-slot="tabs-trigger"] {
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    font-size: 0.65rem;
+  }
+  [data-slot="button"] {
+    font-size: 0.65rem;
+    letter-spacing: 0.25em;
+  }
+}
+[data-case="4"] {
+  .kicker,
+  .label,
+  [data-slot="table-head"],
+  [data-slot="tabs-trigger"],
+  [data-slot="button"] {
+    text-transform: lowercase;
+    letter-spacing: 0;
+  }
+  .kicker::before {
+    content: "// ";
+    color: var(--border);
+  }
+  [data-slot="button"]::before {
+    content: ">";
+    margin-right: 0.25rem;
+    opacity: 0.5;
+  }
+  [data-slot="button"][data-variant="bracket"]::before,
+  [data-slot="button"][class*="bracket"]::before {
+    content: "";
+    position: absolute;
+    margin: 0;
+    opacity: 1;
+  }
+}
+[data-case="5"] {
+  .kicker {
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+  }
+  .label,
+  [data-slot="table-head"],
+  [data-slot="tabs-trigger"],
+  [data-slot="button"] {
+    text-transform: none;
+    letter-spacing: 0;
+  }
+}

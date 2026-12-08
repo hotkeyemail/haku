@@ -44,6 +44,16 @@ No deployment is offered to real users until these are done.
 - [ ] The outbound SMTP library for the relay: `lettre`, `mail-send` or `smtp-proto`; `mail-builder` once Haku composes messages ([library research](research/mail-protocol-libraries.md)).
 - [ ] Relay hosting provider, and the exact bounce and complaint thresholds ([ADR 0005](adr/0005-relay-pool-with-sending-controls.md)).
 
+## Console design
+
+Open questions from the design guidelines ([#58](https://github.com/hotkeyemail/haku/issues/58)), settled in [design](design.md) as they close.
+
+- Light mode colours and glow.
+- The animated ASCII background.
+- ASCII-style loading skeletons.
+- Where uppercase applies beyond buttons.
+- Whether Remix Icon's licence (Remix Icon License 1.0 since 4.x) is compatible with AGPL-3.0, before the icon set leaves Candidate.
+
 ## Haku Cloud
 
 - [ ] Run the engine in a WebAssembly runtime and on Workers; `crates/core` and `crates/protocol` are only compile-checked ([ADR 0004](adr/0004-portable-mail-engine-core.md)).
