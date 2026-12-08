@@ -5,10 +5,12 @@ import "./preview.css";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { RiArrowLeftSLine, RiArrowRightSLine, RiContrast2Line } from "@remixicon/react";
+import { MixBlocks } from "./prototype-blocks-mix";
 import { KeyboardBlocks } from "./prototype-blocks-keyboard";
 import { PanelBlocks } from "./prototype-blocks-panel";
 
 const variants = {
+  mix: { name: "Mix", Page: MixBlocks },
   keyboard: { name: "Keyboard ledger", Page: KeyboardBlocks },
   panel: { name: "Instrument panel", Page: PanelBlocks },
 } as const;
@@ -17,7 +19,7 @@ const keys = Object.keys(variants) as V[];
 
 function initial(): V {
   const v = new URLSearchParams(location.search).get("variant");
-  return keys.includes(v as V) ? (v as V) : "keyboard";
+  return keys.includes(v as V) ? (v as V) : "mix";
 }
 
 function App() {

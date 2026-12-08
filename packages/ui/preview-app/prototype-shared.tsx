@@ -96,12 +96,6 @@ export const accounts = [
   { address: "support@mail.studio", instance: "support", size: "12 MB", last: "never" },
 ];
 
-export const services: { name: string; state: State; detail: string }[] = [
-  { name: "Edge", state: "ok", detail: "up 14d" },
-  { name: "Compute", state: "ok", detail: "up 14d" },
-  { name: "Worker", state: "pending", detail: "syncing" },
-];
-
 export const MAILBOX = String.raw`
    ____________
   /           /|
@@ -143,12 +137,54 @@ export function StateMark({ state, word = true }: { state: State; word?: boolean
   );
 }
 
-export function Kbd({ children }: { children: string }) {
-  return (
-    <kbd className="border border-border px-1 text-[0.7rem] text-muted-foreground">{children}</kbd>
-  );
-}
-
 export function isTyping(e: KeyboardEvent) {
   return (e.target as HTMLElement).closest("input, textarea, select, [contenteditable]") !== null;
+}
+
+export const activity: { at: string; text: string; state: State }[] = [
+  { at: "12:04", text: "Checking DKIM for example.com", state: "pending" },
+  { at: "12:01", text: "DMARC record missing on example.com", state: "failing" },
+  { at: "11:58", text: "hello@example.com signed in from 84.12.x.x", state: "ok" },
+  { at: "11:40", text: "acme.dev verified", state: "ok" },
+  { at: "09:12", text: "Instance support created", state: "ok" },
+];
+
+export const setupSteps: { label: string; done: boolean }[] = [
+  { label: "Create an instance", done: true },
+  { label: "Add a domain", done: true },
+  { label: "Publish the DNS records", done: false },
+  { label: "Create a mail account", done: true },
+  { label: "Send a test message", done: false },
+];
+
+export const settingsRows = [
+  {
+    label: "Send DMARC reports",
+    hint: "Daily aggregate reports to postmaster@example.com.",
+    on: true,
+  },
+  {
+    label: "Accept mail for unknown addresses",
+    hint: "Deliver to the catch-all account.",
+    on: false,
+  },
+  {
+    label: "Sign in with GitHub",
+    hint: "Set GITHUB_CLIENT_SECRET, then restart Haku.",
+    on: false,
+    disabled: true,
+  },
+] as const;
+
+export function asciiBar(done: number, total: number, width = 20) {
+  const n = Math.round((done / total) * width);
+  return "█".repeat(n) + "░".repeat(width - n);
+}
+
+export function countStates(states: State[]) {
+  return {
+    ok: states.filter((s) => s === "ok").length,
+    pending: states.filter((s) => s === "pending").length,
+    failing: states.filter((s) => s === "failing").length,
+  };
 }
