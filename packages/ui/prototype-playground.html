@@ -1,0 +1,261 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway design playground for #58 (Haku design guidelines), round 2 of the style tile.
+  Tune grain, gradient, glow, animations, button style and an animated ASCII background from the panel.
+  Open in a browser. No persistence.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Haku playground</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/commit-mono@5.3.1/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/commit-mono@5.3.1/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.9.1/fonts/remixicon.css">
+<style>
+:root {
+  --grain: .14; --grad: 10; --glow: .45; --ascii: .14;
+}
+[data-theme="dark"] {
+  --bg: #09090b; --surface: #0e0e11; --surface-2: #15151a; --border: #24242b; --border-strong: #383842;
+  --fg: #ececf1; --muted: #8a8a96; --faint: #5a5a66;
+  --success: #3ee0a6; --warning: #f5b544; --error: #ff5f5f; --info: #5cc8ff;
+  --glow-k: 1; --grain-blend: screen;
+}
+[data-theme="light"] {
+  --bg: #f4f4f6; --surface: #ffffff; --surface-2: #efeff3; --border: #dfdfe6; --border-strong: #c3c3cd;
+  --fg: #101014; --muted: #62626e; --faint: #9898a4;
+  --success: #12a173; --warning: #c27c00; --error: #d92d2d; --info: #0a84c2;
+  --glow-k: .35; --grain-blend: multiply;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--bg); }
+body { font-family: 'Commit Mono', ui-monospace, monospace; font-size: 14px; line-height: 1.55; color: var(--fg); padding: 40px 16px 120px; position: relative;
+  background: radial-gradient(ellipse 90% 60% at 50% -10%, color-mix(in srgb, var(--fg) calc(var(--grad) * 1%), transparent), transparent 70%), var(--bg); transition: background-color .3s; }
+#ascii { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: var(--ascii);
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, transparent 20%, #000 85%); mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, transparent 20%, #000 85%); }
+.grain { position: fixed; inset: -50%; pointer-events: none; z-index: 1; opacity: var(--grain); mix-blend-mode: var(--grain-blend);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+[data-anim="on"] .grain { animation: grain 1s steps(6) infinite; }
+@keyframes grain { 0%{transform:translate(0,0)} 20%{transform:translate(-3%,2%)} 40%{transform:translate(2%,-3%)} 60%{transform:translate(-2%,-1%)} 80%{transform:translate(3%,3%)} 100%{transform:translate(0,0)} }
+main { position: relative; z-index: 2; max-width: 1040px; margin: 0 auto; display: grid; gap: 28px; }
+
+.label { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.sub { color: var(--muted); font-size: 13px; }
+.panel { position: relative; background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border); backdrop-filter: blur(6px); }
+/* glow on panels: a lit top edge */
+[data-pglow="on"] .panel::before { content: ""; position: absolute; left: 10%; right: 10%; top: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--fg) calc(var(--glow) * var(--glow-k) * 90%), transparent), transparent); }
+[data-pglow="on"] .panel:hover { border-color: var(--border-strong); }
+.panel-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); position: relative; overflow: hidden; }
+.pad { padding: 18px; display: grid; gap: 14px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; }
+
+/* status dot */
+.dot { width: 8px; height: 8px; display: inline-block; flex: none; background: var(--c, var(--muted));
+  box-shadow: 0 0 calc(var(--glow) * 10px) calc(var(--glow) * 1px) color-mix(in srgb, var(--c, var(--muted)) calc(var(--glow) * var(--glow-k) * 100%), transparent); }
+.dot.off { box-shadow: none; background: var(--faint); }
+.ok{--c:var(--success)} .warn{--c:var(--warning)} .err{--c:var(--error)} .inf{--c:var(--info)}
+[data-anim="on"] .dot.pulse { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; box-shadow: none; } }
+.chip { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--border-strong); padding: 6px 12px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+.tag { border: 1px solid var(--border-strong); padding: 2px 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.status { display: flex; align-items: center; gap: 10px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+
+/* list */
+.row { display: grid; grid-template-columns: 36px minmax(0,1.3fr) minmax(0,1fr) 110px 140px; gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); position: relative; transition: background .15s; }
+.row:last-child { border-bottom: 0; } .row:hover { background: var(--surface-2); }
+[data-pglow="on"] .row:hover::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: var(--fg); box-shadow: 0 0 calc(var(--glow) * 12px) color-mix(in srgb, var(--fg) calc(var(--glow) * var(--glow-k) * 100%), transparent); }
+[data-anim="on"] .row { animation: enter .5s both; } .row:nth-child(2){animation-delay:.08s} .row:nth-child(3){animation-delay:.16s} .row:nth-child(4){animation-delay:.24s} .row:nth-child(5){animation-delay:.32s}
+@keyframes enter { from { opacity: 0; transform: translateY(4px); } }
+.av { width: 36px; height: 36px; border: 1px solid var(--border); background: var(--surface-2); display: grid; place-items: center; font-size: 12px; }
+.meter { height: 3px; background: var(--border); margin-top: 6px; position: relative; }
+.meter i { position: absolute; inset: 0 auto 0 0; background: var(--c, var(--fg)); box-shadow: 0 0 calc(var(--glow) * 8px) color-mix(in srgb, var(--c, var(--fg)) calc(var(--glow) * var(--glow-k) * 80%), transparent); }
+.skel { height: 10px; background: linear-gradient(90deg, var(--surface-2) 0, var(--border) 50%, var(--surface-2) 100%); background-size: 200% 100%; }
+[data-anim="on"] .skel { animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* scan line while checking */
+.scan { position: absolute; inset: 0; pointer-events: none; display: none; }
+[data-anim="on"] .checking .scan { display: block; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--warning) calc(var(--glow-k) * 18%), transparent), transparent); width: 40%; animation: scan 1.8s ease-in-out infinite; }
+@keyframes scan { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+
+/* inputs */
+input { font: inherit; width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border-strong); padding: 9px 12px; outline: none; transition: box-shadow .2s, border-color .2s; }
+input:focus { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+[data-cglow="on"] input:focus { box-shadow: 0 0 0 1px var(--fg), 0 0 calc(var(--glow) * 18px) color-mix(in srgb, var(--fg) calc(var(--glow) * var(--glow-k) * 35%), transparent); }
+input::placeholder { color: var(--faint); }
+
+/* buttons: uppercase */
+.btn { font: inherit; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; display: inline-flex; justify-content: center; align-items: center; gap: 8px; padding: 10px 16px; cursor: pointer;
+  border: 1px solid var(--fg); background: var(--fg); color: var(--bg); position: relative; transition: box-shadow .2s, background .2s, color .2s, transform .05s; }
+.btn:active { transform: translateY(1px); }
+[data-cglow="on"] .btn:not(:disabled):hover { box-shadow: 0 0 calc(var(--glow) * 22px) color-mix(in srgb, var(--fg) calc(var(--glow) * var(--glow-k) * 45%), transparent); }
+.btn.secondary { background: transparent; color: var(--fg); border-color: var(--border-strong); }
+.btn.secondary:hover { border-color: var(--fg); }
+.btn:disabled { background: transparent; color: var(--faint); border: 1px dashed var(--border-strong); cursor: not-allowed; }
+/* refined bracket style: corner brackets drawn with borders, fill on hover */
+[data-btn="bracket"] .btn { background: transparent; color: var(--fg); border-color: transparent; }
+[data-btn="bracket"] .btn::before, [data-btn="bracket"] .btn::after { content: ""; position: absolute; top: -1px; bottom: -1px; width: 7px; border: 1px solid var(--fg); transition: width .2s; }
+[data-btn="bracket"] .btn::before { left: -1px; border-right: 0; } [data-btn="bracket"] .btn::after { right: -1px; border-left: 0; }
+[data-btn="bracket"] .btn.secondary::before, [data-btn="bracket"] .btn.secondary::after { border-color: var(--border-strong); }
+[data-btn="bracket"] .btn:not(:disabled):hover::before, [data-btn="bracket"] .btn:not(:disabled):hover::after { width: 50%; }
+[data-btn="bracket"] .btn:not(.secondary):not(:disabled):hover { background: var(--fg); color: var(--bg); }
+[data-btn="bracket"] .btn:disabled { border: 0; color: var(--faint); }
+[data-btn="bracket"] .btn:disabled::before, [data-btn="bracket"] .btn:disabled::after { border-style: dashed; border-color: var(--border-strong); }
+
+.notice { border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); background: color-mix(in srgb, var(--c) 6%, var(--surface)); padding: 12px 14px; display: flex; gap: 12px; font-size: 13px; }
+.notice i { color: var(--c); }
+code { color: var(--fg); background: var(--surface-2); border: 1px solid var(--border); padding: 0 4px; }
+.caret::after { content: "▍"; margin-left: 2px; color: var(--muted); }
+[data-anim="on"] .caret::after { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.toast { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border-strong); background: var(--surface); }
+[data-anim="on"] .toast { animation: toast 3.2s ease-in-out infinite; }
+@keyframes toast { 0%,8% { opacity: 0; transform: translateY(8px); } 15%,80% { opacity: 1; transform: none; } 92%,100% { opacity: 0; } }
+
+/* controls */
+.ctl { position: fixed; right: 12px; bottom: 12px; z-index: 10; width: 250px; background: #000; color: #ddd; border: 1px solid #333; padding: 12px; font-size: 11px; display: grid; gap: 8px; }
+.ctl b { color: #fbbf24; letter-spacing: .12em; }
+.ctl label { display: grid; grid-template-columns: 90px 1fr 34px; align-items: center; gap: 6px; }
+.ctl input[type=range] { padding: 0; border: 0; box-shadow: none !important; background: none; }
+.ctl select, .ctl button { font: inherit; background: #1a1a1a; color: #fff; border: 1px solid #333; padding: 3px 6px; }
+.ctl .tg { display: flex; flex-wrap: wrap; gap: 4px; }
+.ctl .tg button[aria-pressed="true"] { background: #fff; color: #000; }
+@media (max-width: 700px) { .row { grid-template-columns: 36px 1fr; } .row > :nth-child(n+3) { grid-column: 2; } .ctl { left: 12px; width: auto; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body data-theme="dark" data-btn="solid" data-anim="on" data-cglow="on" data-pglow="on">
+<canvas id="ascii"></canvas>
+<div class="grain"></div>
+<main>
+  <header style="display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap">
+    <div><div style="font-size:28px;font-weight:700;letter-spacing:-.02em">haku<span class="caret"></span></div><div class="sub">Open source. Isolated by design. On demand.</div></div>
+    <div class="label">Playground · prototype · #58</div>
+  </header>
+
+  <section class="panel">
+    <div class="panel-head"><span class="chip"><span class="dot ok"></span>Mail accounts</span><span class="status" style="color:var(--muted)"><span class="dot ok pulse"></span>Live</span></div>
+    <div class="row"><div class="av">AL</div><div>ada@acme.org<div class="sub">Ada Lovelace</div></div><div>2.1 GB <span class="sub">of 10 GB</span><div class="meter"><i style="width:21%"></i></div></div><span class="tag">IMAP · JMAP</span><span class="status"><span class="dot ok"></span>Active</span></div>
+    <div class="row"><div class="av">GH</div><div>grace@acme.org<div class="sub">Grace Hopper</div></div><div>640 MB <span class="sub">of 10 GB</span><div class="meter"><i style="width:6%"></i></div></div><span class="tag">JMAP</span><span class="status"><span class="dot ok"></span>Active</span></div>
+    <div class="row"><div class="av">SUP</div><div>support@acme.org<div class="sub">Shared</div></div><div>9.6 GB <span class="sub">of 10 GB</span><div class="meter warn"><i style="width:96%"></i></div></div><span class="tag">IMAP</span><span class="status"><span class="dot warn"></span>Near quota</span></div>
+    <div class="row"><div class="av">··</div><div><div class="skel" style="width:60%"></div><div class="skel" style="width:35%;margin-top:8px"></div></div><div><div class="skel" style="width:50%"></div></div><span></span><span class="status" style="color:var(--muted)"><span class="dot off"></span>Creating</span></div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="panel-head checking"><div class="scan"></div><span class="chip"><span class="dot warn pulse"></span>acme.org</span><span class="label">Checking DNS…</span></div>
+      <div class="pad">
+        <div class="status"><span class="dot ok"></span>Ownership TXT <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0">found 2m ago</span></div>
+        <div class="status"><span class="dot err"></span>MX <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0">points elsewhere</span></div>
+        <div><div class="label" style="margin-bottom:6px">Publish this record</div><code>MX 10 mail.haku.example.</code></div>
+        <div class="notice" style="--c:var(--error)"><i class="ri-error-warning-line"></i><div>MX for acme.org points to mx.oldhost.net. Change it to <code>mail.haku.example</code>, then check again.</div></div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn"><i class="ri-refresh-line"></i>Check again</button><button class="btn secondary"><i class="ri-file-copy-line"></i>Copy records</button></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><span class="label">Sign in</span><span class="label">haku.</span></div>
+      <div class="pad">
+        <label class="label" for="em">Email</label><input id="em" placeholder="you@example.org">
+        <button class="btn" disabled><i class="ri-mail-line"></i>Email me a sign-in link</button>
+        <div class="sub">SMTP isn't configured. Set <code>HAKU_SMTP_URL</code> and restart Haku.</div>
+        <div class="label" style="text-align:center">or</div>
+        <button class="btn secondary"><i class="ri-github-fill"></i>Continue with GitHub</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="panel-head"><span class="label">Step 1 of 3</span><span class="label">First run</span></div>
+      <div class="pad">
+        <div style="font-size:20px;font-weight:700">Create the Administrator</div>
+        <input placeholder="ada@example.org">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span class="sub">→ mail hostname → optional features</span><button class="btn">Continue <i class="ri-arrow-right-line"></i></button></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><span class="label">Feedback</span><span class="label">States</span></div>
+      <div class="pad">
+        <div class="toast"><span class="dot ok"></span><span>Mail Account created. Password shown once below.</span></div>
+        <div class="notice" style="--c:var(--info)"><i class="ri-information-line"></i><div>GitHub sign-in turns on after you set its credentials and restart.</div></div>
+        <div style="display:flex;gap:18px;flex-wrap:wrap"><span class="status"><span class="dot ok"></span>Success</span><span class="status"><span class="dot warn"></span>Warning</span><span class="status"><span class="dot err"></span>Error</span><span class="status"><span class="dot inf"></span>Info</span><span class="status"><span class="dot off"></span>Off</span></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="ctl">
+  <b>PLAYGROUND</b>
+  <div class="tg">
+    <button data-attr="theme" data-a="dark" data-b="light">theme: dark</button>
+    <button data-attr="btn" data-a="solid" data-b="bracket">buttons: solid</button>
+  </div>
+  <label>grain<input type="range" min="0" max=".4" step=".01" data-var="grain"><span></span></label>
+  <label>gradient<input type="range" min="0" max="30" step="1" data-var="grad"><span></span></label>
+  <label>glow<input type="range" min="0" max="1" step=".05" data-var="glow"><span></span></label>
+  <label>ascii<input type="range" min="0" max=".5" step=".01" data-var="ascii"><span></span></label>
+  <label>ascii mode<select id="mode"><option>field</option><option>rain</option><option>mail</option><option>off</option></select><span></span></label>
+  <div class="tg">
+    <button data-flag="anim" aria-pressed="true">animations</button>
+    <button data-flag="cglow" aria-pressed="true">control glow</button>
+    <button data-flag="pglow" aria-pressed="true">panel glow</button>
+  </div>
+</div>
+
+<script>
+const b = document.body, root = document.documentElement;
+document.querySelectorAll('[data-var]').forEach(r => {
+  const v = r.dataset.var; r.value = getComputedStyle(root).getPropertyValue('--' + v).trim();
+  const out = r.nextElementSibling; const set = () => { root.style.setProperty('--' + v, r.value); out.textContent = r.value; };
+  r.oninput = set; set();
+});
+document.querySelectorAll('[data-attr]').forEach(btn => btn.onclick = () => {
+  const k = btn.dataset.attr; b.dataset[k] = b.dataset[k] === btn.dataset.a ? btn.dataset.b : btn.dataset.a;
+  btn.textContent = btn.textContent.split(':')[0] + ': ' + b.dataset[k];
+});
+document.querySelectorAll('[data-flag]').forEach(btn => btn.onclick = () => {
+  const on = btn.getAttribute('aria-pressed') !== 'true'; btn.setAttribute('aria-pressed', on); b.dataset[btn.dataset.flag] = on ? 'on' : 'off';
+});
+
+/* ASCII background */
+const cv = document.getElementById('ascii'), cx = cv.getContext('2d'), mode = document.getElementById('mode');
+const CELL = 14, RAMP = ' .·:-=+*#';
+let W, H, cols, rows, drops = [];
+function size() { const d = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; cx.setTransform(d,0,0,d,0,0);
+  cols = Math.ceil(W / CELL * 1.6); rows = Math.ceil(H / CELL); drops = Array.from({length: cols}, () => Math.random() * rows); }
+size(); addEventListener('resize', size);
+const WORDS = '@ MX TXT IMAP JMAP 250 OK EHLO RCPT DATA . QUIT'.split(' ');
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (b.dataset.anim !== 'on' && t > 100) return;
+  const fg = getComputedStyle(b).getPropertyValue('--fg').trim();
+  cx.clearRect(0, 0, W, H); cx.fillStyle = fg; cx.font = `${CELL - 2}px 'Commit Mono', monospace`;
+  const cw = CELL * .62, m = mode.value; if (m === 'off') return;
+  const s = t / 1000;
+  if (m === 'field') {
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const v = Math.sin(x * .09 + s * .6) + Math.sin(y * .13 - s * .4) + Math.sin((x + y) * .05 + s * .3);
+      const i = Math.floor((v + 3) / 6 * RAMP.length); const ch = RAMP[Math.max(0, Math.min(RAMP.length - 1, i))];
+      if (ch !== ' ') cx.fillText(ch, x * cw, y * CELL + CELL);
+    }
+  } else if (m === 'rain') {
+    for (let x = 0; x < cols; x++) {
+      drops[x] += .12 + (x % 5) * .02; if (drops[x] > rows + 12) drops[x] = -Math.random() * 20;
+      for (let k = 0; k < 10; k++) { const y = Math.floor(drops[x]) - k; if (y < 0) continue;
+        cx.globalAlpha = 1 - k / 10; cx.fillText(RAMP[RAMP.length - 1 - Math.min(k, RAMP.length - 2)], x * cw, y * CELL + CELL); }
+    }
+    cx.globalAlpha = 1;
+  } else {
+    for (let y = 0; y < rows; y += 2) { const off = (s * (8 + (y % 7) * 3)) % 200;
+      let line = ''; for (let i = 0; i < 40; i++) line += WORDS[(i + y) % WORDS.length] + '  ';
+      cx.fillText(line, (y % 4 ? -off : off - 200), y * CELL + CELL); }
+  }
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,160 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway style tile for #58 (Haku design guidelines).
+  Monochrome, CommitMono only, square corners, borders not shadows, semantic colours only, glowing status dots.
+  Toggles (bottom bar): theme (t), grey temperature (g), button style (b). Open in a browser.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Haku style tile</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/commit-mono@5.3.1/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/commit-mono@5.3.1/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.9.1/fonts/remixicon.css">
+<style>
+:root, [data-theme="dark"] {
+  --bg: #09090a; --surface: #0f0f11; --surface-2: #151518; --border: #26262b; --border-strong: #3a3a41;
+  --fg: #ededef; --muted: #8b8b93; --faint: #5c5c64;
+  --success: #3ee0a6; --warning: #f5b544; --error: #ff5f5f; --info: #5cc8ff;
+  --grain: .07;
+}
+[data-theme="dark"][data-grey="neutral"] { --bg:#0a0a0a; --surface:#101010; --surface-2:#161616; --border:#272727; --border-strong:#3b3b3b; --muted:#8f8f8f; --faint:#5e5e5e; }
+[data-theme="light"] {
+  --bg: #f6f6f7; --surface: #ffffff; --surface-2: #f0f0f2; --border: #e1e1e5; --border-strong: #c6c6cc;
+  --fg: #111113; --muted: #67676f; --faint: #9a9aa2;
+  --success: #0f9f6e; --warning: #b77700; --error: #d92d2d; --info: #0a84c2;
+  --grain: .05;
+}
+[data-theme="light"][data-grey="neutral"] { --bg:#f6f6f6; --surface:#fff; --surface-2:#f0f0f0; --border:#e2e2e2; --border-strong:#c7c7c7; --muted:#686868; --faint:#9b9b9b; }
+
+* { box-sizing: border-box; margin: 0; }
+body { font-family: 'Commit Mono', ui-monospace, monospace; font-size: 14px; line-height: 1.55; color: var(--fg); background: var(--bg); padding: 40px 16px 96px;
+  background-image: radial-gradient(ellipse 80% 50% at 50% 0%, color-mix(in srgb, var(--fg) 6%, transparent), transparent 70%); }
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: var(--grain); z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+main { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; display: grid; gap: 28px; }
+.label { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.panel { background: var(--surface); border: 1px solid var(--border); }
+.panel-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.chip { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--border-strong); padding: 6px 12px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+.dot { width: 8px; height: 8px; display: inline-block; flex: none; background: var(--c, var(--muted)); box-shadow: 0 0 6px 1px color-mix(in srgb, var(--c, var(--muted)) 70%, transparent), 0 0 14px 2px color-mix(in srgb, var(--c, var(--muted)) 35%, transparent); }
+.dot.off { box-shadow: none; }
+.ok{--c:var(--success)} .warn{--c:var(--warning)} .err{--c:var(--error)} .inf{--c:var(--info)}
+.tag { border: 1px solid var(--border-strong); padding: 2px 8px; font-size: 12px; color: var(--muted); }
+.row { display: grid; grid-template-columns: 36px minmax(0,1.3fr) minmax(0,1fr) 110px 140px; gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.row:last-child { border-bottom: 0; } .row:hover { background: var(--surface-2); }
+.av { width: 36px; height: 36px; border: 1px solid var(--border); background: var(--surface-2); display: grid; place-items: center; font-size: 12px; }
+.sub { color: var(--muted); font-size: 13px; }
+.status { display: flex; align-items: center; gap: 10px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; }
+.pad { padding: 18px; display: grid; gap: 14px; }
+input { font: inherit; width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border-strong); padding: 9px 12px; outline: none; }
+input:focus { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+input::placeholder { color: var(--faint); }
+.btn { font: inherit; display: inline-flex; justify-content: center; align-items: center; gap: 8px; padding: 9px 14px; cursor: pointer; border: 1px solid var(--fg); background: var(--fg); color: var(--bg); }
+.btn.secondary { background: transparent; color: var(--fg); border-color: var(--border-strong); }
+.btn:disabled { background: transparent; color: var(--faint); border: 1px dashed var(--border-strong); cursor: not-allowed; }
+[data-btn="bracket"] .btn { background: transparent !important; color: var(--fg); border-color: transparent; padding: 9px 4px; }
+[data-btn="bracket"] .btn::before { content: "["; color: var(--muted); } [data-btn="bracket"] .btn::after { content: "]"; color: var(--muted); }
+[data-btn="bracket"] .btn:hover { background: var(--surface-2) !important; }
+[data-btn="bracket"] .btn:disabled { color: var(--faint); border-color: transparent; }
+.notice { border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); background: color-mix(in srgb, var(--c) 6%, var(--surface)); padding: 12px 14px; display: flex; gap: 12px; font-size: 13px; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 0; border: 1px solid var(--border); }
+.sw { padding: 12px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+.sw i { display: block; height: 36px; margin-bottom: 8px; border: 1px solid var(--border); }
+pre.ascii { color: var(--muted); font-size: 13px; line-height: 1.3; font-family: inherit; white-space: pre; font-variant-ligatures: none; }
+code { color: var(--fg); background: var(--surface-2); border: 1px solid var(--border); padding: 0 4px; }
+.bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; gap: 6px; background: #000; color: #fff; border: 1px solid #333; padding: 6px; font-size: 12px; }
+.bar button { font: inherit; background: #1b1b1b; color: #fff; border: 1px solid #333; padding: 6px 10px; cursor: pointer; }
+@media (max-width: 700px) { .row { grid-template-columns: 36px 1fr; } .row > :nth-child(n+3) { grid-column: 2; } }
+</style>
+</head>
+<body data-theme="dark" data-grey="cool" data-btn="solid">
+<main>
+  <header style="display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap">
+    <div><div style="font-size:28px;font-weight:700;letter-spacing:-.02em">haku.</div><div class="sub">Open source. Isolated by design. On demand.</div></div>
+    <div class="label">Style tile · prototype · #58</div>
+  </header>
+
+  <!-- List, in the reference's shape -->
+  <section class="panel">
+    <div class="panel-head"><span class="chip"><span class="dot ok"></span>Mail accounts</span><span class="label">acme / production</span></div>
+    <div class="row"><div class="av">AL</div><div>ada@acme.org<div class="sub">Ada Lovelace</div></div><div>2.1 GB<div class="sub">of 10 GB · 18,204 messages</div></div><span class="tag">IMAP · JMAP</span><span class="status"><span class="dot ok"></span>Active</span></div>
+    <div class="row"><div class="av">GH</div><div>grace@acme.org<div class="sub">Grace Hopper</div></div><div>640 MB<div class="sub">of 10 GB · 4,911 messages</div></div><span class="tag">JMAP</span><span class="status"><span class="dot ok"></span>Active</span></div>
+    <div class="row"><div class="av">SUP</div><div>support@acme.org<div class="sub">Shared</div></div><div>9.6 GB<div class="sub">of 10 GB · 92,330 messages</div></div><span class="tag">IMAP</span><span class="status"><span class="dot warn"></span>Near quota</span></div>
+  </section>
+
+  <div class="grid2">
+    <!-- Domain verification -->
+    <section class="panel">
+      <div class="panel-head"><span class="chip"><span class="dot warn"></span>acme.org</span><span class="label">Verifying</span></div>
+      <div class="pad">
+        <div class="status"><span class="dot ok"></span>Ownership TXT <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0">found 2m ago</span></div>
+        <div class="status"><span class="dot err"></span>MX <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0">points elsewhere</span></div>
+        <div><div class="label" style="margin-bottom:6px">Publish this record</div><code>MX 10 mail.haku.example.</code></div>
+        <div class="notice err" style="--c:var(--error)"><i class="ri-error-warning-line"></i><div>MX for acme.org points to mx.oldhost.net. Change it to <code>mail.haku.example</code>, then check again.</div></div>
+        <div style="display:flex;gap:10px"><button class="btn"><i class="ri-refresh-line"></i>Check again</button><button class="btn secondary">Copy records</button></div>
+      </div>
+    </section>
+
+    <!-- Sign-in (variant A direction) -->
+    <section class="panel">
+      <div class="panel-head"><span class="label">Sign in</span><span class="label">haku.</span></div>
+      <div class="pad">
+        <label class="label" for="em">Email</label><input id="em" placeholder="you@example.org">
+        <button class="btn" disabled><i class="ri-mail-line"></i>Email me a sign-in link</button>
+        <div class="sub">SMTP isn't configured. Set <code>HAKU_SMTP_URL</code> and restart Haku.</div>
+        <div class="label" style="text-align:center">or</div>
+        <button class="btn secondary"><i class="ri-github-fill"></i>Continue with GitHub</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <!-- First run -->
+    <section class="panel">
+      <div class="panel-head"><span class="label">Step 1 of 3</span><span class="label">First run</span></div>
+      <div class="pad">
+<pre class="ascii">
+ _           _
+| |__   __ _| | ___   _
+| '_ \ / _` | |/ / | | |
+| | | | (_| |   <| |_| |  _
+|_| |_|\__,_|_|\_\\__,_| (_)
+</pre>
+        <div style="font-size:20px;font-weight:700">Create the Administrator</div>
+        <input placeholder="ada@example.org">
+        <div style="display:flex;justify-content:space-between;align-items:center"><span class="sub">→ mail hostname → optional features</span><button class="btn">Continue <i class="ri-arrow-right-line"></i></button></div>
+      </div>
+    </section>
+
+    <!-- Tokens -->
+    <section class="panel">
+      <div class="panel-head"><span class="label">Tokens</span><span class="label" id="tok"></span></div>
+      <div class="pad">
+        <div class="swatches" id="sw"></div>
+        <div style="display:flex;gap:18px;flex-wrap:wrap">
+          <span class="status"><span class="dot ok"></span>Success</span><span class="status"><span class="dot warn"></span>Warning</span>
+          <span class="status"><span class="dot err"></span>Error</span><span class="status"><span class="dot inf"></span>Info</span><span class="status"><span class="dot off"></span>Off</span>
+        </div>
+        <div><div style="font-size:28px;font-weight:700;letter-spacing:-.02em">Heading 28</div><div style="font-size:18px;font-weight:700">Heading 18</div><div>Body 14 — The quick brown fox, 0123456789 {}[]→</div><div class="sub">Muted 13 — secondary text</div><div class="label" style="margin-top:4px">Label 11 · uppercase · tracked</div></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="bar"><button id="bt">theme: dark</button><button id="bg">greys: cool</button><button id="bb">buttons: solid</button></div>
+<script>
+const b = document.body;
+const sw = () => { const cs = getComputedStyle(b);
+  document.getElementById('sw').innerHTML = ['bg','surface','surface-2','border','border-strong','fg','muted','faint','success','warning','error','info']
+    .map(k => `<div class="sw"><i style="background:var(--${k})"></i>--${k}<br>${cs.getPropertyValue('--'+k).trim()}</div>`).join('');
+  document.getElementById('tok').textContent = `${b.dataset.theme} · ${b.dataset.grey}`; };
+const flip = (k, a, c, el) => { b.dataset[k] = b.dataset[k] === a ? c : a; el.textContent = el.textContent.split(':')[0] + ': ' + b.dataset[k]; sw(); };
+bt.onclick = () => flip('theme','dark','light',bt); bg.onclick = () => flip('grey','cool','neutral',bg); bb.onclick = () => flip('btn','solid','bracket',bb);
+addEventListener('keydown', e => { if (e.target.closest('input')) return; ({t:bt,g:bg,b:bb})[e.key]?.click(); });
+sw();
+</script>
+</body>
+</html>

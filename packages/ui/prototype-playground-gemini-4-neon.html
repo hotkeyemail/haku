@@ -1,0 +1,2929 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway console design playground for #58 (Haku design guidelines).
+  Single self-contained HTML file. No persistence, no build step. Open directly in a browser.
+  CommitMono only · Monochrome cool-tinted greys · Semantic colours only · Square corners · Borders not shadows.
+  Keyboard shortcuts: [T] theme · [B] button style · [M] motion · [P] toggle playground dock · [1-4] presets.
+-->
+<html lang="en" data-theme="dark" data-btn="solid" data-anim="on" data-cglow="on" data-pglow="on" data-grid="on" data-gmotion="off">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>haku. — console design playground</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/commit-mono@5.3.1/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/commit-mono@5.3.1/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.9.1/fonts/remixicon.css">
+<style>
+/* ==========================================================================
+   1. DESIGN TOKENS
+   Monochrome cool-tinted greys + four semantic states. Zero accent hue.
+   ========================================================================== */
+:root {
+  /* Playground effect knobs */
+  --grain: 0.16;
+  --grad: 14;
+  --glow: 0.55;
+  --ascii: 0.16;
+
+  /* Core geometry & typography */
+  --font-mono: 'Commit Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --radius: 0px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root[data-theme="dark"] {
+  --bg: #08080b;
+  --bg-elevated: #0c0c10;
+  --surface: #0e0e13;
+  --surface-2: #15161d;
+  --surface-hover: #1a1b24;
+  --border: #23242e;
+  --border-strong: #373947;
+  --border-focus: #e8eaf0;
+
+  --fg: #eceef4;
+  --muted: #8a8d9b;
+  --faint: #555866;
+
+  --success: #3be0a4;
+  --warning: #f2b444;
+  --error: #ff5c5c;
+  --info: #56c2ff;
+
+  /* Atmospheric light & grain physics (dark) */
+  --light-top: color-mix(in srgb, #d4def2 calc(var(--grad) * 1.35%), transparent);
+  --light-side: color-mix(in srgb, #a8b6d4 calc(var(--grad) * 0.72%), transparent);
+  --vignette: rgba(3, 3, 5, 0.58);
+  --grain-blend: screen;
+  --grid-line: rgba(212, 220, 240, 0.048);
+  --grid-cross: rgba(212, 220, 240, 0.18);
+
+  /* Optical glow physics (dark) */
+  --dot-core: #ffffff;
+  --dot-ring-alpha: 0%;
+  --dot-glow-1: calc(var(--glow) * 85%);
+  --dot-glow-2: calc(var(--glow) * 34%);
+  --dot-blur-1: calc(var(--glow) * 7px);
+  --dot-blur-2: calc(var(--glow) * 18px);
+  --specular-alpha: calc(var(--glow) * 58%);
+  --spotlight-alpha: calc(var(--glow) * 28%);
+  --ctrl-glow-alpha: calc(var(--glow) * 28%);
+  --scan-alpha: 20%;
+  --panel-bg: rgba(14, 14, 19, 0.86);
+}
+
+:root[data-theme="light"] {
+  --bg: #eff0f4;
+  --bg-elevated: #f6f7fa;
+  --surface: #ffffff;
+  --surface-2: #f3f4f8;
+  --surface-hover: #ebedf3;
+  --border: #d8dbe4;
+  --border-strong: #b9becb;
+  --border-focus: #111218;
+
+  --fg: #111218;
+  --muted: #5d6170;
+  --faint: #9296a6;
+
+  /* Jewel-toned semantic ink tuned for crispness on white */
+  --success: #0d9468;
+  --warning: #c2740a;
+  --error: #d12e38;
+  --info: #0a78b8;
+
+  /* Atmospheric light & grain physics (light) */
+  --light-top: color-mix(in srgb, #ffffff calc(var(--grad) * 4.5%), transparent);
+  --light-side: color-mix(in srgb, #9ca6be calc(var(--grad) * 1.15%), transparent);
+  --vignette: rgba(132, 140, 162, 0.16);
+  --grain-blend: multiply;
+  --grid-line: rgba(18, 22, 34, 0.048);
+  --grid-cross: rgba(18, 22, 34, 0.22);
+
+  /* Optical glow physics (light): tight crisp jewel halo, never muddy */
+  --dot-core: #ffffff;
+  --dot-ring-alpha: calc(var(--glow) * 24%);
+  --dot-glow-1: calc(var(--glow) * 44%);
+  --dot-glow-2: calc(var(--glow) * 12%);
+  --dot-blur-1: calc(var(--glow) * 4.5px);
+  --dot-blur-2: calc(var(--glow) * 9px);
+  --specular-alpha: calc(var(--glow) * 32%);
+  --spotlight-alpha: calc(var(--glow) * 24%);
+  --ctrl-glow-alpha: calc(var(--glow) * 18%);
+  --scan-alpha: 13%;
+  --panel-bg: rgba(255, 255, 255, 0.90);
+}
+
+/* ==========================================================================
+   2. RESET & ATMOSPHERIC CANVAS LAYERS
+   ========================================================================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  border-radius: 0;
+}
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--fg);
+  position: relative;
+  overflow-x: hidden;
+  padding-bottom: 112px;
+  transition: background-color 0.25s var(--ease), color 0.25s var(--ease);
+}
+
+/* Layer 1: Volumetric overhead & studio side light (Unkey-inspired, calm) */
+.bg-atmosphere {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 78% 46% at 50% -6%, var(--light-top), transparent 72%),
+    radial-gradient(ellipse 52% 42% at 14% 18%, var(--light-side), transparent 68%),
+    radial-gradient(ellipse 46% 38% at 88% 12%, var(--light-side), transparent 66%),
+    radial-gradient(ellipse 110% 90% at 50% 50%, transparent 56%, var(--vignette) 100%);
+  transition: opacity 0.25s var(--ease);
+}
+
+/* Layer 2: Subtle architectural grid & registration ticks */
+.bg-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.25s var(--ease);
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 64px 64px;
+  background-position: top center;
+  -webkit-mask-image: radial-gradient(ellipse 86% 72% at 50% 24%, #000 18%, transparent 82%);
+  mask-image: radial-gradient(ellipse 86% 72% at 50% 24%, #000 18%, transparent 82%);
+}
+:root[data-grid="on"] .bg-grid {
+  opacity: 1;
+}
+
+/* Layer 3: Animated ASCII field */
+#ascii-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  opacity: var(--ascii);
+  transition: opacity 0.25s var(--ease);
+}
+#ascii-canvas[data-mask="vignette"] {
+  -webkit-mask-image: radial-gradient(ellipse 72% 58% at 50% 42%, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.62) 52%, #000 92%);
+  mask-image: radial-gradient(ellipse 72% 58% at 50% 42%, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.62) 52%, #000 92%);
+}
+#ascii-canvas[data-mask="horizon"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.65) 30%, transparent 64%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.65) 30%, transparent 64%);
+}
+
+/* Layer 4: High-frequency matte film / anodized grain */
+.bg-grain {
+  position: fixed;
+  inset: -12%;
+  pointer-events: none;
+  z-index: 2;
+  opacity: var(--grain);
+  mix-blend-mode: var(--grain-blend);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+:root[data-anim="on"][data-gmotion="on"] .bg-grain {
+  animation: grain-shift 1.2s steps(6) infinite;
+}
+@keyframes grain-shift {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-2%, 1.5%); }
+  40% { transform: translate(1.5%, -2%); }
+  60% { transform: translate(-1.5%, -1%); }
+  80% { transform: translate(2%, 1.5%); }
+  100% { transform: translate(0, 0); }
+}
+
+/* ==========================================================================
+   3. SHELL, NAVIGATION & MASTHEAD
+   ========================================================================== */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.topbar-inner {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 0 20px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brand-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wordmark {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.slash {
+  color: var(--faint);
+  user-select: none;
+}
+
+.crumb {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.crumb.current {
+  color: var(--fg);
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.nav-links a {
+  font-size: 11px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-decoration: none;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  transition: color 0.15s var(--ease), border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+
+.nav-links a:hover {
+  color: var(--fg);
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.service-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 4px 10px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.theme-quick {
+  font: inherit;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.theme-quick:hover {
+  border-color: var(--fg);
+  background: var(--surface-2);
+}
+
+.shell {
+  position: relative;
+  z-index: 5;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 40px 20px 24px;
+  display: grid;
+  gap: 36px;
+}
+
+/* Hero masthead */
+.masthead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+}
+
+.masthead::after {
+  content: "+";
+  position: absolute;
+  right: -4px;
+  bottom: -10px;
+  font-size: 13px;
+  color: var(--faint);
+  line-height: 1;
+  user-select: none;
+}
+.masthead::before {
+  content: "+";
+  position: absolute;
+  left: -4px;
+  bottom: -10px;
+  font-size: 13px;
+  color: var(--faint);
+  line-height: 1;
+  user-select: none;
+}
+
+.hero-title {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.caret {
+  display: inline-block;
+  width: 0.56em;
+  height: 0.92em;
+  background: var(--muted);
+  margin-left: 4px;
+  vertical-align: -0.08em;
+}
+:root[data-anim="on"] .caret {
+  animation: blink 1.05s steps(1) infinite;
+}
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+.hero-sub {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  max-width: 56ch;
+}
+
+.hero-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.meta-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   4. TYPOGRAPHY PRIMITIVES & LABELS
+   ========================================================================== */
+.label {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.section-heading h2 {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-heading h2::before {
+  content: "//";
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.sub {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.faint {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.mono-num {
+  font-variant-numeric: tabular-nums;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+}
+
+/* ==========================================================================
+   5. PANELS & OPTICAL BORDER LIGHTING
+   ========================================================================== */
+.panel {
+  position: relative;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: border-color 0.2s var(--ease), background-color 0.25s var(--ease);
+}
+
+/* Specular top light-catch edge (toggled by data-pglow="on") */
+:root[data-pglow="on"] .panel::before {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: -1px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--fg) var(--specular-alpha), transparent) 50%,
+    transparent 100%
+  );
+  transition: opacity 0.25s var(--ease);
+}
+
+/* Pointer-tracking hairline border spotlight (toggled by data-pglow="on") */
+:root[data-pglow="on"] .panel::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  padding: 1px;
+  background: radial-gradient(
+    260px circle at var(--mx, -400px) var(--my, -400px),
+    color-mix(in srgb, var(--fg) var(--spotlight-alpha), transparent),
+    transparent 65%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.25s var(--ease);
+}
+
+:root[data-pglow="on"] .panel:hover::after {
+  opacity: 1;
+}
+
+:root[data-pglow="on"] .panel:hover {
+  border-color: color-mix(in srgb, var(--border-strong) 78%, var(--border));
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface-2) 34%, transparent);
+}
+
+.panel-body {
+  padding: 18px;
+  display: grid;
+  gap: 16px;
+}
+
+.panel-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 28%, transparent);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+
+/* ==========================================================================
+   6. STATUS DOTS, CHIPS, TAGS & SEMANTIC LIGHT
+   ========================================================================== */
+.ok   { --c: var(--success); }
+.warn { --c: var(--warning); }
+.err  { --c: var(--error); }
+.inf  { --c: var(--info); }
+.off  { --c: var(--faint); }
+
+.dot {
+  width: 8px;
+  height: 8px;
+  display: inline-block;
+  flex: none;
+  position: relative;
+  background: var(--c, var(--muted));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dot-core) 28%, transparent),
+    0 0 0 2px color-mix(in srgb, var(--c, var(--muted)) var(--dot-ring-alpha), transparent),
+    0 0 var(--dot-blur-1) 0px color-mix(in srgb, var(--c, var(--muted)) var(--dot-glow-1), transparent),
+    0 0 var(--dot-blur-2) 1px color-mix(in srgb, var(--c, var(--muted)) var(--dot-glow-2), transparent);
+  transition: box-shadow 0.2s var(--ease), background-color 0.2s var(--ease);
+}
+
+/* Subtle backlit optical center on lit dots */
+.dot::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: color-mix(in srgb, var(--dot-core) 45%, transparent);
+  opacity: calc(var(--glow) * 0.75);
+}
+
+.dot.off {
+  background: var(--faint);
+  box-shadow: none;
+}
+.dot.off::after {
+  display: none;
+}
+
+:root[data-anim="on"] .dot.pulse {
+  animation: dot-pulse 1.9s ease-in-out infinite;
+}
+@keyframes dot-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.38;
+    transform: scale(0.92);
+  }
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  padding: 5px 11px;
+  font-size: 11.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--fg);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  padding: 2px 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.status.muted {
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   7. BUTTONS (UPPERCASE SOLID BLOCK + REFINED ARCHITECTURAL BRACKETS)
+   ========================================================================== */
+.btn {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  line-height: 1;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  cursor: pointer;
+  border: 1px solid var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+  position: relative;
+  text-decoration: none;
+  user-select: none;
+  transition:
+    background-color 0.16s var(--ease),
+    color 0.16s var(--ease),
+    border-color 0.16s var(--ease),
+    box-shadow 0.2s var(--ease),
+    transform 0.06s var(--ease);
+}
+
+.btn i {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:focus-visible {
+  outline: 1px solid var(--fg);
+  outline-offset: 2px;
+}
+
+:root[data-cglow="on"] .btn:not(:disabled):hover {
+  box-shadow: 0 0 calc(var(--glow) * 20px) color-mix(in srgb, var(--fg) var(--ctrl-glow-alpha), transparent);
+}
+
+.btn.secondary {
+  background: transparent;
+  color: var(--fg);
+  border-color: var(--border-strong);
+  font-weight: 400;
+}
+
+.btn.secondary:not(:disabled):hover {
+  border-color: var(--fg);
+  background: var(--surface-2);
+}
+
+.btn.danger {
+  background: transparent;
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 48%, var(--border-strong));
+  font-weight: 400;
+}
+
+.btn.danger:not(:disabled):hover {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 10%, transparent);
+}
+:root[data-cglow="on"] .btn.danger:not(:disabled):hover {
+  box-shadow: 0 0 calc(var(--glow) * 18px) color-mix(in srgb, var(--error) var(--ctrl-glow-alpha), transparent);
+}
+
+.btn.sm {
+  padding: 7px 11px;
+  font-size: 11px;
+}
+
+.btn.block {
+  width: 100%;
+}
+
+.btn:disabled {
+  background: transparent;
+  color: var(--faint);
+  border: 1px dashed var(--border-strong);
+  cursor: not-allowed;
+  font-weight: 400;
+}
+
+/* Refined bracket-style variant: precision technical rails with corner ticks */
+:root[data-btn="bracket"] .btn {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--border-strong) 45%, transparent);
+}
+
+:root[data-btn="bracket"] .btn.secondary {
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-btn="bracket"] .btn::before,
+:root[data-btn="bracket"] .btn::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 8px;
+  border: 1px solid var(--fg);
+  transition: width 0.2s var(--ease), border-color 0.16s var(--ease);
+  pointer-events: none;
+}
+
+:root[data-btn="bracket"] .btn::before {
+  left: -1px;
+  border-right: 0;
+}
+:root[data-btn="bracket"] .btn::after {
+  right: -1px;
+  border-left: 0;
+}
+
+:root[data-btn="bracket"] .btn.secondary::before,
+:root[data-btn="bracket"] .btn.secondary::after {
+  border-color: var(--border-strong);
+}
+
+:root[data-btn="bracket"] .btn.danger::before,
+:root[data-btn="bracket"] .btn.danger::after {
+  border-color: color-mix(in srgb, var(--error) 65%, var(--border-strong));
+}
+
+:root[data-btn="bracket"] .btn:not(:disabled):hover::before,
+:root[data-btn="bracket"] .btn:not(:disabled):hover::after {
+  width: 50%;
+}
+
+:root[data-btn="bracket"] .btn:not(.secondary):not(.danger):not(:disabled):hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+:root[data-btn="bracket"] .btn.secondary:not(:disabled):hover::before,
+:root[data-btn="bracket"] .btn.secondary:not(:disabled):hover::after {
+  border-color: var(--fg);
+}
+
+:root[data-btn="bracket"] .btn.danger:not(:disabled):hover::before,
+:root[data-btn="bracket"] .btn.danger:not(:disabled):hover::after {
+  border-color: var(--error);
+}
+
+:root[data-btn="bracket"] .btn:disabled {
+  background: transparent;
+  border-color: transparent;
+  color: var(--faint);
+}
+:root[data-btn="bracket"] .btn:disabled::before,
+:root[data-btn="bracket"] .btn:disabled::after {
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+/* ==========================================================================
+   8. FORM INPUTS
+   ========================================================================== */
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.input {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  width: 100%;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border: 1px solid var(--border-strong);
+  padding: 10px 12px;
+  outline: none;
+  transition: border-color 0.16s var(--ease), box-shadow 0.2s var(--ease), background-color 0.16s var(--ease);
+}
+
+.input::placeholder {
+  color: var(--faint);
+}
+
+.input:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 1px var(--border-focus);
+  background: var(--surface);
+}
+
+:root[data-cglow="on"] .input:focus {
+  box-shadow:
+    0 0 0 1px var(--border-focus),
+    0 0 calc(var(--glow) * 18px) color-mix(in srgb, var(--fg) var(--ctrl-glow-alpha), transparent);
+}
+
+.input.is-error {
+  border-color: var(--error);
+}
+.input.is-error:focus {
+  box-shadow:
+    0 0 0 1px var(--error),
+    0 0 calc(var(--glow) * 16px) color-mix(in srgb, var(--error) var(--ctrl-glow-alpha), transparent);
+}
+
+.input:disabled {
+  background: var(--surface-2);
+  color: var(--faint);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.field-error {
+  font-size: 12px;
+  color: var(--error);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   9. MAIL ACCOUNTS TABLE (REFERENCE SHAPE + TELEMETRY PRECISION)
+   ========================================================================== */
+.toolbar-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.filter-tabs {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.filter-tab {
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
+}
+.filter-tab:last-child {
+  border-right: 0;
+}
+.filter-tab:hover {
+  color: var(--fg);
+}
+.filter-tab[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.account-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1.35fr) minmax(0, 1.1fr) 128px 136px 32px;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  transition: background-color 0.15s var(--ease);
+}
+
+.account-row:last-child {
+  border-bottom: 0;
+}
+
+.account-row:hover {
+  background: var(--surface-hover);
+}
+
+:root[data-pglow="on"] .account-row:hover::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--fg);
+  box-shadow: 0 0 calc(var(--glow) * 12px) color-mix(in srgb, var(--fg) var(--dot-glow-1), transparent);
+}
+
+:root[data-anim="on"] .account-row.entering {
+  animation: row-enter 0.42s var(--ease) both;
+}
+
+@keyframes row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.monogram {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fg);
+}
+
+.acct-addr {
+  font-weight: 700;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acct-usage {
+  display: grid;
+  gap: 6px;
+}
+
+.acct-usage-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.meter {
+  height: 3px;
+  background: var(--border);
+  position: relative;
+  overflow: visible;
+}
+
+.meter-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--c, var(--fg));
+  transition: width 0.5s var(--ease);
+}
+
+/* Luminous oscilloscope trace head at tip of meter */
+.meter-fill::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  background: var(--c, var(--fg));
+  box-shadow: 0 0 calc(var(--glow) * 10px) color-mix(in srgb, var(--c, var(--fg)) var(--dot-glow-1), transparent);
+}
+
+.icon-btn {
+  font: inherit;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: color 0.14s var(--ease), border-color 0.14s var(--ease), background-color 0.14s var(--ease);
+}
+.icon-btn:hover {
+  color: var(--fg);
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.skel {
+  height: 10px;
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--border) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+}
+:root[data-anim="on"] .skel {
+  animation: skel-shimmer 1.5s linear infinite;
+}
+@keyframes skel-shimmer {
+  to { background-position: -200% 0; }
+}
+
+/* ==========================================================================
+   10. DOMAIN VERIFICATION (TXT + MX ONLY)
+   ========================================================================== */
+.scan-beam {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 44%;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--warning) var(--scan-alpha), transparent),
+    transparent
+  );
+}
+:root[data-anim="on"] .is-checking .scan-beam {
+  opacity: 1;
+  animation: dns-scan 1.7s ease-in-out infinite;
+}
+@keyframes dns-scan {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(260%); }
+}
+
+.check-list {
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.check-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.check-item:last-child {
+  border-bottom: 0;
+}
+
+.dns-table {
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+}
+
+.dns-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.dns-row:last-child {
+  border-bottom: 0;
+}
+.dns-type {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.dns-val {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+
+/* ==========================================================================
+   11. NOTICES, FEEDBACK & TOASTS
+   ========================================================================== */
+.notice {
+  border: 1px solid color-mix(in srgb, var(--c) 38%, var(--border));
+  border-left: 3px solid var(--c);
+  background: color-mix(in srgb, var(--c) 6%, var(--surface));
+  padding: 12px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notice > i {
+  color: var(--c);
+  font-size: 16px;
+  line-height: 1.35;
+  flex: none;
+}
+
+.notice-title {
+  font-weight: 700;
+  color: var(--fg);
+  margin-bottom: 2px;
+}
+
+.toast-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.toast-preview-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Live floating toast stack */
+.toast-stack {
+  position: fixed;
+  top: 66px;
+  right: 20px;
+  z-index: 40;
+  display: grid;
+  gap: 8px;
+  width: min(370px, calc(100vw - 40px));
+  pointer-events: none;
+}
+
+.toast-live {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--c, var(--fg));
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12.5px;
+  box-shadow: 0 0 calc(var(--glow) * 14px) color-mix(in srgb, var(--c, var(--fg)) var(--dot-glow-2), transparent);
+}
+:root[data-anim="on"] .toast-live {
+  animation: toast-in 0.22s var(--ease) both;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* ==========================================================================
+   12. FIRST-RUN WIZARD & SIGN-IN
+   ========================================================================== */
+.step-bars {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.step-bar {
+  height: 3px;
+  background: var(--border);
+  position: relative;
+  overflow: hidden;
+}
+
+.step-bar.done,
+.step-bar.active {
+  background: var(--fg);
+}
+:root[data-pglow="on"] .step-bar.active {
+  box-shadow: 0 0 calc(var(--glow) * 10px) color-mix(in srgb, var(--fg) var(--dot-glow-1), transparent);
+}
+
+.divider-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--faint);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.divider-or::before,
+.divider-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.feature-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.feature-row:first-child { padding-top: 0; }
+.feature-row:last-child { border-bottom: 0; padding-bottom: 0; }
+
+/* ==========================================================================
+   13. TOKENS, TYPE SCALE & MATRIX SHOWCASE
+   ========================================================================== */
+.swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+}
+
+.swatch {
+  padding: 12px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: var(--fg);
+  transition: background-color 0.14s var(--ease);
+}
+.swatch:hover {
+  background: var(--surface-hover);
+}
+
+.swatch-chip {
+  height: 34px;
+  border: 1px solid var(--border-strong);
+  margin-bottom: 9px;
+  position: relative;
+}
+
+.swatch-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.swatch-hex {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.type-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 16px;
+  align-items: baseline;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.type-row:first-child { padding-top: 0; }
+.type-row:last-child { border-bottom: 0; padding-bottom: 0; }
+
+.icon-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+}
+
+.icon-cell {
+  height: 44px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 17px;
+  transition: color 0.14s var(--ease), background-color 0.14s var(--ease);
+}
+.icon-cell:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+
+.matrix-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+/* ==========================================================================
+   14. PLAYGROUND WORKBENCH DOCK (CLEARLY SEPARATED FROM CONSOLE DESIGN)
+   ========================================================================== */
+.dock {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  width: 304px;
+  background: #0c0d11;
+  color: #e6e8f0;
+  border: 1px solid #353846;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+}
+
+.dock.collapsed {
+  width: auto;
+}
+
+.dock-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #262834;
+  background: #12141b;
+}
+
+.dock.collapsed .dock-head {
+  border-bottom: 0;
+}
+
+.dock-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f2b444;
+}
+
+.dock-toggle {
+  font: inherit;
+  background: #1b1d27;
+  color: #e6e8f0;
+  border: 1px solid #353846;
+  padding: 3px 7px;
+  cursor: pointer;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.dock-toggle:hover {
+  border-color: #8a8d9b;
+}
+
+.dock-body {
+  padding: 12px;
+  display: grid;
+  gap: 11px;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+}
+
+.dock.collapsed .dock-body {
+  display: none;
+}
+
+.dock-sec {
+  display: grid;
+  gap: 6px;
+}
+
+.dock-sec-label {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7d8296;
+}
+
+.dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dock-btn {
+  font: inherit;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: #171922;
+  color: #c8ccd9;
+  border: 1px solid #2d303f;
+  padding: 5px 8px;
+  cursor: pointer;
+  flex: 1 1 auto;
+  text-align: center;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.dock-btn:hover {
+  border-color: #6b7085;
+  color: #ffffff;
+}
+
+.dock-btn[aria-pressed="true"] {
+  background: #eceef4;
+  color: #0b0c10;
+  border-color: #eceef4;
+  font-weight: 700;
+}
+
+.dock-slider {
+  display: grid;
+  grid-template-columns: 78px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  color: #c8ccd9;
+}
+
+.dock-slider span:last-child {
+  text-align: right;
+  color: #8a8d9b;
+  font-variant-numeric: tabular-nums;
+}
+
+.dock input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: #303342;
+  outline: none;
+  cursor: pointer;
+}
+
+.dock input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 12px;
+  background: #eceef4;
+  border: 1px solid #0b0c10;
+  cursor: pointer;
+}
+
+.dock input[type="range"]::-moz-range-thumb {
+  width: 10px;
+  height: 12px;
+  background: #eceef4;
+  border: 1px solid #0b0c10;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.dock select {
+  font: inherit;
+  font-size: 11px;
+  background: #171922;
+  color: #eceef4;
+  border: 1px solid #2d303f;
+  padding: 5px 8px;
+  width: 100%;
+  outline: none;
+}
+
+.dock-foot {
+  padding-top: 8px;
+  border-top: 1px solid #262834;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: #7d8296;
+  font-size: 10px;
+}
+
+/* ==========================================================================
+   15. RESPONSIVE & REDUCED MOTION
+   ========================================================================== */
+@media (max-width: 900px) {
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .nav-links {
+    display: none;
+  }
+  .account-row {
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+  }
+  .account-row .acct-usage,
+  .account-row .acct-proto {
+    grid-column: 2 / 4;
+  }
+}
+
+@media (max-width: 600px) {
+  .type-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .dock {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+  }
+  .masthead {
+    align-items: flex-start;
+  }
+  .hero-meta {
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+</style>
+</head>
+<body>
+
+<!-- Atmospheric background stack -->
+<div class="bg-atmosphere" aria-hidden="true"></div>
+<div class="bg-grid" aria-hidden="true"></div>
+<canvas id="ascii-canvas" data-mask="vignette" aria-hidden="true"></canvas>
+<div class="bg-grain" aria-hidden="true"></div>
+
+<!-- Live toast viewport -->
+<div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+<!-- Top console navigation frame -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-crumbs">
+      <a href="#top" class="wordmark">haku.</a>
+      <span class="slash">/</span>
+      <span class="crumb">acme</span>
+      <span class="slash">/</span>
+      <span class="crumb current">production</span>
+    </div>
+
+    <nav class="nav-links" aria-label="Playground sections">
+      <a href="#accounts">Accounts</a>
+      <a href="#domain">Domain</a>
+      <a href="#onboarding">Auth &amp; Setup</a>
+      <a href="#feedback">Feedback</a>
+      <a href="#tokens">Tokens</a>
+    </nav>
+
+    <div class="topbar-right">
+      <div class="service-pill" title="Edge, Compute, and Worker status">
+        <span class="dot ok pulse"></span>
+        <span>Edge · Compute · Worker</span>
+      </div>
+      <button class="theme-quick" id="quick-theme" title="Toggle theme (T)" aria-label="Toggle theme">
+        <i class="ri-contrast-2-line"></i>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="shell" id="top">
+
+  <!-- Masthead -->
+  <section class="masthead">
+    <div>
+      <div class="hero-title">haku.<span class="caret" aria-hidden="true"></span></div>
+      <p class="hero-sub">Email infrastructure, without the infrastructure. Console design playground exploring monochrome cool greys, optical semantic light, and living ASCII surfaces.</p>
+    </div>
+    <div class="hero-meta">
+      <span class="label">Design playground · prototype · #58</span>
+      <div class="meta-strip">
+        <span class="tag">CommitMono</span>
+        <span class="tag">Remix Icon</span>
+        <span class="tag" id="meta-mode-tag">dark · solid · contour</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       SECTION 1: MAIL ACCOUNTS (REFERENCE LAYOUT SHAPE)
+       ====================================================================== -->
+  <section id="accounts">
+    <div class="section-heading">
+      <h2>Mail Accounts</h2>
+      <span class="label">Instance · acme / production</span>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div class="toolbar-inline">
+          <span class="chip"><span class="dot ok"></span>Mail Accounts</span>
+          <div class="filter-tabs" role="group" aria-label="Filter by protocol">
+            <button class="filter-tab" data-proto="all" aria-pressed="true">All</button>
+            <button class="filter-tab" data-proto="JMAP" aria-pressed="false">JMAP</button>
+            <button class="filter-tab" data-proto="IMAP" aria-pressed="false">IMAP</button>
+          </div>
+        </div>
+        <div class="toolbar-inline">
+          <span class="status muted"><span class="dot ok pulse"></span>Live</span>
+          <button class="btn sm" id="btn-create-account"><i class="ri-add-line"></i>Create Mail Account</button>
+        </div>
+      </div>
+
+      <div id="account-list">
+        <!-- Populated by JS so filtering and live account creation work seamlessly -->
+      </div>
+
+      <div class="panel-foot">
+        <span class="sub mono-num" id="account-summary">3 active Mail Accounts · 12.34 GB used across 115,445 messages</span>
+        <span class="label">Instance Database · isolated</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       SECTION 2: DOMAIN VERIFICATION + SIGN-IN
+       ====================================================================== -->
+  <section id="domain">
+    <div class="section-heading">
+      <h2>Domain Verification &amp; Sign-in</h2>
+      <span class="label">DNS checks (TXT + MX) · Authentication</span>
+    </div>
+
+    <div class="grid-2">
+      <!-- Domain verification -->
+      <article class="panel" id="domain-panel">
+        <div class="panel-head is-checking" id="domain-head">
+          <div class="scan-beam" aria-hidden="true"></div>
+          <span class="chip" id="domain-chip"><span class="dot warn pulse" id="domain-chip-dot"></span>acme.org</span>
+          <div class="toolbar-inline">
+            <span class="label" id="domain-head-state">Verifying DNS</span>
+            <button class="icon-btn" id="btn-toggle-mx-sim" title="Simulate MX verified or failing state" aria-label="Simulate MX verified or failing state">
+              <i class="ri-bug-line"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-body">
+          <div class="check-list">
+            <div class="check-item">
+              <span class="status"><span class="dot ok"></span>Ownership TXT</span>
+              <span class="sub">Found 2m ago</span>
+            </div>
+            <div class="check-item">
+              <span class="status" id="mx-status-label"><span class="dot err" id="mx-dot"></span>MX</span>
+              <span class="sub" id="mx-status-meta">Points elsewhere</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="label">DNS records to publish</span>
+              <span class="faint">TXT + MX</span>
+            </div>
+            <div class="dns-table">
+              <div class="dns-row">
+                <span class="dns-type">TXT</span>
+                <span class="dns-val" title="_haku-verify.acme.org haku-verify=9f8a2c41e0">_haku-verify.acme.org → haku-verify=9f8a2c41e0</span>
+                <span class="dot ok" title="Verified"></span>
+              </div>
+              <div class="dns-row">
+                <span class="dns-type">MX</span>
+                <span class="dns-val" title="10 mail.haku.example.">10 mail.haku.example.</span>
+                <span class="dot err" id="mx-table-dot" title="Mismatch"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="notice err" id="mx-notice">
+            <i class="ri-error-warning-line" id="mx-notice-icon"></i>
+            <div id="mx-notice-copy">
+              <div class="notice-title">MX record points to another host</div>
+              MX for acme.org points to <code>mx.oldhost.net</code>. Change it to <code>mail.haku.example.</code> at your DNS provider, then check again.
+            </div>
+          </div>
+
+          <div class="matrix-group">
+            <button class="btn" id="btn-check-dns"><i class="ri-refresh-line"></i>Check again</button>
+            <button class="btn secondary" id="btn-copy-dns"><i class="ri-file-copy-line"></i>Copy records</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- Sign-in screen (SMTP disabled by default, with restart note) -->
+      <article class="panel" id="onboarding">
+        <div class="panel-head">
+          <span class="chip"><span class="dot inf"></span>Sign in</span>
+          <div class="toolbar-inline">
+            <span class="label" id="smtp-state-label">SMTP off</span>
+            <button class="icon-btn" id="btn-toggle-smtp" title="Toggle SMTP configured state" aria-label="Toggle SMTP configured state">
+              <i class="ri-settings-3-line"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-body">
+          <div>
+            <div style="font-size:18px;font-weight:700;letter-spacing:-0.015em">Sign in to Haku</div>
+            <p class="sub" style="margin-top:4px">Enter your email address to sign in to your Organization.</p>
+          </div>
+
+          <div class="field">
+            <label class="label" for="signin-email">Email</label>
+            <input class="input" id="signin-email" type="email" placeholder="you@example.org" autocomplete="email">
+          </div>
+
+          <button class="btn block" id="btn-magic-link" disabled>
+            <i class="ri-mail-line"></i>Email me a sign-in link
+          </button>
+
+          <div class="notice warn" id="smtp-notice">
+            <i class="ri-information-line"></i>
+            <div>
+              Email sign-in links are disabled because SMTP is not configured. Set <code>HAKU_SMTP_URL</code> and restart Haku, or ask your Administrator for a sign-in link.
+            </div>
+          </div>
+
+          <div class="divider-or">or</div>
+
+          <button class="btn secondary block" id="btn-github-signin">
+            <i class="ri-github-fill"></i>Continue with GitHub
+          </button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       SECTION 3: FIRST-RUN WIZARD + FEEDBACK STATES
+       ====================================================================== -->
+  <section id="feedback">
+    <div class="section-heading">
+      <h2>First Run &amp; Feedback States</h2>
+      <span class="label">Guided setup (Variant A) · Semantic status system</span>
+    </div>
+
+    <div class="grid-2">
+      <!-- First-run wizard: Step 1 of 3 — Create the Administrator -->
+      <article class="panel">
+        <div class="panel-head">
+          <span class="label" id="wiz-step-label">Step 1 of 3</span>
+          <span class="label">First run · fresh install</span>
+        </div>
+
+        <div class="panel-body">
+          <div class="step-bars" aria-hidden="true">
+            <div class="step-bar active" id="wiz-bar-0"></div>
+            <div class="step-bar" id="wiz-bar-1"></div>
+            <div class="step-bar" id="wiz-bar-2"></div>
+          </div>
+
+          <div id="wiz-content">
+            <!-- Step 1 default content rendered directly in HTML and synchronized via JS -->
+            <div style="display:grid;gap:14px">
+              <div>
+                <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em">Create the Administrator</div>
+                <p class="sub" style="margin-top:4px">You will be signed in immediately. Haku uses sign-in links rather than passwords.</p>
+              </div>
+              <div class="field">
+                <label class="label" for="admin-name">Your name</label>
+                <input class="input" id="admin-name" type="text" placeholder="Ada Lovelace" value="Ada Lovelace">
+              </div>
+              <div class="field">
+                <label class="label" for="admin-email">Email</label>
+                <input class="input" id="admin-email" type="email" placeholder="ada@example.org" value="ada@example.org">
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:4px">
+            <span class="faint" id="wiz-trail">Administrator → mail hostname → optional features</span>
+            <div class="matrix-group">
+              <button class="btn secondary sm" id="wiz-back" style="display:none"><i class="ri-arrow-left-line"></i>Back</button>
+              <button class="btn" id="wiz-next">Continue <i class="ri-arrow-right-line"></i></button>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Feedback states -->
+      <article class="panel">
+        <div class="panel-head">
+          <span class="chip"><span class="dot inf"></span>Feedback</span>
+          <span class="label">States &amp; notices</span>
+        </div>
+
+        <div class="panel-body">
+          <!-- Status dot gallery -->
+          <div class="field">
+            <span class="label">Status indicators</span>
+            <div style="display:flex;gap:18px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--border);background:var(--bg-elevated)">
+              <span class="status"><span class="dot ok"></span>Success</span>
+              <span class="status"><span class="dot warn"></span>Warning</span>
+              <span class="status"><span class="dot err"></span>Error</span>
+              <span class="status"><span class="dot inf"></span>Info</span>
+              <span class="status muted"><span class="dot off"></span>Off</span>
+              <span class="status"><span class="dot ok pulse"></span>Live</span>
+            </div>
+          </div>
+
+          <!-- Toast preview -->
+          <div class="field">
+            <div class="field-head">
+              <span class="label">Toast notification</span>
+              <div class="toolbar-inline">
+                <button class="btn secondary sm" data-fire-toast="ok">Test ok</button>
+                <button class="btn secondary sm" data-fire-toast="err">Test error</button>
+              </div>
+            </div>
+            <div class="toast-preview">
+              <div class="toast-preview-left">
+                <span class="dot ok"></span>
+                <span>Mail Account created. Credentials are shown once below.</span>
+              </div>
+              <span class="label">Just now</span>
+            </div>
+          </div>
+
+          <!-- Semantic callouts -->
+          <div style="display:grid;gap:10px">
+            <div class="notice ok">
+              <i class="ri-checkbox-circle-line"></i>
+              <div>Domain <code>acme.org</code> is verified and ready to receive mail.</div>
+            </div>
+            <div class="notice warn">
+              <i class="ri-alert-line"></i>
+              <div><code>support@acme.org</code> is at 96% of its 10 GB quota. Raise the limit or archive older messages.</div>
+            </div>
+            <div class="notice err">
+              <i class="ri-error-warning-line"></i>
+              <div>Could not reach the Platform Registry. Verify <code>DATABASE_URL</code> and restart Haku.</div>
+            </div>
+            <div class="notice inf">
+              <i class="ri-information-line"></i>
+              <div>GitHub sign-in turns on after you set its OAuth credentials and restart Haku.</div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       SECTION 4: CONTROLS MATRIX & DESIGN TOKENS
+       ====================================================================== -->
+  <section id="tokens">
+    <div class="section-heading">
+      <h2>Controls &amp; Token Set</h2>
+      <span class="label" id="token-theme-readout">Theme · dark · cool monochrome</span>
+    </div>
+
+    <div style="display:grid;gap:24px">
+      <!-- Interactive controls matrix -->
+      <div class="panel">
+        <div class="panel-head">
+          <span class="label">Interactive controls</span>
+          <span class="label" id="btn-style-readout">Button variant · solid</span>
+        </div>
+        <div class="panel-body">
+          <div class="grid-2" style="gap:20px">
+            <div class="field">
+              <span class="label">Buttons (uppercase · solid or bracket)</span>
+              <div class="matrix-group">
+                <button class="btn"><i class="ri-add-line"></i>Create Instance</button>
+                <button class="btn secondary"><i class="ri-terminal-box-line"></i>Copy CLI</button>
+                <button class="btn danger"><i class="ri-delete-bin-line"></i>Delete Domain</button>
+                <button class="btn" disabled><i class="ri-mail-line"></i>Disabled</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="label">Inputs (focus &amp; validation)</span>
+              <div style="display:grid;gap:10px">
+                <input class="input" type="text" placeholder="mail.acme.org" aria-label="Mail hostname example">
+                <div>
+                  <input class="input is-error" type="text" value="invalid_domain" aria-label="Invalid domain example">
+                  <div class="field-error" style="margin-top:5px">
+                    <i class="ri-error-warning-line"></i>
+                    <span>Enter a valid domain name such as acme.org.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Swatches + Type Scale + Icons -->
+      <div class="grid-2">
+        <article class="panel">
+          <div class="panel-head">
+            <span class="label">Colour tokens</span>
+            <span class="faint">Click any swatch to copy</span>
+          </div>
+          <div class="panel-body">
+            <div class="swatch-grid" id="swatch-grid"></div>
+          </div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-head">
+            <span class="label">Type scale &amp; icons</span>
+            <span class="label">CommitMono · Remix Icon</span>
+          </div>
+          <div class="panel-body">
+            <div>
+              <div class="type-row">
+                <span class="label">Display · 28 / 700</span>
+                <span style="font-size:28px;font-weight:700;letter-spacing:-0.025em;line-height:1.15">haku.</span>
+              </div>
+              <div class="type-row">
+                <span class="label">Heading · 18 / 700</span>
+                <span style="font-size:18px;font-weight:700;letter-spacing:-0.015em">Create the Administrator</span>
+              </div>
+              <div class="type-row">
+                <span class="label">Body · 14 / 400</span>
+                <span class="mono-num">MX 10 mail.haku.example. · 0123456789 {}[]→</span>
+              </div>
+              <div class="type-row">
+                <span class="label">Muted · 13 / 400</span>
+                <span class="sub">Isolated Instance Database · JMAP and IMAP enabled</span>
+              </div>
+              <div class="type-row">
+                <span class="label">Label · 11 / +0.14</span>
+                <span class="label">Section label · status · button text</span>
+              </div>
+            </div>
+
+            <div class="field" style="margin-top:4px">
+              <span class="label">Remix Icon set</span>
+              <div class="icon-strip">
+                <div class="icon-cell" title="ri-mail-line"><i class="ri-mail-line"></i></div>
+                <div class="icon-cell" title="ri-global-line"><i class="ri-global-line"></i></div>
+                <div class="icon-cell" title="ri-server-line"><i class="ri-server-line"></i></div>
+                <div class="icon-cell" title="ri-shield-check-line"><i class="ri-shield-check-line"></i></div>
+                <div class="icon-cell" title="ri-key-2-line"><i class="ri-key-2-line"></i></div>
+                <div class="icon-cell" title="ri-terminal-box-line"><i class="ri-terminal-box-line"></i></div>
+                <div class="icon-cell" title="ri-refresh-line"><i class="ri-refresh-line"></i></div>
+                <div class="icon-cell" title="ri-file-copy-line"><i class="ri-file-copy-line"></i></div>
+                <div class="icon-cell" title="ri-checkbox-circle-line"><i class="ri-checkbox-circle-line"></i></div>
+                <div class="icon-cell" title="ri-alert-line"><i class="ri-alert-line"></i></div>
+                <div class="icon-cell" title="ri-error-warning-line"><i class="ri-error-warning-line"></i></div>
+                <div class="icon-cell" title="ri-github-fill"><i class="ri-github-fill"></i></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ========================================================================
+     PLAYGROUND WORKBENCH DOCK (NON-PRODUCTION EXPERIMENT CONTROLLER)
+     ======================================================================== -->
+<aside class="dock" id="dock" aria-label="Playground controls">
+  <div class="dock-head">
+    <span class="dock-title"><i class="ri-sliders-2-line"></i>Playground</span>
+    <button class="dock-toggle" id="dock-collapse" title="Collapse or expand (P)">Hide</button>
+  </div>
+
+  <div class="dock-body">
+    <div class="dock-sec">
+      <span class="dock-sec-label">Presets</span>
+      <div class="dock-row">
+        <button class="dock-btn" data-preset="haku" aria-pressed="true">Haku</button>
+        <button class="dock-btn" data-preset="unkey" aria-pressed="false">Unkey</button>
+        <button class="dock-btn" data-preset="openstatus" aria-pressed="false">OpenStatus</button>
+        <button class="dock-btn" data-preset="flat" aria-pressed="false">Flat</button>
+      </div>
+    </div>
+
+    <div class="dock-sec">
+      <span class="dock-sec-label">Theme &amp; buttons</span>
+      <div class="dock-row">
+        <button class="dock-btn" id="ctl-theme" aria-pressed="true">Dark</button>
+        <button class="dock-btn" id="ctl-theme-light" aria-pressed="false">Light</button>
+        <button class="dock-btn" id="ctl-btn-solid" aria-pressed="true">Solid</button>
+        <button class="dock-btn" id="ctl-btn-bracket" aria-pressed="false">Bracket</button>
+      </div>
+    </div>
+
+    <div class="dock-sec">
+      <span class="dock-sec-label">Atmosphere &amp; light</span>
+      <label class="dock-slider">
+        <span>Grain</span>
+        <input type="range" min="0" max="0.34" step="0.01" data-var="grain">
+        <span></span>
+      </label>
+      <label class="dock-slider">
+        <span>Top light</span>
+        <input type="range" min="0" max="30" step="1" data-var="grad">
+        <span></span>
+      </label>
+      <label class="dock-slider">
+        <span>Glow</span>
+        <input type="range" min="0" max="1" step="0.05" data-var="glow">
+        <span></span>
+      </label>
+      <label class="dock-slider">
+        <span>ASCII</span>
+        <input type="range" min="0" max="0.38" step="0.01" data-var="ascii">
+        <span></span>
+      </label>
+    </div>
+
+    <div class="dock-sec">
+      <span class="dock-sec-label">ASCII background mode</span>
+      <select id="ascii-mode" aria-label="ASCII background mode">
+        <option value="contour" selected>contour — calm signal field</option>
+        <option value="horizon">horizon — overhead ASCII dome</option>
+        <option value="routing">routing — SMTP / JMAP telemetry</option>
+        <option value="lattice">lattice — serverless wake grid</option>
+        <option value="off">off — clean background</option>
+      </select>
+    </div>
+
+    <div class="dock-sec">
+      <span class="dock-sec-label">Effects</span>
+      <div class="dock-row">
+        <button class="dock-btn" data-flag="anim" aria-pressed="true">Motion</button>
+        <button class="dock-btn" data-flag="pglow" aria-pressed="true">Panel light</button>
+        <button class="dock-btn" data-flag="cglow" aria-pressed="true">Control glow</button>
+        <button class="dock-btn" data-flag="grid" aria-pressed="true">Grid</button>
+        <button class="dock-btn" data-flag="gmotion" aria-pressed="false">Grain drift</button>
+      </div>
+    </div>
+
+    <div class="dock-row">
+      <button class="dock-btn" id="ctl-copy-css"><i class="ri-file-copy-line"></i> Copy CSS snapshot</button>
+    </div>
+
+    <div class="dock-foot">
+      <span>[T] theme · [B] btn · [M] motion</span>
+      <span>[P] dock</span>
+    </div>
+  </div>
+</aside>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  /* ------------------------------------------------------------------------
+     1. TOAST ENGINE
+     ------------------------------------------------------------------------ */
+  const toastStack = document.getElementById('toast-stack');
+  function pushToast(message, tone = 'ok') {
+    const el = document.createElement('div');
+    el.className = `toast-live ${tone}`;
+    el.innerHTML = `<span class="dot ${tone}" style="margin-top:4px"></span><div style="flex:1">${message}</div>`;
+    toastStack.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateX(10px)';
+      el.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
+      setTimeout(() => el.remove(), 220);
+    }, 3400);
+  }
+
+  function copyText(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => pushToast(`Copied ${label} to clipboard.`, 'ok'),
+        () => pushToast(`Copy unavailable in this browser context.`, 'warn')
+      );
+    } else {
+      pushToast(`Copied ${label}.`, 'ok');
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     2. MAIL ACCOUNTS INTERACTIVE LIST
+     ------------------------------------------------------------------------ */
+  const accounts = [
+    {
+      initials: 'AL',
+      address: 'ada@acme.org',
+      name: 'Ada Lovelace',
+      usedText: '2.1 GB',
+      quotaText: '10 GB',
+      pct: 21,
+      messages: '18,204 messages',
+      protocols: ['JMAP', 'IMAP'],
+      status: 'Active',
+      tone: 'ok',
+      creating: false
+    },
+    {
+      initials: 'GH',
+      address: 'grace@acme.org',
+      name: 'Grace Hopper',
+      usedText: '640 MB',
+      quotaText: '10 GB',
+      pct: 6,
+      messages: '4,911 messages',
+      protocols: ['JMAP'],
+      status: 'Active',
+      tone: 'ok',
+      creating: false
+    },
+    {
+      initials: 'SUP',
+      address: 'support@acme.org',
+      name: 'Shared Mail Account',
+      usedText: '9.6 GB',
+      quotaText: '10 GB',
+      pct: 96,
+      messages: '92,330 messages',
+      protocols: ['IMAP'],
+      status: 'Near quota',
+      tone: 'warn',
+      creating: false
+    },
+    {
+      initials: '··',
+      address: '',
+      name: '',
+      usedText: '',
+      quotaText: '',
+      pct: 0,
+      messages: '',
+      protocols: ['JMAP', 'IMAP'],
+      status: 'Creating',
+      tone: 'off',
+      creating: true
+    }
+  ];
+
+  let activeProto = 'all';
+  const accountListEl = document.getElementById('account-list');
+  const accountSummaryEl = document.getElementById('account-summary');
+
+  function renderAccounts(animate = false) {
+    const visible = accounts.filter(a => activeProto === 'all' || a.creating || a.protocols.includes(activeProto));
+    accountListEl.innerHTML = visible.map((a, idx) => {
+      const delay = animate ? `style="animation-delay:${idx * 55}ms"` : '';
+      const cls = animate ? 'account-row entering' : 'account-row';
+      if (a.creating) {
+        return `
+          <div class="${cls}" ${delay}>
+            <div class="monogram" style="color:var(--faint)">··</div>
+            <div>
+              <div class="skel" style="width:58%"></div>
+              <div class="skel" style="width:36%;margin-top:8px"></div>
+            </div>
+            <div class="acct-usage">
+              <div class="skel" style="width:46%"></div>
+              <div class="skel" style="width:100%;height:3px"></div>
+            </div>
+            <div class="acct-proto"><span class="tag" style="border-style:dashed;color:var(--faint)">Provisioning</span></div>
+            <span class="status muted"><span class="dot off"></span>${a.status}</span>
+            <span></span>
+          </div>
+        `;
+      }
+      const meterTone = a.tone === 'warn' ? 'warn' : '';
+      return `
+        <div class="${cls}" ${delay}>
+          <div class="monogram">${a.initials}</div>
+          <div style="min-width:0">
+            <div class="acct-addr">${a.address}</div>
+            <div class="sub">${a.name}</div>
+          </div>
+          <div class="acct-usage">
+            <div class="acct-usage-top mono-num">
+              <span>${a.usedText} <span class="faint">of ${a.quotaText}</span></span>
+              <span class="faint">${a.messages}</span>
+            </div>
+            <div class="meter ${meterTone}">
+              <div class="meter-fill" style="width:${a.pct}%"></div>
+            </div>
+          </div>
+          <div class="acct-proto"><span class="tag">${a.protocols.join(' · ')}</span></div>
+          <span class="status"><span class="dot ${a.tone}"></span>${a.status}</span>
+          <button class="icon-btn" data-copy-addr="${a.address}" title="Copy ${a.address}" aria-label="Copy ${a.address}">
+            <i class="ri-file-copy-line"></i>
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    const activeCount = accounts.filter(a => !a.creating).length;
+    const creatingCount = accounts.filter(a => a.creating).length;
+    accountSummaryEl.textContent = `${activeCount} active Mail Accounts${creatingCount ? ` · ${creatingCount} provisioning` : ''} · 12.34 GB used across 115,445 messages`;
+  }
+
+  accountListEl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-copy-addr]');
+    if (!btn) return;
+    copyText(btn.dataset.copyAddr, btn.dataset.copyAddr);
+  });
+
+  document.querySelectorAll('.filter-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      activeProto = tab.dataset.proto;
+      document.querySelectorAll('.filter-tab').forEach(t => t.setAttribute('aria-pressed', String(t === tab)));
+      renderAccounts(true);
+    });
+  });
+
+  const sampleNewAccounts = [
+    { initials: 'KT', address: 'ken@acme.org', name: 'Ken Thompson', usedText: '0 B', quotaText: '10 GB', pct: 1, messages: '0 messages', protocols: ['JMAP', 'IMAP'] },
+    { initials: 'BL', address: 'billing@acme.org', name: 'Shared Mail Account', usedText: '0 B', quotaText: '10 GB', pct: 1, messages: '0 messages', protocols: ['JMAP'] },
+    { initials: 'MK', address: 'margaret@acme.org', name: 'Margaret Hamilton', usedText: '0 B', quotaText: '10 GB', pct: 1, messages: '0 messages', protocols: ['JMAP', 'IMAP'] }
+  ];
+  let sampleIdx = 0;
+
+  document.getElementById('btn-create-account').addEventListener('click', () => {
+    const temp = {
+      initials: '··',
+      address: '',
+      name: '',
+      usedText: '',
+      quotaText: '',
+      pct: 0,
+      messages: '',
+      protocols: ['JMAP', 'IMAP'],
+      status: 'Creating',
+      tone: 'off',
+      creating: true
+    };
+    accounts.unshift(temp);
+    renderAccounts(true);
+    pushToast('Provisioning Mail Account in Instance Database.', 'inf');
+    setTimeout(() => {
+      const next = sampleNewAccounts[sampleIdx % sampleNewAccounts.length];
+      sampleIdx++;
+      Object.assign(temp, next, { status: 'Active', tone: 'ok', creating: false });
+      renderAccounts(true);
+      pushToast(`Mail Account ${next.address} created. Credentials are shown once.`, 'ok');
+    }, 1150);
+  });
+
+  renderAccounts(true);
+
+  /* ------------------------------------------------------------------------
+     3. DOMAIN VERIFICATION INTERACTION (TXT + MX ONLY)
+     ------------------------------------------------------------------------ */
+  let mxVerified = false;
+  const domainHead = document.getElementById('domain-head');
+  const domainChipDot = document.getElementById('domain-chip-dot');
+  const domainHeadState = document.getElementById('domain-head-state');
+  const mxDot = document.getElementById('mx-dot');
+  const mxStatusMeta = document.getElementById('mx-status-meta');
+  const mxTableDot = document.getElementById('mx-table-dot');
+  const mxNotice = document.getElementById('mx-notice');
+  const mxNoticeIcon = document.getElementById('mx-notice-icon');
+  const mxNoticeCopy = document.getElementById('mx-notice-copy');
+
+  function syncDomainState(checking = false) {
+    if (checking) {
+      domainHead.classList.add('is-checking');
+      domainChipDot.className = 'dot warn pulse';
+      domainHeadState.textContent = 'Checking DNS…';
+      return;
+    }
+    if (mxVerified) {
+      domainHead.classList.remove('is-checking');
+      domainChipDot.className = 'dot ok';
+      domainHeadState.textContent = 'Verified';
+      mxDot.className = 'dot ok';
+      mxStatusMeta.textContent = 'Found just now';
+      mxTableDot.className = 'dot ok';
+      mxNotice.className = 'notice ok';
+      mxNoticeIcon.className = 'ri-checkbox-circle-line';
+      mxNoticeCopy.innerHTML = `<div class="notice-title">Domain verified</div>Both Ownership TXT and MX records resolve to <code>mail.haku.example.</code>. Incoming mail is active for acme.org.`;
+    } else {
+      domainHead.classList.add('is-checking');
+      domainChipDot.className = 'dot warn pulse';
+      domainHeadState.textContent = 'Verifying DNS';
+      mxDot.className = 'dot err';
+      mxStatusMeta.textContent = 'Points elsewhere';
+      mxTableDot.className = 'dot err';
+      mxNotice.className = 'notice err';
+      mxNoticeIcon.className = 'ri-error-warning-line';
+      mxNoticeCopy.innerHTML = `<div class="notice-title">MX record points to another host</div>MX for acme.org points to <code>mx.oldhost.net</code>. Change it to <code>mail.haku.example.</code> at your DNS provider, then check again.`;
+    }
+  }
+
+  document.getElementById('btn-check-dns').addEventListener('click', () => {
+    syncDomainState(true);
+    pushToast('Querying DNS for Ownership TXT and MX records on acme.org.', 'inf');
+    setTimeout(() => {
+      syncDomainState(false);
+      if (mxVerified) {
+        pushToast('DNS check passed for acme.org.', 'ok');
+      } else {
+        pushToast('MX still points to mx.oldhost.net. Update DNS and check again.', 'err');
+      }
+    }, 950);
+  });
+
+  document.getElementById('btn-toggle-mx-sim').addEventListener('click', () => {
+    mxVerified = !mxVerified;
+    syncDomainState(false);
+    pushToast(mxVerified ? 'Simulated verified MX record for acme.org.' : 'Simulated MX mismatch for acme.org.', mxVerified ? 'ok' : 'warn');
+  });
+
+  document.getElementById('btn-copy-dns').addEventListener('click', () => {
+    copyText(
+      'TXT _haku-verify.acme.org "haku-verify=9f8a2c41e0"\nMX 10 mail.haku.example.',
+      'DNS records (TXT and MX)'
+    );
+  });
+
+  /* ------------------------------------------------------------------------
+     4. SIGN-IN SMTP STATE SIMULATION
+     ------------------------------------------------------------------------ */
+  let smtpConfigured = false;
+  const smtpLabel = document.getElementById('smtp-state-label');
+  const btnMagicLink = document.getElementById('btn-magic-link');
+  const smtpNotice = document.getElementById('smtp-notice');
+
+  function syncSmtp() {
+    smtpLabel.textContent = smtpConfigured ? 'SMTP on' : 'SMTP off';
+    btnMagicLink.disabled = !smtpConfigured;
+    smtpNotice.style.display = smtpConfigured ? 'none' : 'flex';
+  }
+
+  document.getElementById('btn-toggle-smtp').addEventListener('click', () => {
+    smtpConfigured = !smtpConfigured;
+    syncSmtp();
+    pushToast(smtpConfigured ? 'SMTP simulated as configured.' : 'SMTP simulated as unconfigured.', 'inf');
+  });
+
+  btnMagicLink.addEventListener('click', () => {
+    const email = document.getElementById('signin-email').value.trim() || 'you@example.org';
+    pushToast(`Sign-in link sent to ${email}.`, 'ok');
+  });
+
+  document.getElementById('btn-github-signin').addEventListener('click', () => {
+    pushToast('Redirecting to GitHub OAuth flow.', 'inf');
+  });
+
+  /* ------------------------------------------------------------------------
+     5. FIRST-RUN GUIDED WIZARD (VARIANT A — DEFAULT STEP 1)
+     ------------------------------------------------------------------------ */
+  let wizStep = 0;
+  const wizState = { name: 'Ada Lovelace', email: 'ada@example.org', hostname: 'mail.acme.org' };
+  const wizContent = document.getElementById('wiz-content');
+  const wizStepLabel = document.getElementById('wiz-step-label');
+  const wizTrail = document.getElementById('wiz-trail');
+  const wizBack = document.getElementById('wiz-back');
+  const wizNext = document.getElementById('wiz-next');
+
+  function renderWizard() {
+    wizStepLabel.textContent = `Step ${wizStep + 1} of 3`;
+    [0, 1, 2].forEach(i => {
+      const bar = document.getElementById(`wiz-bar-${i}`);
+      bar.className = 'step-bar' + (i < wizStep ? ' done' : i === wizStep ? ' active' : '');
+    });
+    wizBack.style.display = wizStep > 0 ? 'inline-flex' : 'none';
+    wizNext.innerHTML = wizStep < 2
+      ? `Continue <i class="ri-arrow-right-line"></i>`
+      : `Finish and sign in <i class="ri-check-line"></i>`;
+
+    const trails = [
+      'Administrator → mail hostname → optional features',
+      'Administrator ✓ → mail hostname → optional features',
+      'Administrator ✓ → mail hostname ✓ → optional features'
+    ];
+    wizTrail.textContent = trails[wizStep];
+
+    if (wizStep === 0) {
+      wizContent.innerHTML = `
+        <div style="display:grid;gap:14px">
+          <div>
+            <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em">Create the Administrator</div>
+            <p class="sub" style="margin-top:4px">You will be signed in immediately. Haku uses sign-in links rather than passwords.</p>
+          </div>
+          <div class="field">
+            <label class="label" for="admin-name">Your name</label>
+            <input class="input" id="admin-name" type="text" placeholder="Ada Lovelace" value="${wizState.name}">
+          </div>
+          <div class="field">
+            <label class="label" for="admin-email">Email</label>
+            <input class="input" id="admin-email" type="email" placeholder="ada@example.org" value="${wizState.email}">
+          </div>
+        </div>
+      `;
+    } else if (wizStep === 1) {
+      wizContent.innerHTML = `
+        <div style="display:grid;gap:14px">
+          <div>
+            <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em">Where mail lives</div>
+            <p class="sub" style="margin-top:4px">Mail clients and MX records point to this hostname. You can change it later.</p>
+          </div>
+          <div class="field">
+            <label class="label" for="mail-host">Public mail hostname</label>
+            <input class="input" id="mail-host" type="text" placeholder="mail.example.org" value="${wizState.hostname}">
+          </div>
+          <div class="notice inf">
+            <i class="ri-server-line"></i>
+            <div>Edge will accept JMAP, IMAP, and SMTP connections on <code>${wizState.hostname || 'mail.example.org'}</code>.</div>
+          </div>
+        </div>
+      `;
+    } else {
+      wizContent.innerHTML = `
+        <div style="display:grid;gap:12px">
+          <div>
+            <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em">Optional features</div>
+            <p class="sub" style="margin-top:4px">Nothing here is required. Set environment variables and restart Haku whenever you want to enable them.</p>
+          </div>
+          <div style="border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:4px 0">
+            <div class="feature-row">
+              <div>
+                <div style="font-weight:700">Email sign-in links (SMTP)</div>
+                <div class="sub">Without SMTP, hand out links from the console or <code>haku sign-in-link</code>.</div>
+              </div>
+              <span class="status muted"><span class="dot off"></span>Off</span>
+            </div>
+            <div class="feature-row">
+              <div>
+                <div style="font-weight:700">GitHub sign-in</div>
+                <div class="sub">Set <code>HAKU_GITHUB_CLIENT_ID</code> and <code>HAKU_GITHUB_CLIENT_SECRET</code>, then restart Haku.</div>
+              </div>
+              <span class="status"><span class="dot ok"></span>On</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  function saveWizInputs() {
+    const n = document.getElementById('admin-name');
+    const e = document.getElementById('admin-email');
+    const h = document.getElementById('mail-host');
+    if (n) wizState.name = n.value;
+    if (e) wizState.email = e.value;
+    if (h) wizState.hostname = h.value;
+  }
+
+  wizNext.addEventListener('click', () => {
+    saveWizInputs();
+    if (wizStep < 2) {
+      wizStep++;
+      renderWizard();
+    } else {
+      pushToast(`Administrator ${wizState.email || 'ada@example.org'} created. Signed in.`, 'ok');
+      wizStep = 0;
+      renderWizard();
+    }
+  });
+
+  wizBack.addEventListener('click', () => {
+    saveWizInputs();
+    if (wizStep > 0) {
+      wizStep--;
+      renderWizard();
+    }
+  });
+
+  /* ------------------------------------------------------------------------
+     6. FEEDBACK TOAST BUTTONS
+     ------------------------------------------------------------------------ */
+  document.querySelectorAll('[data-fire-toast]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.fireToast === 'ok') {
+        pushToast('Mail Account created. Credentials are shown once below.', 'ok');
+      } else {
+        pushToast('Could not verify MX record. Update DNS to mail.haku.example. and try again.', 'err');
+      }
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+     7. TOKEN SWATCHES & LIVE COMPUTED VALUES
+     ------------------------------------------------------------------------ */
+  const tokenKeys = [
+    'bg', 'surface', 'surface-2', 'border', 'border-strong',
+    'fg', 'muted', 'faint', 'success', 'warning', 'error', 'info'
+  ];
+  const swatchGrid = document.getElementById('swatch-grid');
+  const tokenReadout = document.getElementById('token-theme-readout');
+  const btnReadout = document.getElementById('btn-style-readout');
+  const metaModeTag = document.getElementById('meta-mode-tag');
+
+  function renderTokens() {
+    const cs = getComputedStyle(root);
+    swatchGrid.innerHTML = tokenKeys.map(key => {
+      const val = cs.getPropertyValue(`--${key}`).trim();
+      return `
+        <button class="swatch" data-token="--${key}: ${val};" title="Copy --${key}">
+          <div class="swatch-chip" style="background:var(--${key})"></div>
+          <div class="swatch-name">--${key}</div>
+          <div class="swatch-hex">${val}</div>
+        </button>
+      `;
+    }).join('');
+    tokenReadout.textContent = `Theme · ${root.dataset.theme} · cool monochrome`;
+    btnReadout.textContent = `Button variant · ${root.dataset.btn}`;
+    metaModeTag.textContent = `${root.dataset.theme} · ${root.dataset.btn} · ${document.getElementById('ascii-mode').value}`;
+  }
+
+  swatchGrid.addEventListener('click', e => {
+    const sw = e.target.closest('.swatch');
+    if (!sw) return;
+    copyText(sw.dataset.token, sw.dataset.token);
+  });
+
+  /* ------------------------------------------------------------------------
+     8. POINTER-TRACKING PANEL BORDER SPOTLIGHT
+     ------------------------------------------------------------------------ */
+  const panels = Array.from(document.querySelectorAll('.panel'));
+  let pointerX = -9999;
+  let pointerY = -9999;
+
+  window.addEventListener('pointermove', e => {
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+    if (root.dataset.pglow !== 'on') return;
+    for (const p of panels) {
+      const r = p.getBoundingClientRect();
+      if (
+        e.clientX >= r.left - 180 && e.clientX <= r.right + 180 &&
+        e.clientY >= r.top - 180 && e.clientY <= r.bottom + 180
+      ) {
+        p.style.setProperty('--mx', `${e.clientX - r.left}px`);
+        p.style.setProperty('--my', `${e.clientY - r.top}px`);
+      }
+    }
+  }, { passive: true });
+
+  /* ------------------------------------------------------------------------
+     9. PLAYGROUND CONTROLS & PRESETS
+     ------------------------------------------------------------------------ */
+  const sliders = Array.from(document.querySelectorAll('[data-var]'));
+  const asciiModeEl = document.getElementById('ascii-mode');
+  const asciiCanvas = document.getElementById('ascii-canvas');
+
+  const PRESETS = {
+    haku:       { grain: 0.16, grad: 14, glow: 0.55, ascii: 0.16, mode: 'contour', anim: 'on',  pglow: 'on',  cglow: 'on',  grid: 'on',  gmotion: 'off' },
+    unkey:      { grain: 0.24, grad: 24, glow: 0.65, ascii: 0.22, mode: 'horizon', anim: 'on',  pglow: 'on',  cglow: 'on',  grid: 'on',  gmotion: 'off' },
+    openstatus: { grain: 0.08, grad: 8,  glow: 0.35, ascii: 0.10, mode: 'lattice', anim: 'on',  pglow: 'on',  cglow: 'off', grid: 'on',  gmotion: 'off' },
+    flat:       { grain: 0.00, grad: 0,  glow: 0.00, ascii: 0.00, mode: 'off',     anim: 'off', pglow: 'off', cglow: 'off', grid: 'off', gmotion: 'off' }
+  };
+
+  function setVar(name, value) {
+    root.style.setProperty(`--${name}`, value);
+    const input = sliders.find(s => s.dataset.var === name);
+    if (input) {
+      input.value = value;
+      input.nextElementSibling.textContent = name === 'grad' ? `${value}%` : Number(value).toFixed(2);
+    }
+  }
+
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    document.getElementById('ctl-theme').setAttribute('aria-pressed', String(theme === 'dark'));
+    document.getElementById('ctl-theme-light').setAttribute('aria-pressed', String(theme === 'light'));
+    renderTokens();
+    drawAsciiFrame(performance.now(), true);
+  }
+
+  function setButtonStyle(style) {
+    root.dataset.btn = style;
+    document.getElementById('ctl-btn-solid').setAttribute('aria-pressed', String(style === 'solid'));
+    document.getElementById('ctl-btn-bracket').setAttribute('aria-pressed', String(style === 'bracket'));
+    renderTokens();
+  }
+
+  function setFlag(flag, on) {
+    root.dataset[flag] = on ? 'on' : 'off';
+    const btn = document.querySelector(`[data-flag="${flag}"]`);
+    if (btn) btn.setAttribute('aria-pressed', String(on));
+    if (flag === 'anim') drawAsciiFrame(performance.now(), true);
+  }
+
+  function applyPreset(key) {
+    const p = PRESETS[key];
+    if (!p) return;
+    setVar('grain', p.grain);
+    setVar('grad', p.grad);
+    setVar('glow', p.glow);
+    setVar('ascii', p.ascii);
+    asciiModeEl.value = p.mode;
+    asciiCanvas.dataset.mask = p.mode === 'horizon' ? 'horizon' : 'vignette';
+    setFlag('anim', reducedMotionQuery.matches ? false : p.anim === 'on');
+    setFlag('pglow', p.pglow === 'on');
+    setFlag('cglow', p.cglow === 'on');
+    setFlag('grid', p.grid === 'on');
+    setFlag('gmotion', p.gmotion === 'on');
+    document.querySelectorAll('[data-preset]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.preset === key)));
+    renderTokens();
+    drawAsciiFrame(performance.now(), true);
+  }
+
+  sliders.forEach(s => {
+    const name = s.dataset.var;
+    const init = getComputedStyle(root).getPropertyValue(`--${name}`).trim();
+    setVar(name, init);
+    s.addEventListener('input', () => {
+      setVar(name, s.value);
+      document.querySelectorAll('[data-preset]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+    });
+  });
+
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+  });
+
+  document.getElementById('ctl-theme').addEventListener('click', () => setTheme('dark'));
+  document.getElementById('ctl-theme-light').addEventListener('click', () => setTheme('light'));
+  document.getElementById('quick-theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+  document.getElementById('ctl-btn-solid').addEventListener('click', () => setButtonStyle('solid'));
+  document.getElementById('ctl-btn-bracket').addEventListener('click', () => setButtonStyle('bracket'));
+
+  document.querySelectorAll('[data-flag]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const flag = btn.dataset.flag;
+      const next = root.dataset[flag] !== 'on';
+      setFlag(flag, next);
+      document.querySelectorAll('[data-preset]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+    });
+  });
+
+  asciiModeEl.addEventListener('change', () => {
+    asciiCanvas.dataset.mask = asciiModeEl.value === 'horizon' ? 'horizon' : 'vignette';
+    renderTokens();
+    drawAsciiFrame(performance.now(), true);
+  });
+
+  const dock = document.getElementById('dock');
+  const dockCollapse = document.getElementById('dock-collapse');
+  function toggleDock() {
+    const collapsed = dock.classList.toggle('collapsed');
+    dockCollapse.textContent = collapsed ? 'Open' : 'Hide';
+  }
+  dockCollapse.addEventListener('click', toggleDock);
+
+  document.getElementById('ctl-copy-css').addEventListener('click', () => {
+    const cs = getComputedStyle(root);
+    const snapshot = [
+      `/* Haku playground snapshot (${root.dataset.theme} · ${root.dataset.btn} · ascii:${asciiModeEl.value}) */`,
+      `:root {`,
+      `  --grain: ${cs.getPropertyValue('--grain').trim()};`,
+      `  --grad: ${cs.getPropertyValue('--grad').trim()};`,
+      `  --glow: ${cs.getPropertyValue('--glow').trim()};`,
+      `  --ascii: ${cs.getPropertyValue('--ascii').trim()};`,
+      ...tokenKeys.map(k => `  --${k}: ${cs.getPropertyValue('--' + k).trim()};`),
+      `}`
+    ].join('\n');
+    copyText(snapshot, 'CSS token snapshot');
+  });
+
+  /* Keyboard shortcuts */
+  window.addEventListener('keydown', e => {
+    if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+    const k = e.key.toLowerCase();
+    if (k === 't') setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+    else if (k === 'b') setButtonStyle(root.dataset.btn === 'solid' ? 'bracket' : 'solid');
+    else if (k === 'm') setFlag('anim', root.dataset.anim !== 'on');
+    else if (k === 'p') toggleDock();
+    else if (k === '1') applyPreset('haku');
+    else if (k === '2') applyPreset('unkey');
+    else if (k === '3') applyPreset('openstatus');
+    else if (k === '4') applyPreset('flat');
+  });
+
+  /* Respect OS prefers-reduced-motion on load and on change */
+  if (reducedMotionQuery.matches) {
+    setFlag('anim', false);
+  }
+  reducedMotionQuery.addEventListener('change', e => {
+    if (e.matches) setFlag('anim', false);
+  });
+
+  /* ------------------------------------------------------------------------
+     10. LIVING ASCII BACKGROUND ENGINE
+     Four curated, calm infrastructure modes rendered cleanly on Retina canvas.
+     ------------------------------------------------------------------------ */
+  const ctx = asciiCanvas.getContext('2d');
+  const CONTOUR_RAMP = '  .·:-=+*';
+  const HORIZON_RAMP = '  .,:;-~=+*#';
+  const PROTOCOL_STREAMS = [
+    'EHLO mail.haku.example   250 OK   STARTTLS   MX 10   JMAP/1.0   · · ·   ',
+    'TXT _haku-verify   COMPUTE WAKE 14ms   ISOLATED DB   250 2.0.0 OK   · · ',
+    'IMAP4rev2   OUTBOX FLUSH   DELIVERY FINGERPRINT   WORKER JOB   →   · ·  ',
+    'MAIL FROM:<ada@acme.org>   RCPT TO   DATA 354   QUIT 221   EDGE ROUTE   '
+  ];
+
+  let W = 0, H = 0, cellH = 16, cellW = 10, cols = 0, rows = 0;
+
+  function resizeAscii() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    asciiCanvas.width = Math.floor(W * dpr);
+    asciiCanvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cellH = 16;
+    cellW = 9.6;
+    cols = Math.ceil(W / cellW) + 2;
+    rows = Math.ceil(H / cellH) + 2;
+    drawAsciiFrame(performance.now(), true);
+  }
+
+  let lastDraw = 0;
+  function drawAsciiFrame(now, force = false) {
+    const animOn = root.dataset.anim === 'on' && !reducedMotionQuery.matches;
+    if (!force && !animOn) return;
+    /* Cap canvas repaint around ~24fps for calm motion & low CPU */
+    if (!force && now - lastDraw < 42) return;
+    lastDraw = now;
+
+    ctx.clearRect(0, 0, W, H);
+    const mode = asciiModeEl.value;
+    if (mode === 'off') return;
+
+    const cs = getComputedStyle(root);
+    const fg = cs.getPropertyValue('--fg').trim();
+    const okColor = cs.getPropertyValue('--success').trim();
+    const infoColor = cs.getPropertyValue('--info').trim();
+
+    ctx.font = `400 12px 'Commit Mono', ui-monospace, monospace`;
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = fg;
+
+    const t = animOn ? now * 0.00055 : 4.2;
+
+    if (mode === 'contour') {
+      /* Calm topographic signal contours with gentle cursor proximity lift */
+      for (let y = 0; y < rows; y++) {
+        const py = y * cellH;
+        for (let x = 0; x < cols; x++) {
+          const px = x * cellW;
+          const wave =
+            Math.sin(x * 0.085 + t) * 0.45 +
+            Math.cos(y * 0.11 - t * 0.72) * 0.40 +
+            Math.sin((x * 0.045 - y * 0.055) + t * 0.5) * 0.35;
+
+          /* Subtle pointer proximity warmth */
+          const dx = px - pointerX;
+          const dy = py - pointerY;
+          const dist2 = dx * dx + dy * dy;
+          const boost = dist2 < 22500 ? (1 - Math.sqrt(dist2) / 150) * 0.48 : 0;
+
+          /* Concentric contour ridges feel far more architectural than solid noise */
+          const ridge = Math.abs(((wave + 1.2) * 2.2) % 1 - 0.5) * 2;
+          const level = Math.max(0, Math.min(1, (1 - ridge) * 0.82 + boost));
+          const idx = Math.floor(level * (CONTOUR_RAMP.length - 1));
+          const ch = CONTOUR_RAMP[idx];
+          if (ch !== ' ') {
+            ctx.globalAlpha = 0.38 + level * 0.62;
+            ctx.fillText(ch, px, py);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    } else if (mode === 'horizon') {
+      /* Overhead Unkey-inspired ASCII light dome concentrated across top half */
+      const maxRow = Math.min(rows, Math.ceil(H * 0.62 / cellH));
+      for (let y = 0; y < maxRow; y++) {
+        const ny = y / maxRow;
+        const py = y * cellH;
+        for (let x = 0; x < cols; x++) {
+          const nx = (x / cols) * 2 - 1;
+          const radial = Math.max(0, 1 - (nx * nx * 0.85 + ny * ny * 1.15));
+          const shimmer =
+            Math.sin(x * 0.13 + t * 1.1) * 0.16 +
+            Math.cos(y * 0.19 - t * 0.85 + x * 0.04) * 0.14;
+          const energy = radial + shimmer * radial;
+          if (energy <= 0.06) continue;
+          const idx = Math.min(HORIZON_RAMP.length - 1, Math.floor(energy * HORIZON_RAMP.length));
+          const ch = HORIZON_RAMP[idx];
+          if (ch !== ' ') {
+            ctx.globalAlpha = Math.min(1, energy * 1.15);
+            ctx.fillText(ch, x * cellW, py);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    } else if (mode === 'routing') {
+      /* Sparse, slow horizontal protocol traces on alternating tracks */
+      for (let y = 1; y < rows; y += 3) {
+        const stream = PROTOCOL_STREAMS[(y / 3 | 0) % PROTOCOL_STREAMS.length];
+        const dir = (y % 6 === 1) ? 1 : -1;
+        const speed = 14 + ((y * 7) % 12);
+        const shift = ((t * speed * dir) % (stream.length * cellW) + (stream.length * cellW)) % (stream.length * cellW);
+        const repeated = stream.repeat(Math.ceil(cols / stream.length) + 2);
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = fg;
+        ctx.fillText(repeated, -shift, y * cellH);
+
+        /* Occasional semantic packet blip traveling along the track */
+        const pulseX = (((t * (54 + (y % 5) * 14) * (dir > 0 ? 1 : -1)) % (W + 160)) + W + 160) % (W + 160) - 80;
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = (y % 9 === 1) ? okColor : infoColor;
+        ctx.fillText('▪', pulseX, y * cellH);
+      }
+      ctx.globalAlpha = 1;
+    } else if (mode === 'lattice') {
+      /* Serverless compute wake ripples across a sparse architectural crosshair grid */
+      const stepX = 4;
+      const stepY = 3;
+      const cx1 = cols * 0.28 + Math.sin(t * 0.65) * cols * 0.18;
+      const cy1 = rows * 0.24 + Math.cos(t * 0.52) * rows * 0.12;
+      const cx2 = cols * 0.74 + Math.cos(t * 0.48) * cols * 0.16;
+      const cy2 = rows * 0.62 + Math.sin(t * 0.60) * rows * 0.14;
+
+      for (let y = 0; y < rows; y += stepY) {
+        for (let x = 0; x < cols; x += stepX) {
+          const d1 = Math.hypot(x - cx1, (y - cy1) * 1.4);
+          const d2 = Math.hypot(x - cx2, (y - cy2) * 1.4);
+          const ring1 = Math.sin(d1 * 0.42 - t * 2.4);
+          const ring2 = Math.sin(d2 * 0.36 - t * 1.9);
+          const v = Math.max(ring1, ring2);
+
+          const px = x * cellW;
+          const py = y * cellH;
+          const nearMouse = Math.hypot(px - pointerX, py - pointerY) < 130;
+
+          if (nearMouse || v > 0.78) {
+            ctx.fillStyle = v > 0.92 ? okColor : fg;
+            ctx.globalAlpha = nearMouse ? 0.95 : 0.75;
+            ctx.fillText(v > 0.92 ? '▪' : '+', px, py);
+          } else {
+            ctx.fillStyle = fg;
+            ctx.globalAlpha = 0.26;
+            ctx.fillText('·', px, py);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function loop(now) {
+    drawAsciiFrame(now, false);
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', resizeAscii);
+  renderTokens();
+  resizeAscii();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
