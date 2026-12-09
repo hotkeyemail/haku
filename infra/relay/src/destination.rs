@@ -541,25 +541,35 @@ impl<R: Resolver, S: Source> Policy<R, S> {
             Ok(Answer::NameNotFound) => Err(Failure::NoSuchDomain),
             // Without MX records the domain's own address records are the implicit MX (RFC 5321 section 5.1).
             Ok(Answer::NoRecords) => Ok(vec![domain.clone()]),
-            Ok(Answer::Records(records)) => self.ordered_hosts(records),
+            Ok(Answer::Records(records)) => self.ordered_hosts(&records),
         }
     }
 
-    fn ordered_hosts(&self, mut records: Vec<MxRecord>) -> Result<Vec<DnsName>, Failure> {
+    /// Orders the MX records into the hosts to try. A name listed more than once counts once,
+    /// at its best preference, before the host limit applies.
+    fn ordered_hosts(&self, records: &[MxRecord]) -> Result<Vec<DnsName>, Failure> {
         if records
             .iter()
             .any(|record| record.exchange == MxExchange::Null)
         {
             return Err(Failure::NullMx);
         }
-        records.sort_by_key(|record| record.preference);
-        shuffle_equal_preferences(&mut records, &self.random);
-        let hosts: Vec<DnsName> = records
+        let mut targets: Vec<(u16, DnsName)> = records
             .iter()
             .filter_map(|record| match &record.exchange {
-                MxExchange::Name(target) => host_target(target),
+                MxExchange::Name(target) => {
+                    host_target(target).map(|name| (record.preference, name))
+                }
                 MxExchange::Null => None,
             })
+            .collect();
+        targets.sort_by_key(|(preference, _)| *preference);
+        let mut seen = HashSet::new();
+        targets.retain(|(_, name)| seen.insert(name.clone()));
+        shuffle_equal_preferences(&mut targets, &self.random);
+        let hosts: Vec<DnsName> = targets
+            .into_iter()
+            .map(|(_, name)| name)
             .take(self.settings.max_mx_hosts.get())
             .collect();
         if hosts.is_empty() {
@@ -658,16 +668,10 @@ fn alternate<T>(first: Vec<T>, second: Vec<T>) -> Vec<T> {
     }
 }
 
-/// Sorts by preference, which is ascending, then shuffles each run of equal preferences.
-fn shuffle_equal_preferences(records: &mut [MxRecord], random: &impl Source) {
-    let mut start = 0;
-    while let Some(preference) = records.get(start).map(|record| record.preference) {
-        let run = records[start..]
-            .iter()
-            .take_while(|record| record.preference == preference)
-            .count();
-        shuffle(&mut records[start..start + run], random);
-        start += run;
+/// Shuffles each run of equal preferences in targets already sorted by preference.
+fn shuffle_equal_preferences(targets: &mut [(u16, DnsName)], random: &impl Source) {
+    for run in targets.chunk_by_mut(|(first, _), (second, _)| first == second) {
+        shuffle(run, random);
     }
 }
 

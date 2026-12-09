@@ -393,6 +393,60 @@ async fn at_most_five_mx_hosts_are_resolved_by_default() -> TestResult {
 }
 
 #[tokio::test]
+async fn a_repeated_mx_host_is_resolved_once_and_takes_one_place_in_the_limit() -> TestResult {
+    // Catches: one host listed under several spellings using up the MX host limit, so the
+    // domain's real backup hosts are never tried.
+    let dns = ScriptedDns::default();
+    dns.set_mx(
+        "example.test",
+        Ok(Answer::Records(vec![
+            mx(30, "a.test"),
+            mx(10, "A.TEST."),
+            mx(15, "a.test."),
+            mx(20, "b.test"),
+        ])),
+    );
+    public_host(&dns, "a.test", "9.9.9.1");
+    public_host(&dns, "b.test", "9.9.9.2");
+
+    let candidates = resolve(
+        &dns,
+        settings(2, 10, AddressFamilies::Both)?,
+        "example.test",
+    )
+    .await?;
+
+    assert_eq!(server_names(&candidates), ["a.test", "b.test"]);
+    // One A and one AAAA lookup for each host.
+    assert_eq!(
+        dns.address_queries(),
+        ["a.test", "a.test", "b.test", "b.test"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_repeated_mx_host_keeps_its_best_preference() -> TestResult {
+    // Catches: the duplicate with the worse preference deciding the host's place in line.
+    let dns = ScriptedDns::default();
+    dns.set_mx(
+        "example.test",
+        Ok(Answer::Records(vec![
+            mx(30, "a.test"),
+            mx(20, "b.test"),
+            mx(10, "a.test"),
+        ])),
+    );
+    public_host(&dns, "a.test", "9.9.9.1");
+    public_host(&dns, "b.test", "9.9.9.2");
+
+    let candidates = resolve(&dns, Settings::default(), "example.test").await?;
+
+    assert_eq!(server_names(&candidates), ["a.test", "b.test"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn at_most_ten_addresses_are_returned_in_order() -> TestResult {
     // Catches: one host with many addresses exhausting the attempt budget elsewhere.
     let dns = ScriptedDns::default();
