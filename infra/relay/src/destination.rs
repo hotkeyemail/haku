@@ -38,6 +38,12 @@ pub const DEFAULT_MAX_ADDRESSES: NonZeroUsize = match NonZeroUsize::new(10) {
     None => NonZeroUsize::MIN,
 };
 
+/// A null MX, which RFC 7505 section 3 defines as the domain's only MX record.
+const NULL_MX: MxRecord = MxRecord {
+    preference: 0,
+    exchange: MxExchange::Null,
+};
+
 /// The longest DNS name in presentation form, RFC 1035 section 2.3.4.
 const MAX_NAME_LENGTH: usize = 253;
 
@@ -555,10 +561,7 @@ impl<R: Resolver, S: Source> Policy<R, S> {
     /// Orders the MX records into the hosts to try. A name listed more than once counts once,
     /// at its best preference, before the host limit applies.
     fn ordered_hosts(&self, records: &[MxRecord]) -> Result<Vec<DnsName>, Failure> {
-        if records
-            .iter()
-            .any(|record| record.exchange == MxExchange::Null)
-        {
+        if records == [NULL_MX] {
             return Err(Failure::NullMx);
         }
         let mut targets: Vec<(u16, DnsName)> = records

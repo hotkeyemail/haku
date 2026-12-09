@@ -44,7 +44,8 @@ pub enum Answer<T> {
 /// The target of one MX record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MxExchange {
-    /// The root name, which RFC 7505 defines as a null MX: the domain accepts no mail.
+    /// The root name, which names no host. As a domain's only MX record, with preference 0,
+    /// it is a null MX (RFC 7505): the domain accepts no mail.
     Null,
     /// A host name, or a target that is not one. The policy decides which, so the
     /// resolver passes the name as written, without the trailing dot.

@@ -320,6 +320,50 @@ async fn null_mx_is_a_permanent_failure_with_status_5_1_10() -> TestResult {
     Ok(())
 }
 
+fn root_mx(preference: u16) -> MxRecord {
+    MxRecord {
+        preference,
+        exchange: MxExchange::Null,
+    }
+}
+
+#[tokio::test]
+async fn a_root_target_beside_other_mx_records_is_skipped() -> TestResult {
+    // Catches: a stray "." record beside working MX hosts permanently failing all the
+    // domain's mail. RFC 7505 section 3 defines a null MX as the only record.
+    for preference in [0, 20] {
+        let dns = ScriptedDns::default();
+        dns.set_mx(
+            "example.test",
+            Ok(Answer::Records(vec![
+                root_mx(preference),
+                mx(10, "mx.test"),
+            ])),
+        );
+        public_host(&dns, "mx.test", "9.9.9.1");
+
+        let candidates = resolve(&dns, Settings::default(), "example.test").await?;
+
+        assert_eq!(server_names(&candidates), ["mx.test"], "{preference}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_root_target_in_any_other_shape_is_not_a_null_mx() -> TestResult {
+    // Catches: a malformed record set reported as "this domain accepts no mail" (5.1.10).
+    for records in [vec![root_mx(10)], vec![root_mx(0), root_mx(10)]] {
+        let dns = ScriptedDns::default();
+        dns.set_mx("example.test", Ok(Answer::Records(records.clone())));
+        dns.set_addresses("example.test", Ok(Answer::Records(ips(&["9.9.9.9"]))));
+
+        let failure = outcome(&dns, Settings::default(), "example.test").await?;
+
+        assert_eq!(failure, Failure::NoUsableAddress, "{records:?}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn mx_targets_written_as_ip_addresses_are_skipped() -> TestResult {
     // Catches: connecting to an IP literal target that bypasses the public-address check
