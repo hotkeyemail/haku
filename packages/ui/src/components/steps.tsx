@@ -110,7 +110,8 @@ function Step({
       {vertical && (
         <span
           aria-hidden
-          className="absolute top-6 bottom-1 left-ch-rail w-px group-last/step:hidden"
+          data-state={state}
+          className="absolute top-6 bottom-1 left-ch-rail w-px bg-border group-last/step:hidden data-[state=done]:bg-success/60"
         />
       )}
       <span

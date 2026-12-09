@@ -451,7 +451,9 @@ export function ConsoleDemo() {
                 </Text>
                 <Text variant="caption">acme · instance</Text>
               </span>
-              <Text render={<RiExpandUpDownLine />} size="sm" tone="muted" />
+              <Text render={<span className="inline-flex" />} size="sm" tone="muted">
+                <RiExpandUpDownLine />
+              </Text>
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuGroup>
@@ -740,11 +742,9 @@ export function ConsoleDemo() {
                     <Text render={<LedgerCell />} size="sm" tone="muted">
                       {d.instance}
                     </Text>
-                    <Text
-                      render={<RiArrowRightSLine className="size-4" />}
-                      size="sm"
-                      tone="muted"
-                    />
+                    <Text render={<span className="inline-flex" />} size="sm" tone="muted">
+                      <RiArrowRightSLine className="size-4" />
+                    </Text>
                   </LedgerRow>
                 ))}
               </Ledger>

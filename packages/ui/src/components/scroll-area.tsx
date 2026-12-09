@@ -15,7 +15,7 @@ function Bar({ orientation }: { orientation: "vertical" | "horizontal" }) {
     <ScrollAreaPrimitive.Scrollbar
       orientation={orientation}
       data-slot="scroll-area-scrollbar"
-      className="flex touch-none border-border bg-transparent p-px select-none data-[orientation=horizontal]:h-2.5 data-[orientation=horizontal]:flex-col data-[orientation=horizontal]:border-t data-[orientation=vertical]:w-2.5 data-[orientation=vertical]:border-l"
+      className="flex touch-none border-border bg-transparent p-px select-none data-[orientation=horizontal]:h-3 data-[orientation=horizontal]:flex-col data-[orientation=horizontal]:border-t data-[orientation=vertical]:w-3 data-[orientation=vertical]:border-l"
     >
       <ScrollAreaPrimitive.Thumb
         data-slot="scroll-area-thumb"

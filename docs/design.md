@@ -67,7 +67,7 @@ Corners are square: `--radius` is `0` and the theme has no `rounded-*` utilities
 
 ### Type
 
-CommitMono is the only typeface. There are five text sizes: `xs`, `sm`, `base`, `lg` and `2xl`. `Text` writes them; no other file does. A component sets its text through `textVariants` (`size`, `tone`). Only a colour that changes with state (`hover:fg-foreground`, `data-active:fg-foreground`) or reaches a child (`svg`) uses `fg-<colour token>`, a utility that sets `color` and nothing else.
+CommitMono is the only typeface. There are five text sizes: `xs`, `sm`, `base`, `lg` and `2xl`. `Text` writes them; no other file does. A component sets its text through `textVariants` (`size`, `tone`). Only a library component may set a colour outside `Text`: one that changes with state (`hover:fg-foreground`, `data-active:fg-foreground`) or reaches a child (`[&>svg]:fg-foreground`) uses `fg-<colour token>`, a utility that sets `color` and nothing else, and takes an opacity like any colour (`fg-muted-foreground/60`). The lint rejects `fg-*` outside `packages/ui/src/components`. An app colours text with `<Text tone>`, and colours an icon by placing it inside a `Text` (`<Text render={<span />} tone="muted"><Icon /></Text>`), since icons draw in `currentColor`. A state colour an app needs for one of its own screens is a named utility in that app's stylesheet, like the playground's `nav-link`.
 
 ### Spacing
 
@@ -75,7 +75,7 @@ Padding, margin, gap, space and inset use these steps and no others: 0, 0.5, 1, 
 
 ### Sizing
 
-Width, height, `size` and max and min sizes take any integer step (`w-72`, `size-5`), or a fraction or `full`. Never an arbitrary value such as `w-[13px]`. A value that recurs becomes a named utility in `globals.css` (`w-ch`, `bg-skeleton`), and so does a selector Tailwind cannot name, such as the markup of Recharts or cmdk (`chart-frame`, `command-group`). A value set by an outside constraint, or a 1px hairline, may be written with a lint suppression that gives the reason.
+Width, height, `size` and max and min sizes take any whole step (`w-72`, `size-5`), a fraction such as `w-1/2`, `full`, or `px` for a 1px hairline. Never a fractional step (`size-3.5`, `h-2.5`) and never an arbitrary value such as `w-[13px]`. The lint covers the `svg-<n>` utility too. A value that recurs becomes a named utility in `globals.css` (`w-ch`, `bg-skeleton`), and so does a selector Tailwind cannot name, such as the markup of Recharts or cmdk (`chart-frame`, `command-group`). A value set by an outside constraint, or a 1px hairline, may be written with a lint suppression that gives the reason.
 
 ## Components
 
@@ -139,7 +139,7 @@ Blocks are reference code. They live in the playground, `packages/ui/preview-app
 - Text meets WCAG AA contrast in both themes.
 - Everything is reachable and usable by keyboard.
 
-Enforced by: `jsx-a11y` in the lint, the `level` type on `Text`, and review. An automated axe check of the playground is [#142](https://github.com/hotkeyemail/haku/issues/142).
+Enforced by: `jsx-a11y` in the lint (with `prefer-tag-over-role`, so a `role` that a native element already gives is an error), the `level` type on `Text`, and review. An automated axe check of the playground is [#142](https://github.com/hotkeyemail/haku/issues/142).
 
 ## Mistakes to avoid
 
@@ -187,7 +187,7 @@ Each item shows the mistake, then the fix.
 // Wrong
 <span className="size-2 bg-green-500" /> Verified
 // Right
-<Status variant="success">Verified</Status>
+<Status status="online"><StatusIndicator /><StatusLabel>Verified</StatusLabel></Status>
 ```
 
 **`Table` for an ordinary list.** `Ledger` is the default list. `Table` is for dense data.
@@ -257,9 +257,9 @@ Each item shows the mistake, then the fix.
 
 ```tsx
 // Wrong
-<Button>ADD DOMAIN</Button><Tab>Mail Accounts</Tab>
+<Button>ADD DOMAIN</Button><TabsTrigger>Mail Accounts</TabsTrigger>
 // Right
-<Button>Add domain</Button><Tab>Mail accounts</Tab>
+<Button>Add domain</Button><TabsTrigger>Mail accounts</TabsTrigger>
 ```
 
 **A shadcn component left unstyled, or overwriting a Haku one.** After `bunx shadcn add`, restyle the file to these rules. If it would overwrite an existing component, keep ours.

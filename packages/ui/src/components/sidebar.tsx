@@ -267,7 +267,7 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
       onClick={toggleSidebar}
       title="Toggle Sidebar"
       className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-0.5 hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
+        "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-px hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
         "group-data-[side=left]:group-data-[state=collapsed]:cursor-e-resize group-data-[side=right]:group-data-[state=collapsed]:cursor-w-resize",
         "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",
@@ -569,10 +569,10 @@ function SidebarMenuBadge({ className, ...props }: React.ComponentProps<"div">) 
       data-slot="sidebar-menu-badge"
       data-sidebar="menu-badge"
       className={cn(
-        textVariants({ tone: "muted" }),
+        textVariants({ size: "xs", tone: "muted" }),
         "pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center px-1 tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:fg-sidebar-accent-foreground",
         menuItemOffset,
-        " peer-data-active/menu-button:fg-sidebar-accent-foreground",
+        "peer-data-active/menu-button:fg-sidebar-accent-foreground",
         className,
       )}
       {...props}
@@ -654,7 +654,7 @@ function SidebarMenuSubButton({
     props: mergeProps<"a">(
       {
         className: cn(
-          textVariants({ tone: "foreground" }),
+          textVariants({ size: "xs", tone: "foreground" }),
           "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden px-2 outline-none group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:fg-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-sidebar-ring active:bg-sidebar-accent active:fg-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-active:bg-sidebar-accent data-active:fg-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:fg-sidebar-accent-foreground",
           className,
         ),

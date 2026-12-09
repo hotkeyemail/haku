@@ -924,7 +924,9 @@ export function ComponentsGallery() {
                   {d.records.length}
                 </Text>
                 <LedgerActions>
-                  <Text render={<RiMore2Line className="size-4" />} size="sm" tone="muted" />
+                  <Text render={<span className="inline-flex" />} size="sm" tone="muted">
+                    <RiMore2Line className="size-4" />
+                  </Text>
                 </LedgerActions>
               </LedgerRow>
             ))}

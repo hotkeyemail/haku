@@ -209,6 +209,7 @@
    Running text takes its size and colour from Text; this is the sanctioned route for the rest. */
 @utility fg-* {
   color: --value(--color-*);
+  color: --alpha(--value(--color-*) / calc(--modifier(integer) * 1%));
 }
 
 /* Headings: the only uppercase text besides the switch and menu group labels. */
@@ -350,10 +351,6 @@
 @utility w-ch {
   width: 1ch;
 }
-/* Three characters wide: the switch label cell ("Off" / "On"). */
-@utility w-3ch {
-  width: 3ch;
-}
 /* Popups never outgrow the space Base UI reports as available. */
 @utility max-h-available {
   max-height: var(--available-height);
@@ -371,7 +368,7 @@
 }
 
 /* Icons inside a control: svg-inert stops them taking clicks and shrinking; svg-<n> sizes the ones
-   that carry no size-* class of their own (svg-4 is 1rem, svg-3.5 is 0.875rem). */
+   that carry no size-* class of their own (svg-4 is 1rem, svg-3 is 0.75rem). */
 @utility svg-inert {
   & svg {
     pointer-events: none;
@@ -408,45 +405,18 @@
   padding-bottom: var(--card-spacing);
 }
 
+/* Ledger rows share the tracks and minimum width the ledger sets in --ledger-cols and --ledger-min. */
+@utility ledger-grid {
+  min-width: var(--ledger-min);
+  grid-template-columns: var(--ledger-cols);
+}
+
 /* Grid tracks: a fill column beside an auto one, and two auto rows. */
 @utility cols-fill-auto {
   grid-template-columns: 1fr auto;
 }
 @utility rows-auto-2 {
   grid-template-rows: auto auto;
-}
-
-/* Preview app layout: one-off grid tracks and the viewport height under the 2.5rem top bar. */
-@utility grid-cols-msg-row {
-  grid-template-columns: 1fr auto 4rem;
-}
-@utility grid-cols-meta {
-  grid-template-columns: 4.5rem 1fr;
-}
-@utility grid-cols-nav {
-  grid-template-columns: 14.5rem 1fr;
-}
-@utility grid-cols-rail {
-  grid-template-columns: 14rem 1fr;
-}
-@utility grid-cols-step {
-  grid-template-columns: 3rem 3ch 1fr;
-}
-@utility grid-cols-split {
-  grid-template-columns: 1fr 2fr;
-}
-@utility h-stage {
-  height: calc(100svh - 2.5rem);
-}
-@utility min-h-stage {
-  min-height: calc(100dvh - 2.5rem);
-}
-@utility w-code {
-  width: 90ch;
-}
-/* An email body is rendered on paper white whatever the theme. */
-@utility bg-paper {
-  background-color: white;
 }
 
 /* Class names the lint rule cannot see being defined: the runtime-injected sweep (its animation is injected by skeleton.tsx). */
@@ -533,7 +503,8 @@
   grid-template-columns: auto 1fr;
 }
 
-/* Character-width steps for the numbered step marker and its connecting rail. */
+/* Character-width steps: three characters for the switch label cell ("Off" / "On") and the
+   numbered step marker, and the step rail and marker padding that follow from it. */
 @utility w-ch-3 {
   width: 3ch;
 }
