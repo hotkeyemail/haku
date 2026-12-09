@@ -1,5 +1,7 @@
 "use client";
 
+import { textVariants } from "@haku/ui/components/text";
+
 import * as React from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { cn } from "cn";
@@ -38,7 +40,8 @@ function DropdownMenuContent({
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
           className={cn(
-            "z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-none bg-popover text-popover-foreground border border-input duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95",
+            textVariants({ tone: "foreground" }),
+            "z-50 max-h-available w-anchor min-w-32 origin-popup overflow-x-hidden overflow-y-auto bg-popover border border-input duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95",
             className,
           )}
           {...props}
@@ -64,7 +67,8 @@ function DropdownMenuLabel({
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        "px-2 py-2 text-[0.7rem] tracking-widest text-muted-foreground uppercase data-inset:pl-7",
+        textVariants({ size: "xs", tone: "muted" }),
+        "px-2 py-2 tracking-widest uppercase data-inset:pl-6",
         className,
       )}
       {...props}
@@ -87,7 +91,8 @@ function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/dropdown-menu-item relative flex cursor-default items-center gap-2 rounded-none px-2 py-2 text-xs outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive",
+        textVariants({ size: "xs" }),
+        "group/dropdown-menu-item relative flex cursor-default items-center gap-2 px-2 py-2 outline-hidden select-none focus:bg-accent focus:fg-accent-foreground not-data-[variant=destructive]:focus:**:fg-accent-foreground data-inset:pl-6 data-[variant=destructive]:fg-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:fg-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 svg-inert svg-4 data-[variant=destructive]:*:[svg]:fg-destructive",
         className,
       )}
       {...props}
@@ -112,7 +117,8 @@ function DropdownMenuSubTrigger({
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
       className={cn(
-        "flex cursor-default items-center gap-2 rounded-none px-2 py-2 text-xs outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-popup-open:bg-accent data-popup-open:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        textVariants({ size: "xs" }),
+        "flex cursor-default items-center gap-2 px-2 py-2 outline-hidden select-none focus:bg-accent focus:fg-accent-foreground not-data-[variant=destructive]:focus:**:fg-accent-foreground data-inset:pl-6 data-popup-open:bg-accent data-popup-open:fg-accent-foreground data-open:bg-accent data-open:fg-accent-foreground svg-inert svg-4",
         className,
       )}
       {...props}
@@ -135,7 +141,8 @@ function DropdownMenuSubContent({
     <DropdownMenuContent
       data-slot="dropdown-menu-sub-content"
       className={cn(
-        "w-auto min-w-[96px] rounded-none bg-popover text-popover-foreground duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+        textVariants({ tone: "foreground" }),
+        "w-auto min-w-24 bg-popover duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
         className,
       )}
       align={align}
@@ -161,7 +168,8 @@ function DropdownMenuCheckboxItem({
       data-slot="dropdown-menu-checkbox-item"
       data-inset={inset}
       className={cn(
-        "relative flex cursor-default items-center gap-2 rounded-none py-2 pr-8 pl-2 text-xs outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        textVariants({ size: "xs" }),
+        "relative flex cursor-default items-center gap-2 py-2 pr-8 pl-2 outline-hidden select-none focus:bg-accent focus:fg-accent-foreground focus:**:fg-accent-foreground data-inset:pl-6 data-disabled:pointer-events-none data-disabled:opacity-50 svg-inert svg-4",
         className,
       )}
       checked={checked}
@@ -197,7 +205,8 @@ function DropdownMenuRadioItem({
       data-slot="dropdown-menu-radio-item"
       data-inset={inset}
       className={cn(
-        "relative flex cursor-default items-center gap-2 rounded-none py-2 pr-8 pl-2 text-xs outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        textVariants({ size: "xs" }),
+        "relative flex cursor-default items-center gap-2 py-2 pr-8 pl-2 outline-hidden select-none focus:bg-accent focus:fg-accent-foreground focus:**:fg-accent-foreground data-inset:pl-6 data-disabled:pointer-events-none data-disabled:opacity-50 svg-inert svg-4",
         className,
       )}
       {...props}
@@ -230,7 +239,8 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"spa
     <span
       data-slot="dropdown-menu-shortcut"
       className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground",
+        textVariants({ size: "xs", tone: "muted" }),
+        "ml-auto tracking-widest group-focus/dropdown-menu-item:fg-accent-foreground",
         className,
       )}
       {...props}

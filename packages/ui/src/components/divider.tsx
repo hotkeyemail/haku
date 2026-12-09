@@ -1,3 +1,4 @@
+import { textVariants } from "@haku/ui/components/text";
 // Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 import { useId } from "react";
 import type { ComponentProps, ReactNode } from "react";
@@ -196,7 +197,12 @@ export const Divider = ({
           })}
           className="min-w-0 flex-1"
         />
-        <span className="text-muted-foreground shrink-0 text-xs leading-none font-medium tracking-wide">
+        <span
+          className={cn(
+            textVariants({ size: "xs", tone: "muted" }),
+            "shrink-0 leading-none font-medium tracking-wide",
+          )}
+        >
           {label}
         </span>
         <Rule

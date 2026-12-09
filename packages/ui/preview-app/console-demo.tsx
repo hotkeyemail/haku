@@ -1,4 +1,6 @@
 // The console shell built only from @haku/ui components, for checking them together in context.
+import { cn } from "@haku/ui/lib/utils";
+import { textVariants } from "@haku/ui/components/text";
 import { Fragment, useEffect, useState } from "react";
 import {
   RiAddLine,
@@ -229,7 +231,13 @@ function Crumbs({ items }: { items: { label: string; go?: () => void }[] }) {
             {i > 0 && <BreadcrumbSeparator />}
             <BreadcrumbItem>
               {c.go ? (
-                <BreadcrumbLink render={<button onClick={c.go} />}>{c.label}</BreadcrumbLink>
+                <BreadcrumbLink
+                  render={
+                    <button type="button" onClick={c.go}>
+                      {c.label}
+                    </button>
+                  }
+                />
               ) : i === items.length - 1 ? (
                 <BreadcrumbPage>{c.label}</BreadcrumbPage>
               ) : (
@@ -271,13 +279,12 @@ function Section({
 
 /** True for a moment whenever `key` changes, to show the loading state. */
 function useLoading(key: string) {
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   useEffect(() => {
-    setLoading(true);
-    const t = setTimeout(() => setLoading(false), 1100);
+    const t = setTimeout(() => setLoadedKey(key), 1100);
     return () => clearTimeout(t);
   }, [key]);
-  return loading;
+  return loadedKey !== key;
 }
 
 function SettingsGroup({
@@ -294,7 +301,7 @@ function SettingsGroup({
   return (
     <div className="flex flex-col gap-10">
       {divided && <Divider color="var(--foreground)" strength={0.35} decorative />}
-      <div className="grid gap-8 md:grid-cols-[14rem_1fr]">
+      <div className="grid gap-8 md:grid-cols-rail">
         <div className="flex flex-col gap-1">
           <Text variant="kicker" level={2}>
             {title}
@@ -311,10 +318,15 @@ function SettingsGroup({
 
 function SettingRow({ setting: s }: { setting: (typeof settings)[number] }) {
   return (
-    <div className="flex items-center justify-between gap-6 border-b border-border px-5 py-4 last:border-b-0">
+    <div className="flex items-center justify-between gap-6 border-b border-border px-4 py-4 last:border-b-0">
       <div className="flex flex-col gap-1">
-        <span className={s.disabled ? "text-muted-foreground" : ""}>{s.label}</span>
-        <span className={`text-xs ${s.disabled ? "text-warning" : "text-muted-foreground"}`}>
+        <span className={s.disabled ? textVariants({ tone: "muted" }) : ""}>{s.label}</span>
+        <span
+          className={cn(
+            textVariants({ size: "xs" }),
+            s.disabled ? textVariants({ tone: "warning" }) : textVariants({ tone: "muted" }),
+          )}
+        >
           {s.hint}
         </span>
       </div>
@@ -332,7 +344,7 @@ function domainStep(records: { state: string }[]) {
 
 function Hints({ keys }: { keys: [string, string][] }) {
   return (
-    <div className="flex gap-5 text-xs text-muted-foreground">
+    <div className={cn(textVariants({ size: "xs", tone: "muted" }), "flex gap-4")}>
       {keys.map(([k, label]) => (
         <span key={k} className="flex items-center gap-2">
           <Kbd>{k}</Kbd> {label}
@@ -421,22 +433,27 @@ export function ConsoleDemo() {
   }, [view, dom, sel, menu, adding, creating, deleting, pageAccounts.length]);
 
   return (
-    <SidebarProvider className="min-h-[calc(100dvh-2.5rem)] text-sm">
-      <Sidebar className="top-10! h-[calc(100svh-2.5rem)]!">
+    <SidebarProvider className={cn(textVariants({ size: "sm" }), "min-h-stage")}>
+      <Sidebar className="top-10! h-stage!">
         <SidebarHeader className="gap-4 p-4">
           <span className="px-2 pt-1 font-bold">haku.</span>
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<SidebarMenuButton size="lg" variant="outline" className="pl-3" />}
             >
-              <span className="grid size-8 shrink-0 place-items-center border border-input text-xs text-foreground">
+              <span
+                className={cn(
+                  textVariants({ size: "xs", tone: "foreground" }),
+                  "grid size-8 shrink-0 place-items-center border border-input",
+                )}
+              >
                 {instance.charAt(0).toUpperCase()}
               </span>
               <span className="flex flex-1 flex-col text-left">
-                <span className="text-foreground">{instance}</span>
+                <span className={textVariants({ tone: "foreground" })}>{instance}</span>
                 <Text variant="caption">acme · instance</Text>
               </span>
-              <RiExpandUpDownLine className="text-muted-foreground" />
+              <RiExpandUpDownLine className={textVariants({ tone: "muted" })} />
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuGroup>
@@ -459,7 +476,7 @@ export function ConsoleDemo() {
           <SidebarGroup className="gap-3">
             <Button
               variant="outline"
-              className="w-full justify-start px-3 text-muted-foreground"
+              className={cn(textVariants({ tone: "muted" }), "w-full justify-start px-3")}
               onClick={() => setMenu(true)}
             >
               <RiSearchLine data-icon="inline-start" />
@@ -483,8 +500,18 @@ export function ConsoleDemo() {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter className="p-4">
-          <div className="flex items-center gap-3 border-t border-sidebar-border px-2 pt-4 text-xs text-muted-foreground">
-            <span className="grid size-7 place-items-center border border-input text-foreground">
+          <div
+            className={cn(
+              textVariants({ size: "xs", tone: "muted" }),
+              "flex items-center gap-3 border-t border-sidebar-border px-2 pt-4",
+            )}
+          >
+            <span
+              className={cn(
+                textVariants({ tone: "foreground" }),
+                "grid size-7 place-items-center border border-input",
+              )}
+            >
               P
             </span>
             you@acme.com
@@ -523,7 +550,7 @@ export function ConsoleDemo() {
                 </PageHeaderRow>
               </PageHeader>
 
-              <Alert variant="destructive" className="py-4 pb-14 sm:pr-28! sm:pb-4">
+              <Alert variant="destructive" className="py-4 pb-16 sm:pr-16! sm:pb-4">
                 <AlertTitle>example.com is missing its DMARC record</AlertTitle>
                 <AlertDescription>
                   Mail from this domain may land in spam until you add it.
@@ -578,7 +605,7 @@ export function ConsoleDemo() {
               </div>
 
               <Section title="Mail volume" hint="Delivered, deferred and bounced">
-                <Card className="gap-3 px-5 py-5" aria-busy={loading}>
+                <Card className="gap-3 px-4 py-4" aria-busy={loading}>
                   {loading ? (
                     <Skeleton className="h-48 w-full" />
                   ) : (
@@ -594,7 +621,7 @@ export function ConsoleDemo() {
 
               <div className="grid gap-8 lg:grid-cols-2" aria-busy={loading}>
                 <Section title="Setup" hint={`${done} of ${setupSteps.length} steps done`}>
-                  <Card className="gap-4 px-5 py-5">
+                  <Card className="gap-4 px-4 py-4">
                     {loading ? (
                       <>
                         <Skeleton className="h-3 w-full" />
@@ -616,7 +643,14 @@ export function ConsoleDemo() {
                             <ChecklistItem key={s.label} done={s.done}>
                               {s.label}
                               {!s.done && (
-                                <span className="ml-auto text-xs text-warning">to do</span>
+                                <span
+                                  className={cn(
+                                    textVariants({ size: "xs", tone: "warning" }),
+                                    "ml-auto",
+                                  )}
+                                >
+                                  to do
+                                </span>
                               )}
                             </ChecklistItem>
                           ))}
@@ -631,7 +665,7 @@ export function ConsoleDemo() {
                       ? allActivity.slice(0, 5).map((a) => (
                           <div
                             key={a.at + a.text}
-                            className="border-b border-border px-5 py-3 last:border-b-0"
+                            className="border-b border-border px-4 py-3 last:border-b-0"
                           >
                             <Skeleton shape="text" lines={1} />
                           </div>
@@ -639,12 +673,12 @@ export function ConsoleDemo() {
                       : allActivity.slice(0, 5).map((a) => (
                           <div
                             key={a.at + a.text}
-                            className="grid grid-cols-[3rem_3ch_1fr] items-center gap-3 border-b border-border px-5 py-3 last:border-b-0"
+                            className="grid grid-cols-step items-center gap-3 border-b border-border px-4 py-3 last:border-b-0"
                           >
                             <Text variant="caption">{a.at}</Text>
                             <StatusMark state={a.state} />
                             <span
-                              className={`truncate ${a.state === "failing" ? "text-destructive" : ""}`}
+                              className={`truncate ${a.state === "failing" ? textVariants({ tone: "destructive" }) : ""}`}
                             >
                               {a.text}
                             </span>
@@ -695,11 +729,13 @@ export function ConsoleDemo() {
                     <LedgerCell>
                       <StatusMark state={d.state}>{stateWord[d.state]}</StatusMark>
                     </LedgerCell>
-                    <LedgerCell className="text-muted-foreground">
+                    <LedgerCell className={textVariants({ tone: "muted" })}>
                       {d.records.filter((r) => r.state === "ok").length} of {d.records.length}
                     </LedgerCell>
-                    <LedgerCell className="text-muted-foreground">{d.instance}</LedgerCell>
-                    <RiArrowRightSLine className="size-4 text-muted-foreground" />
+                    <LedgerCell className={textVariants({ tone: "muted" })}>
+                      {d.instance}
+                    </LedgerCell>
+                    <RiArrowRightSLine className={cn(textVariants({ tone: "muted" }), "size-4")} />
                   </LedgerRow>
                 ))}
               </Ledger>
@@ -750,14 +786,14 @@ export function ConsoleDemo() {
                     key={r.type + r.name}
                     className={`gap-0 py-0 ${r.state === "failing" ? "border-destructive/50" : ""}`}
                   >
-                    <div className="flex items-center gap-4 border-b border-border px-5 py-3">
+                    <div className="flex items-center gap-4 border-b border-border px-4 py-3">
                       <span className="w-14">{r.type}</span>
                       <StatusMark state={r.state}>{stateWord[r.state]}</StatusMark>
-                      <span className="ml-auto text-xs text-muted-foreground">
+                      <span className={cn(textVariants({ size: "xs", tone: "muted" }), "ml-auto")}>
                         checked {r.checked}
                       </span>
                     </div>
-                    <div className="grid gap-4 px-5 py-4 sm:grid-cols-[1fr_2fr]">
+                    <div className="grid gap-4 px-4 py-4 sm:grid-cols-split">
                       <CopyField label="Name" value={r.name} />
                       <CopyField label="Value" value={r.value} />
                     </div>
@@ -766,7 +802,7 @@ export function ConsoleDemo() {
                         variant="caption"
                         tone="destructive"
                         render={<p />}
-                        className="border-t border-border px-5 py-3"
+                        className="border-t border-border px-4 py-3"
                       >
                         Haku could not find this record. Without DMARC, receivers may reject or
                         spam-folder your mail.
@@ -905,9 +941,15 @@ export function ConsoleDemo() {
                         onMouseEnter={() => setSel(i)}
                       >
                         <LedgerCell>{a.address}</LedgerCell>
-                        <LedgerCell className="text-muted-foreground">{a.size}</LedgerCell>
+                        <LedgerCell className={textVariants({ tone: "muted" })}>
+                          {a.size}
+                        </LedgerCell>
                         <LedgerCell
-                          className={a.last === "never" ? "text-warning" : "text-muted-foreground"}
+                          className={
+                            a.last === "never"
+                              ? textVariants({ tone: "warning" })
+                              : textVariants({ tone: "muted" })
+                          }
                         >
                           {a.last}
                         </LedgerCell>
@@ -1030,16 +1072,24 @@ export function ConsoleDemo() {
                       onClick={() => setOpenMail(m.id)}
                     >
                       <LedgerCell
-                        className={m.unread ? "text-foreground" : "text-muted-foreground"}
+                        className={
+                          m.unread
+                            ? textVariants({ tone: "foreground" })
+                            : textVariants({ tone: "muted" })
+                        }
                       >
                         {m.from.replace(/ <.*>/, "")}
                       </LedgerCell>
                       <LedgerCell
-                        className={m.unread ? "text-foreground" : "text-muted-foreground"}
+                        className={
+                          m.unread
+                            ? textVariants({ tone: "foreground" })
+                            : textVariants({ tone: "muted" })
+                        }
                       >
                         {m.subject}
                       </LedgerCell>
-                      <LedgerCell className="text-muted-foreground">{m.at}</LedgerCell>
+                      <LedgerCell className={textVariants({ tone: "muted" })}>{m.at}</LedgerCell>
                     </LedgerRow>
                   ))}
                 </Ledger>
@@ -1084,7 +1134,7 @@ export function ConsoleDemo() {
                 hint="What mail clients and scripts use to reach this instance."
                 divided
               >
-                <Card className="gap-5 px-5 py-5">
+                <Card className="gap-4 px-4 py-4">
                   <CopyField label="SMTP host" value={`smtp.${instance}.haku.example`} />
                   <CopyField label="API key" secret value="hk_live_4f9c2a71e8b34d05a6c1e7b9" />
                 </Card>
@@ -1097,7 +1147,7 @@ export function ConsoleDemo() {
                 <Collapsible>
                   <CollapsibleTrigger>Advanced settings</CollapsibleTrigger>
                   <CollapsibleContent>
-                    <Card className="mt-3 gap-5 px-5 py-5">
+                    <Card className="mt-3 gap-4 px-4 py-4">
                       <Field>
                         <FieldLabel htmlFor="adv-retention">
                           Keep deleted mail for (days)
@@ -1119,10 +1169,10 @@ export function ConsoleDemo() {
               </SettingsGroup>
               <SettingsGroup title="Danger zone" hint="Actions that cannot be undone." divided>
                 <Card className="gap-0 border-destructive/50 py-0">
-                  <div className="flex items-center justify-between gap-6 px-5 py-4">
+                  <div className="flex items-center justify-between gap-6 px-4 py-4">
                     <div className="flex flex-col gap-1">
                       <span>Delete instance</span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className={cn(textVariants({ size: "xs", tone: "muted" }))}>
                         Removes its domains, mail accounts and all mail.
                       </span>
                     </div>

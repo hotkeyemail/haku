@@ -1,3 +1,4 @@
+import { textVariants } from "@haku/ui/components/text";
 import { cn } from "cn";
 
 /**
@@ -8,7 +9,7 @@ function Checklist({ className, ...props }: React.ComponentProps<"ul">) {
   return (
     <ul
       data-slot="checklist"
-      className={cn("flex flex-col gap-2.5 text-sm", className)}
+      className={cn(textVariants({ size: "sm" }), "flex flex-col gap-3", className)}
       {...props}
     />
   );
@@ -30,8 +31,8 @@ function ChecklistItem({
       <span
         aria-hidden
         className={cn(
-          "inline-block w-[1ch] text-center font-medium",
-          done ? "text-success" : "text-muted-foreground",
+          "inline-block w-ch text-center font-medium",
+          done ? textVariants({ tone: "success" }) : textVariants({ tone: "muted" }),
         )}
       >
         {done ? "+" : "-"}
@@ -39,7 +40,7 @@ function ChecklistItem({
       <span
         className={cn(
           "flex flex-1 items-center gap-3",
-          done && "text-muted-foreground line-through",
+          done && cn(textVariants({ tone: "muted" }), "line-through"),
         )}
       >
         {children}

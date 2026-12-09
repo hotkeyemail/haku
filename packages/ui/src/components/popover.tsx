@@ -38,7 +38,8 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            "z-50 flex w-72 origin-(--transform-origin) flex-col gap-4 rounded-none border border-input bg-popover p-4 text-xs text-popover-foreground outline-hidden transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 motion-reduce:transition-none",
+            textVariants({ size: "xs", tone: "foreground" }),
+            "z-50 flex w-72 origin-popup flex-col gap-4 border border-input bg-popover p-4 outline-hidden transition duration-150 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 motion-reduce:transition-none",
             className,
           )}
           {...props}

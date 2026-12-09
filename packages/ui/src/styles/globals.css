@@ -6,6 +6,17 @@
 @import "@fontsource/commit-mono/700.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Inside a command item that carries a shortcut. */
+@custom-variant command-item-with-shortcut (&:is(:where(.group\/command-item):has([data-slot="command-shortcut"]) *));
+/* After a sidebar menu button of each size (menu-button-*), and inside a menu item that holds a
+   badge or an action (menu-item-with-*). */
+@custom-variant menu-button-default (&:is(:where(.peer\/menu-button)[data-size="default"] ~ *));
+@custom-variant menu-button-lg (&:is(:where(.peer\/menu-button)[data-size="lg"] ~ *));
+@custom-variant menu-button-sm (&:is(:where(.peer\/menu-button)[data-size="sm"] ~ *));
+@custom-variant menu-item-with-badge (&:is(:where(.group\/menu-item):has([data-sidebar="menu-badge"]) *));
+@custom-variant menu-item-with-action (&:is(:where(.group\/menu-item):has([data-sidebar="menu-action"]) *));
+/* Inside a Tabs list in its line variant. */
+@custom-variant tabs-line (&:is(:where(.group\/tabs-list)[data-variant="line"] *));
 @source "../**/*.{ts,tsx}";
 
 @theme inline {
@@ -194,6 +205,12 @@
   }
 }
 
+/* Foreground colour from a colour token, for state variants (hover:fg-foreground) and for icons.
+   Running text takes its size and colour from Text; this is the sanctioned route for the rest. */
+@utility fg-* {
+  color: --value(--color-*);
+}
+
 /* Headings: the only uppercase text besides the switch and menu group labels. */
 @utility kicker {
   text-transform: uppercase;
@@ -291,12 +308,14 @@
 }
 
 /* Toast: sonner centres its loader absolutely in a 16px slot; our loading mark sizes itself. */
-.toaster [data-icon] .sonner-loader {
-  position: static;
-  transform: none;
-}
-.toaster [data-icon] .sonner-loader[data-visible="false"] {
-  display: none;
+@utility toaster {
+  & [data-icon] .sonner-loader {
+    position: static;
+    transform: none;
+  }
+  & [data-icon] .sonner-loader[data-visible="false"] {
+    display: none;
+  }
 }
 
 /*
@@ -314,5 +333,304 @@
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Base UI positioning variables and sizing, named so components need no arbitrary values. */
+@utility origin-popup {
+  transform-origin: var(--transform-origin);
+}
+@utility w-anchor {
+  width: var(--anchor-width);
+}
+@utility h-collapsible-panel {
+  height: var(--collapsible-panel-height);
+}
+/* One character wide: the width of the `›` caret box. */
+@utility w-ch {
+  width: 1ch;
+}
+/* Three characters wide: the switch label cell ("Off" / "On"). */
+@utility w-3ch {
+  width: 3ch;
+}
+/* Popups never outgrow the space Base UI reports as available. */
+@utility max-h-available {
+  max-height: var(--available-height);
+}
+@utility max-w-available {
+  max-width: var(--available-width);
+}
+/* A combobox list scrolls past 18rem, or the space left on screen if that is less. */
+@utility max-h-list {
+  max-height: min(18rem, calc(var(--available-height) - 0.5rem));
+}
+/* A dialog never touches the viewport edge: full width less 1rem each side. */
+@utility max-w-dialog {
+  max-width: calc(100% - 2rem);
+}
+
+/* Icons inside a control: svg-inert stops them taking clicks and shrinking; svg-<n> sizes the ones
+   that carry no size-* class of their own (svg-4 is 1rem, svg-3.5 is 0.875rem). */
+@utility svg-inert {
+  & svg {
+    pointer-events: none;
+    flex-shrink: 0;
+  }
+}
+@utility svg-* {
+  & svg:not([class*="size-"]) {
+    width: calc(var(--spacing) * --value(number));
+    height: calc(var(--spacing) * --value(number));
+  }
+}
+
+/* Card: one spacing step (--card-spacing) shared by the card and its parts, 3 on the small card. */
+@utility card-frame {
+  --card-spacing: --spacing(4);
+  &[data-size="sm"] {
+    --card-spacing: --spacing(3);
+  }
+}
+@utility card-gap {
+  gap: var(--card-spacing);
+}
+@utility card-px {
+  padding-inline: var(--card-spacing);
+}
+@utility card-py {
+  padding-block: var(--card-spacing);
+}
+@utility card-p {
+  padding: var(--card-spacing);
+}
+@utility card-pb {
+  padding-bottom: var(--card-spacing);
+}
+
+/* Grid tracks: a fill column beside an auto one, and two auto rows. */
+@utility cols-fill-auto {
+  grid-template-columns: 1fr auto;
+}
+@utility rows-auto-2 {
+  grid-template-rows: auto auto;
+}
+
+/* Preview app layout: one-off grid tracks and the viewport height under the 2.5rem top bar. */
+@utility grid-cols-msg-row {
+  grid-template-columns: 1fr auto 4rem;
+}
+@utility grid-cols-meta {
+  grid-template-columns: 4.5rem 1fr;
+}
+@utility grid-cols-nav {
+  grid-template-columns: 14.5rem 1fr;
+}
+@utility grid-cols-rail {
+  grid-template-columns: 14rem 1fr;
+}
+@utility grid-cols-step {
+  grid-template-columns: 3rem 3ch 1fr;
+}
+@utility grid-cols-split {
+  grid-template-columns: 1fr 2fr;
+}
+@utility h-stage {
+  height: calc(100svh - 2.5rem);
+}
+@utility min-h-stage {
+  min-height: calc(100dvh - 2.5rem);
+}
+@utility w-code {
+  width: 90ch;
+}
+/* An email body is rendered on paper white whatever the theme. */
+@utility bg-paper {
+  background-color: white;
+}
+
+/* Class names the lint rule cannot see being defined: the runtime-injected sweep (its animation is injected by skeleton.tsx). */
+@utility dcn-skeleton-sweep {
+  clip-path: inset(0 100% 0 0);
+}
+
+/* Sidebar geometry, driven by the --sidebar-width variables the provider sets. */
+@utility w-sidebar {
+  width: var(--sidebar-width);
+}
+@utility w-sidebar-icon {
+  width: var(--sidebar-width-icon);
+}
+/* Icon rail of the floating and inset variants: icon width plus the container padding. */
+@utility w-sidebar-icon-inset {
+  width: calc(var(--sidebar-width-icon) + --spacing(4));
+}
+@utility w-sidebar-icon-floating {
+  width: calc(var(--sidebar-width-icon) + --spacing(4) + 2px);
+}
+/* Off-canvas: slide the container fully out of view. */
+@utility left-sidebar-hidden {
+  left: calc(var(--sidebar-width) * -1);
+}
+@utility right-sidebar-hidden {
+  right: calc(var(--sidebar-width) * -1);
+}
+/* Skeleton fill: the dither colour the component sets in --dcn-skeleton. */
+@utility bg-skeleton {
+  background-color: var(--dcn-skeleton);
+}
+/* Menu skeleton text bar: its width comes from the --skeleton-width variable. */
+@utility max-w-skeleton {
+  max-width: var(--skeleton-width);
+}
+
+/* The `›` caret that marks the active sidebar item. */
+@utility content-chevron {
+  content: "›";
+}
+
+/* Shiki output: its spans carry --shiki-light and --shiki-dark, the block takes the page background. */
+@utility shiki {
+  & pre {
+    background: transparent !important;
+    font: inherit;
+  }
+  & code {
+    font: inherit;
+  }
+  & span {
+    color: var(--shiki-light);
+  }
+  .dark & span {
+    color: var(--shiki-dark);
+  }
+}
+/* Line numbers for a code block, drawn from a CSS counter on each shiki line. */
+@utility code-lines {
+  & code {
+    counter-reset: line;
+  }
+  & .line::before {
+    counter-increment: line;
+    content: counter(line);
+    display: inline-block;
+    width: --spacing(4);
+    margin-right: --spacing(4);
+    text-align: right;
+    color: var(--muted-foreground);
+    user-select: none;
+  }
+}
+
+/* A destructive bracket button: the frame is the destructive colour, half-strength until hover. */
+@utility bracket-destructive {
+  --bracket-idle: color-mix(in oklch, var(--destructive) 50%, transparent);
+  --bracket-hover: var(--destructive);
+}
+
+/* Grid column tracks: a fixed icon beside a fill column. */
+@utility cols-auto-fill {
+  grid-template-columns: auto 1fr;
+}
+
+/* Character-width steps for the numbered step marker and its connecting rail. */
+@utility w-ch-3 {
+  width: 3ch;
+}
+@utility left-ch-rail {
+  left: 1.5ch;
+}
+@utility px-ch-half {
+  padding-inline: 0.5ch;
+}
+
+/* Chart swatch: the colour and border colour a chart item sets in --color-bg and --color-border. */
+@utility bg-chart-swatch {
+  background-color: var(--color-bg);
+}
+@utility border-chart-swatch {
+  border-color: var(--color-border);
+}
+
+/* Recharts draws its grid, dots and cursors in hard-coded #ccc and #fff attributes, so a chart
+   re-colours them from the theme. This is the one place the library names Recharts' own classes. */
+@utility chart-frame {
+  & .recharts-cartesian-axis-tick text {
+    fill: var(--muted-foreground);
+  }
+  & .recharts-cartesian-grid line,
+  & .recharts-cartesian-grid line[stroke="#ccc"],
+  & .recharts-curve.recharts-tooltip-cursor,
+  & .recharts-polar-grid [stroke="#ccc"],
+  & .recharts-reference-line [stroke="#ccc"] {
+    stroke: var(--border);
+  }
+  & .recharts-dot[stroke="#fff"],
+  & .recharts-sector[stroke="#fff"] {
+    stroke: transparent;
+  }
+  & .recharts-layer,
+  & .recharts-sector,
+  & .recharts-surface {
+    outline: none;
+  }
+  & .recharts-radial-bar-background-sector {
+    fill: var(--muted);
+  }
+  & .recharts-rectangle.recharts-tooltip-cursor {
+    fill: color-mix(in oklch, var(--muted) 60%, transparent);
+  }
+  & .recharts-surface:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Input group: the frame reacts to what it holds. Block addons stack above or below the field, a
+   disabled or invalid field dims or reddens the frame (unless it sits in a popover), and the field
+   makes room for an addon at its side. */
+@utility input-group-frame {
+  &:has(> [data-align="block-end"]),
+  &:has(> [data-align="block-start"]) {
+    height: auto;
+    flex-direction: column;
+  }
+  &:has(:disabled):not(:has([popover] :disabled)) {
+    background-color: color-mix(in oklch, var(--input) 50%, transparent);
+    opacity: 0.5;
+  }
+  .dark &:has(:disabled):not(:has([popover] :disabled)) {
+    background-color: color-mix(in oklch, var(--input) 80%, transparent);
+  }
+  &:has([data-slot="input-group-control"]:focus-visible):not(
+      :has([popover] [data-slot="input-group-control"]:focus-visible)
+    ) {
+    border-color: var(--foreground);
+  }
+  &:has([data-slot][aria-invalid="true"]):not(:has([popover] [data-slot][aria-invalid="true"])) {
+    border-color: var(--destructive);
+  }
+  &:has(> [data-align="block-end"]) > input {
+    padding-top: --spacing(3);
+  }
+  &:has(> [data-align="block-start"]) > input {
+    padding-bottom: --spacing(3);
+  }
+  &:has(> [data-align="inline-end"]) > input {
+    padding-right: --spacing(1.5);
+  }
+  &:has(> [data-align="inline-start"]) > input {
+    padding-left: --spacing(1.5);
+  }
+}
+
+/* Command group: cmdk renders the heading itself, as an element we cannot give classes to. */
+@utility command-group {
+  & [cmdk-group-heading] {
+    padding: --spacing(2) --spacing(4) --spacing(1);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    color: var(--muted-foreground);
+    text-transform: uppercase;
   }
 }

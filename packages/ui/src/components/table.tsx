@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import { cn } from "cn";
+import { textVariants } from "@haku/ui/components/text";
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div data-slot="table-container" className="relative w-full overflow-x-auto">
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-xs", className)}
+        className={cn(textVariants({ size: "xs" }), "w-full caption-bottom", className)}
         {...props}
       />
     </div>
@@ -57,7 +58,8 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-10 px-3 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0",
+        textVariants({ size: "xs", tone: "muted" }),
+        "h-10 px-3 text-left align-middle font-normal whitespace-nowrap has-data-[slot=checkbox]:pr-0",
         className,
       )}
       {...props}
@@ -70,7 +72,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-3 py-2.5 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "px-3 py-3 align-middle whitespace-nowrap has-data-[slot=checkbox]:pr-0",
         className,
       )}
       {...props}
@@ -82,7 +84,7 @@ function TableCaption({ className, ...props }: React.ComponentProps<"caption">) 
   return (
     <caption
       data-slot="table-caption"
-      className={cn("mt-4 text-xs text-muted-foreground", className)}
+      className={cn(textVariants({ tone: "muted" }), "mt-4", className)}
       {...props}
     />
   );

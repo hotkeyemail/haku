@@ -4,6 +4,7 @@ import * as React from "react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { cn } from "cn";
+import { textVariants } from "./text";
 
 type SegmentedOption = { value: string; label: React.ReactNode; disabled?: boolean };
 
@@ -22,7 +23,11 @@ function SegmentedControl({
     <RadioGroupPrimitive
       data-slot="segmented-control"
       defaultValue={props.value === undefined ? options[0]?.value : undefined}
-      className={cn("inline-flex w-fit items-center gap-1 text-xs", className)}
+      className={cn(
+        textVariants({ size: "xs" }),
+        "inline-flex w-fit items-center gap-1",
+        className,
+      )}
       {...props}
     >
       {options.map((o) => (
@@ -31,18 +36,21 @@ function SegmentedControl({
           value={o.value}
           disabled={o.disabled}
           data-slot="segmented-control-item"
-          className="group/segment inline-flex h-7 cursor-pointer items-center rounded-none px-0.5 text-xs whitespace-nowrap text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-checked:cursor-default data-checked:text-foreground motion-reduce:transition-none"
+          className={cn(
+            textVariants({ size: "xs", tone: "muted" }),
+            "group/segment inline-flex h-7 cursor-pointer items-center px-0.5 whitespace-nowrap transition-colors outline-none select-none hover:fg-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-checked:cursor-default data-checked:fg-foreground motion-reduce:transition-none",
+          )}
         >
           <span
             aria-hidden
-            className="text-transparent group-data-checked/segment:text-muted-foreground"
+            className="opacity-0 group-data-checked/segment:fg-muted-foreground group-data-checked/segment:opacity-100"
           >
             [
           </span>
           {o.label}
           <span
             aria-hidden
-            className="text-transparent group-data-checked/segment:text-muted-foreground"
+            className="opacity-0 group-data-checked/segment:fg-muted-foreground group-data-checked/segment:opacity-100"
           >
             ]
           </span>

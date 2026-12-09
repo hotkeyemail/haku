@@ -39,6 +39,8 @@ const textVariants = cva("", {
       default: "",
       foreground: "text-foreground",
       muted: "text-muted-foreground",
+      /** Text on a solid primary fill. */
+      inverse: "text-primary-foreground",
       success: "text-success",
       warning: "text-warning",
       destructive: "text-destructive",

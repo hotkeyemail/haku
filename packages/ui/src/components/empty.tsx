@@ -7,7 +7,7 @@ function Empty({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="empty"
       className={cn(
-        "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 rounded-none border-dashed p-6 text-center text-balance",
+        "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 border-dashed p-6 text-center text-balance",
         className,
       )}
       {...props}
@@ -97,7 +97,10 @@ const emptyMediaVariants = cva(
     variants: {
       variant: {
         default: "bg-transparent",
-        icon: "flex size-8 shrink-0 items-center justify-center rounded-none border border-input text-foreground [&_svg:not([class*='size-'])]:size-4",
+        icon: cn(
+          textVariants({ tone: "foreground" }),
+          "flex size-8 shrink-0 items-center justify-center border border-input svg-4",
+        ),
       },
     },
     defaultVariants: {
@@ -137,7 +140,7 @@ function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
       data-slot="empty-description"
       className={cn(
         textVariants({ variant: "muted", size: "xs" }),
-        "leading-relaxed [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+        "leading-relaxed [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:fg-primary",
         className,
       )}
       {...props}
@@ -150,7 +153,8 @@ function EmptyContent({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="empty-content"
       className={cn(
-        "flex w-full max-w-sm min-w-0 flex-col items-center gap-2.5 text-xs text-balance",
+        textVariants({ size: "xs" }),
+        "flex w-full max-w-sm min-w-0 flex-col items-center gap-3 text-balance",
         className,
       )}
       {...props}

@@ -1,5 +1,6 @@
 "use client";
 
+import { textVariants } from "@haku/ui/components/text";
 import type { ComponentProps } from "react";
 
 import { cn } from "@haku/ui/lib/utils";
@@ -90,14 +91,14 @@ const Field = ({ name, children }: { name: string; children: React.ReactNode }) 
 );
 
 const AuthResults = ({ auth }: { auth: NonNullable<MessageViewerMessage["auth"]> }) => (
-  <ul className="flex flex-wrap gap-x-5 gap-y-1">
+  <ul className="flex flex-wrap gap-x-4 gap-y-1">
     {AUTH_CHECKS.map(([key, name]) => {
       const result = auth[key] ?? "none";
       return (
-        <li key={key} className="flex items-center gap-2 text-xs">
+        <li key={key} className={cn(textVariants({ size: "xs" }), "flex items-center gap-2")}>
           <StatusGlyph kind={AUTH_KIND[result]} />
           <span>{name}</span>
-          <span className="text-muted-foreground">{result}</span>
+          <span className={textVariants({ tone: "muted" })}>{result}</span>
         </li>
       );
     })}
@@ -113,7 +114,10 @@ const Attachments = ({ items }: { items: readonly MessageAttachment[] }) => (
       {items.map((item) => (
         <li
           key={item.name}
-          className="grid grid-cols-[1fr_auto_4rem] items-center gap-4 border-b border-border px-4 py-2 text-xs last:border-b-0"
+          className={cn(
+            textVariants({ size: "xs" }),
+            "grid grid-cols-msg-row items-center gap-4 border-b border-border px-4 py-2 last:border-b-0",
+          )}
         >
           {item.href === undefined ? (
             <span className="min-w-0 truncate">{item.name}</span>
@@ -126,8 +130,10 @@ const Attachments = ({ items }: { items: readonly MessageAttachment[] }) => (
               {item.name}
             </a>
           )}
-          <span className="text-muted-foreground">{item.type}</span>
-          <span className="text-right text-muted-foreground tabular-nums">{item.size}</span>
+          <span className={textVariants({ tone: "muted" })}>{item.type}</span>
+          <span className={cn(textVariants({ tone: "muted" }), "text-right tabular-nums")}>
+            {item.size}
+          </span>
         </li>
       ))}
     </ul>
@@ -150,20 +156,20 @@ export const MessageViewer = ({
     <article
       data-slot="message-viewer"
       aria-label={message.subject}
-      className={cn("flex min-w-0 flex-col gap-5", className)}
+      className={cn("flex min-w-0 flex-col gap-4", className)}
       {...props}
     >
       <Text variant="heading" level={2} size="lg">
         {message.subject}
       </Text>
 
-      <dl className="grid grid-cols-[4.5rem_1fr] gap-x-4 gap-y-1.5">
+      <dl className="grid grid-cols-meta gap-x-4 gap-y-1.5">
         <Field name="From">{message.from}</Field>
         <Field name="To">{message.to.join(", ")}</Field>
         {cc.length > 0 ? <Field name="Cc">{cc.join(", ")}</Field> : null}
         <Field name="Date">{message.date}</Field>
         <Field name="Message-ID">
-          <span className="font-mono text-xs">{message.messageId}</span>
+          <span className={cn(textVariants({ size: "xs" }), "font-mono")}>{message.messageId}</span>
         </Field>
         {auth === undefined ? null : (
           <Field name="Auth">
@@ -198,7 +204,14 @@ export const MessageViewer = ({
             className="border border-border"
             style={{ height: bodyHeight }}
           >
-            <p className="px-4 py-3 text-xs/relaxed whitespace-pre-wrap">{message.text}</p>
+            <p
+              className={cn(
+                textVariants({ size: "xs" }),
+                "px-4 py-3 leading-relaxed whitespace-pre-wrap",
+              )}
+            >
+              {message.text}
+            </p>
           </ScrollArea>
         </TabsContent>
         <TabsContent value="html">
@@ -208,7 +221,7 @@ export const MessageViewer = ({
               sandbox=""
               referrerPolicy="no-referrer"
               srcDoc={frameDocument(message.html)}
-              className="block w-full border border-border bg-white"
+              className="block w-full border border-border bg-paper"
               style={{ height: bodyHeight }}
             />
           )}

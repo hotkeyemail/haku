@@ -1,5 +1,6 @@
-// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 "use client";
+
+// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 
 import { useId } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
@@ -211,13 +212,16 @@ const PartsLegend = ({
 }) => (
   <ul className="flex flex-wrap gap-x-4 gap-y-1">
     {parts.map((part) => (
-      <li key={part.label} className="text-muted-foreground flex items-center gap-1.5 text-xs">
+      <li
+        key={part.label}
+        className={cn(textVariants({ size: "xs", tone: "muted" }), "flex items-center gap-1.5")}
+      >
         <span
           aria-hidden="true"
-          className="size-2 shrink-0 rounded-none"
+          className="size-2 shrink-0"
           style={{ background: cssColor(part.color) }}
         />
-        <span className="text-foreground">{part.label}</span>
+        <span className={textVariants({ tone: "foreground" })}>{part.label}</span>
         <span className="font-mono tabular-nums">{formatValue(part.value)}</span>
       </li>
     ))}
@@ -352,6 +356,7 @@ export const ProgressBar = ({
 
   return (
     <div
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the bar is drawn in dither cells, which a native progress element cannot hold
       role="progressbar"
       aria-labelledby={labelId}
       {...ariaValues({
@@ -365,7 +370,11 @@ export const ProgressBar = ({
       {...props}
     >
       <div
-        className={cn("flex items-baseline justify-between gap-4 text-sm", hideLabel && "sr-only")}
+        className={cn(
+          textVariants({ size: "sm" }),
+          "flex items-baseline justify-between gap-4",
+          hideLabel && "sr-only",
+        )}
       >
         <span id={labelId} className={cn(textVariants({ variant: "body" }), "min-w-0 truncate")}>
           {label}

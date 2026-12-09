@@ -37,7 +37,7 @@ Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn'
 - **Component:** one primitive, such as a button, a field or a ledger. It lives in `packages/ui/src/components/`.
 - **Block:** a piece of product UI composed from components, with a shape of its own. Blocks are reference code, not part of the package ([Blocks](#blocks)).
 - **Variant:** a named look of one component, chosen with the `variant` prop (`outline`, `destructive`).
-- **Tone:** the meaning a colour carries, chosen with the `tone` prop of `Text` (muted, success, warning, error, info).
+- **Tone:** the meaning a colour carries, chosen with the `tone` prop of `Text` (foreground, muted, inverse, success, warning, destructive, info). `inverse` is text on a solid primary fill.
 - **Primary action:** the one thing a view most wants the user to do. It gets the one filled `default` button; everything else is `outline`.
 
 ## Tokens
@@ -67,7 +67,7 @@ Corners are square: `--radius` is `0` and the theme has no `rounded-*` utilities
 
 ### Type
 
-CommitMono is the only typeface. There are five text sizes: `xs`, `sm`, `base`, `lg` and `2xl`. `Text` writes them; no other file does.
+CommitMono is the only typeface. There are five text sizes: `xs`, `sm`, `base`, `lg` and `2xl`. `Text` writes them; no other file does. A component sets its text through `textVariants` (`size`, `tone`). Only a colour that changes with state (`hover:fg-foreground`, `data-active:fg-foreground`) or reaches a child (`svg`) uses `fg-<colour token>`, a utility that sets `color` and nothing else.
 
 ### Spacing
 
@@ -75,7 +75,7 @@ Padding, margin, gap, space and inset use these steps and no others: 0, 0.5, 1, 
 
 ### Sizing
 
-Width, height, `size` and max and min sizes take any integer step (`w-72`, `size-5`), or a fraction or `full`. Never an arbitrary value such as `w-[13px]`. A value that recurs becomes a named theme token. A value set by an outside constraint, or a 1px hairline, may be written with a lint suppression that gives the reason.
+Width, height, `size` and max and min sizes take any integer step (`w-72`, `size-5`), or a fraction or `full`. Never an arbitrary value such as `w-[13px]`. A value that recurs becomes a named utility in `globals.css` (`w-ch`, `bg-skeleton`), and so does a selector Tailwind cannot name, such as the markup of Recharts or cmdk (`chart-frame`, `command-group`). A value set by an outside constraint, or a 1px hairline, may be written with a lint suppression that gives the reason.
 
 ## Components
 

@@ -158,14 +158,14 @@ const Bar = ({
     <div
       data-slot="skeleton"
       {...rest}
-      className={cn("relative overflow-hidden rounded-none", className)}
+      className={cn("relative overflow-hidden", className)}
       style={vars}
     >
       <SkeletonStyles />
       <div
         className={cn(
-          "absolute inset-0 bg-(--dcn-skeleton)",
-          fill === "solid" ? "opacity-[0.18]" : "opacity-[0.07]",
+          "absolute inset-0 bg-skeleton",
+          fill === "solid" ? "opacity-18" : "opacity-7",
         )}
       />
       {texture === null ? null : (
@@ -178,7 +178,7 @@ const Bar = ({
               <div
                 key={halfWidth}
                 className={cn(
-                  "dcn-skeleton-sweep absolute inset-0 bg-(--dcn-skeleton) opacity-60",
+                  "dcn-skeleton-sweep absolute inset-0 bg-skeleton opacity-60",
                   `dcn-skeleton-band-${index}`,
                 )}
                 style={slice}
@@ -190,7 +190,7 @@ const Bar = ({
         ? PULSE.map((level, index) => (
             <div
               key={level}
-              className={cn("absolute inset-0 bg-(--dcn-skeleton)", `dcn-skeleton-pulse-${index}`)}
+              className={cn("absolute inset-0 bg-skeleton", `dcn-skeleton-pulse-${index}`)}
             />
           ))
         : null}
@@ -240,7 +240,7 @@ export const Skeleton = (props: SkeletonProps) => {
         <div
           aria-hidden="true"
           {...rest}
-          className={cn("flex w-full flex-col gap-2.5", className)}
+          className={cn("flex w-full flex-col gap-3", className)}
           style={style}
         >
           {Array.from({ length: count }, (_, index) => (
@@ -249,7 +249,7 @@ export const Skeleton = (props: SkeletonProps) => {
               {...look}
               // Each line starts a beat after the one above, so the sweep reads as one wave.
               delay={delay + index * 0.08}
-              className="h-3 rounded-none"
+              className="h-3"
               style={{ width: lineWidth(index, count) }}
             />
           ))}
@@ -263,7 +263,7 @@ export const Skeleton = (props: SkeletonProps) => {
           aria-hidden="true"
           {...rest}
           {...look}
-          className={cn("shrink-0 rounded-full", className)}
+          className={cn("shrink-0", className)}
           style={{ height: diameter, width: diameter, ...style }}
         />
       );

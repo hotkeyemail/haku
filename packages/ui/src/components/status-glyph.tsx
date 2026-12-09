@@ -1,3 +1,4 @@
+import { textVariants } from "@haku/ui/components/text";
 import { cn } from "cn";
 import { Spinner } from "@haku/ui/components/spinner";
 
@@ -14,12 +15,12 @@ const STATUS_GLYPHS = {
 } as const satisfies Record<Kind, string>;
 
 const STATUS_GLYPH_COLORS = {
-  success: "text-success",
-  error: "text-destructive",
-  warning: "text-warning",
-  info: "text-info",
-  neutral: "text-muted-foreground",
-  loading: "text-warning",
+  success: textVariants({ tone: "success" }),
+  error: textVariants({ tone: "destructive" }),
+  warning: textVariants({ tone: "warning" }),
+  info: textVariants({ tone: "info" }),
+  neutral: textVariants({ tone: "muted" }),
+  loading: textVariants({ tone: "warning" }),
 } as const satisfies Record<Kind, string>;
 
 /**
@@ -33,7 +34,8 @@ function StatusGlyph({ kind, className, ...props }: React.ComponentProps<"span">
       data-slot="status-glyph"
       data-kind={kind}
       className={cn(
-        "inline-flex shrink-0 items-center font-mono text-xs leading-none whitespace-nowrap",
+        textVariants({ size: "xs" }),
+        "inline-flex shrink-0 items-center font-mono leading-none whitespace-nowrap",
         STATUS_GLYPH_COLORS[kind],
         className,
       )}

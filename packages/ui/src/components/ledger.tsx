@@ -1,3 +1,4 @@
+import { textVariants } from "@haku/ui/components/text";
 import { Children, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 
@@ -40,7 +41,8 @@ function Ledger({
       role="grid"
       tabIndex={tabIndex ?? (scrolls ? 0 : undefined)}
       className={cn(
-        "overflow-x-auto border border-border text-sm lit-edge focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
+        textVariants({ size: "sm" }),
+        "overflow-x-auto border border-border lit-edge focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
         className,
       )}
       style={{
@@ -54,7 +56,7 @@ function Ledger({
 }
 
 const row =
-  "grid min-w-(--ledger-min) grid-cols-(--ledger-cols) items-center gap-4 border-b border-border px-5 last:border-b-0";
+  "grid min-w-(--ledger-min) grid-cols-(--ledger-cols) items-center gap-4 border-b border-border px-4 last:border-b-0";
 
 function LedgerHeader({ className, children, ...props }: React.ComponentProps<"div">) {
   // Header cells are plain elements in the markup; give each its column-header role.
@@ -68,8 +70,9 @@ function LedgerHeader({ className, children, ...props }: React.ComponentProps<"d
   return (
     <div
       data-slot="ledger-header"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the ledger is a div grid on shared columns, so it declares the ARIA grid roles a table would give
       role="row"
-      className={cn(row, "py-2.5 text-xs text-muted-foreground", className)}
+      className={cn(row, textVariants({ size: "xs", tone: "muted" }), "py-3", className)}
       {...props}
     >
       <span aria-hidden />
@@ -89,6 +92,7 @@ function LedgerRow({
   return (
     <div
       data-slot="ledger-row"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the ledger is a div grid on shared columns, so it declares the ARIA grid roles a table would give
       role="row"
       aria-selected={selected}
       data-selected={selected || undefined}
@@ -100,7 +104,7 @@ function LedgerRow({
       )}
       {...props}
     >
-      <span aria-hidden className="text-muted-foreground">
+      <span aria-hidden className={textVariants({ tone: "muted" })}>
         {selected ? "›" : ""}
       </span>
       {children}
@@ -112,6 +116,7 @@ function LedgerCell({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="ledger-cell"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the ledger is a div grid on shared columns, so it declares the ARIA grid roles a table would give
       role="gridcell"
       className={cn("min-w-0 truncate has-data-[slot=status-mark]:overflow-visible", className)}
       {...props}
@@ -124,6 +129,7 @@ function LedgerActions({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="ledger-actions"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the ledger is a div grid on shared columns, so it declares the ARIA grid roles a table would give
       role="gridcell"
       className={cn(
         "flex justify-end gap-1.5 opacity-40 transition-opacity group-hover/ledger-row:opacity-100 group-focus-within/ledger-row:opacity-100 group-data-selected/ledger-row:opacity-100",

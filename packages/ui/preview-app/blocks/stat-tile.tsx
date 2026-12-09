@@ -80,7 +80,7 @@ export const StatTile = ({
       <Card
         data-slot="stat-tile"
         aria-busy="true"
-        className={cn("gap-3 px-5 py-5", className)}
+        className={cn("gap-3 px-4 py-4", className)}
         {...props}
       >
         <Skeleton shape="text" lines={1} className="w-24" />
@@ -90,7 +90,7 @@ export const StatTile = ({
     );
   }
   return (
-    <Card data-slot="stat-tile" className={cn("gap-2 px-5 py-5", className)} {...props}>
+    <Card data-slot="stat-tile" className={cn("gap-2 px-4 py-4", className)} {...props}>
       {kicker ? (
         <Text variant="kicker" level={3} tone="muted">
           {label}

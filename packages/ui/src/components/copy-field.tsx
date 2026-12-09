@@ -84,9 +84,7 @@ function CopyField({
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-      <span role="status" className="sr-only">
-        {copied ? "Copied to clipboard" : ""}
-      </span>
+      <output className="sr-only">{copied ? "Copied to clipboard" : ""}</output>
     </div>
   );
 }
