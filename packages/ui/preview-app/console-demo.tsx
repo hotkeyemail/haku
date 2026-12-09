@@ -1,6 +1,5 @@
 // The console shell built only from @haku/ui components, for checking them together in context.
-import { cn } from "@haku/ui/lib/utils";
-import { textVariants } from "@haku/ui/components/text";
+import { Text } from "@haku/ui/components/text";
 import { Fragment, useEffect, useState } from "react";
 import {
   RiAddLine,
@@ -168,7 +167,6 @@ import {
 import { Skeleton } from "@haku/ui/components/skeleton";
 import { StatusMark } from "@haku/ui/components/status-mark";
 import { Switch } from "@haku/ui/components/switch";
-import { Text } from "@haku/ui/components/text";
 import {
   accounts,
   allActivity,
@@ -320,15 +318,12 @@ function SettingRow({ setting: s }: { setting: (typeof settings)[number] }) {
   return (
     <div className="flex items-center justify-between gap-6 border-b border-border px-4 py-4 last:border-b-0">
       <div className="flex flex-col gap-1">
-        <span className={s.disabled ? textVariants({ tone: "muted" }) : ""}>{s.label}</span>
-        <span
-          className={cn(
-            textVariants({ size: "xs" }),
-            s.disabled ? textVariants({ tone: "warning" }) : textVariants({ tone: "muted" }),
-          )}
-        >
+        <Text render={<span />} size="sm" tone={s.disabled ? "muted" : "foreground"}>
+          {s.label}
+        </Text>
+        <Text render={<span />} size="xs" tone={s.disabled ? "warning" : "muted"}>
           {s.hint}
-        </span>
+        </Text>
       </div>
       <Switch aria-label={s.label} defaultChecked={s.on} disabled={s.disabled ?? false} />
     </div>
@@ -344,13 +339,13 @@ function domainStep(records: { state: string }[]) {
 
 function Hints({ keys }: { keys: [string, string][] }) {
   return (
-    <div className={cn(textVariants({ size: "xs", tone: "muted" }), "flex gap-4")}>
+    <Text render={<div className="flex gap-4" />} size="xs" tone="muted">
       {keys.map(([k, label]) => (
         <span key={k} className="flex items-center gap-2">
           <Kbd>{k}</Kbd> {label}
         </span>
       ))}
-    </div>
+    </Text>
   );
 }
 
@@ -433,7 +428,7 @@ export function ConsoleDemo() {
   }, [view, dom, sel, menu, adding, creating, deleting, pageAccounts.length]);
 
   return (
-    <SidebarProvider className={cn(textVariants({ size: "sm" }), "min-h-stage")}>
+    <Text render={<SidebarProvider className="min-h-stage" />} size="sm">
       <Sidebar className="top-10! h-stage!">
         <SidebarHeader className="gap-4 p-4">
           <span className="px-2 pt-1 font-bold">haku.</span>
@@ -441,19 +436,22 @@ export function ConsoleDemo() {
             <DropdownMenuTrigger
               render={<SidebarMenuButton size="lg" variant="outline" className="pl-3" />}
             >
-              <span
-                className={cn(
-                  textVariants({ size: "xs", tone: "foreground" }),
-                  "grid size-8 shrink-0 place-items-center border border-input",
-                )}
+              <Text
+                render={
+                  <span className="grid size-8 shrink-0 place-items-center border border-input" />
+                }
+                size="xs"
+                tone="foreground"
               >
                 {instance.charAt(0).toUpperCase()}
-              </span>
+              </Text>
               <span className="flex flex-1 flex-col text-left">
-                <span className={textVariants({ tone: "foreground" })}>{instance}</span>
+                <Text render={<span />} size="sm" tone="foreground">
+                  {instance}
+                </Text>
                 <Text variant="caption">acme · instance</Text>
               </span>
-              <RiExpandUpDownLine className={textVariants({ tone: "muted" })} />
+              <Text render={<RiExpandUpDownLine />} size="sm" tone="muted" />
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuGroup>
@@ -474,10 +472,16 @@ export function ConsoleDemo() {
         </SidebarHeader>
         <SidebarContent className="gap-3 px-2">
           <SidebarGroup className="gap-3">
-            <Button
-              variant="outline"
-              className={cn(textVariants({ tone: "muted" }), "w-full justify-start px-3")}
-              onClick={() => setMenu(true)}
+            <Text
+              render={
+                <Button
+                  variant="outline"
+                  onClick={() => setMenu(true)}
+                  className="w-full justify-start px-3"
+                />
+              }
+              size="sm"
+              tone="muted"
             >
               <RiSearchLine data-icon="inline-start" />
               Search
@@ -485,7 +489,7 @@ export function ConsoleDemo() {
                 <Kbd>⌘</Kbd>
                 <Kbd>K</Kbd>
               </KbdGroup>
-            </Button>
+            </Text>
             <SidebarMenu>
               {nav.map((n) => (
                 <SidebarMenuItem key={n.key}>
@@ -500,22 +504,22 @@ export function ConsoleDemo() {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter className="p-4">
-          <div
-            className={cn(
-              textVariants({ size: "xs", tone: "muted" }),
-              "flex items-center gap-3 border-t border-sidebar-border px-2 pt-4",
-            )}
+          <Text
+            render={
+              <div className="flex items-center gap-3 border-t border-sidebar-border px-2 pt-4" />
+            }
+            size="xs"
+            tone="muted"
           >
-            <span
-              className={cn(
-                textVariants({ tone: "foreground" }),
-                "grid size-7 place-items-center border border-input",
-              )}
+            <Text
+              render={<span className="grid size-7 place-items-center border border-input" />}
+              size="xs"
+              tone="foreground"
             >
               P
-            </span>
+            </Text>
             you@acme.com
-          </div>
+          </Text>
         </SidebarFooter>
       </Sidebar>
 
@@ -643,14 +647,13 @@ export function ConsoleDemo() {
                             <ChecklistItem key={s.label} done={s.done}>
                               {s.label}
                               {!s.done && (
-                                <span
-                                  className={cn(
-                                    textVariants({ size: "xs", tone: "warning" }),
-                                    "ml-auto",
-                                  )}
+                                <Text
+                                  render={<span className="ml-auto" />}
+                                  size="xs"
+                                  tone="warning"
                                 >
                                   to do
-                                </span>
+                                </Text>
                               )}
                             </ChecklistItem>
                           ))}
@@ -677,11 +680,13 @@ export function ConsoleDemo() {
                           >
                             <Text variant="caption">{a.at}</Text>
                             <StatusMark state={a.state} />
-                            <span
-                              className={`truncate ${a.state === "failing" ? textVariants({ tone: "destructive" }) : ""}`}
+                            <Text
+                              render={<span className="truncate" />}
+                              size="sm"
+                              tone={a.state === "failing" ? "destructive" : "foreground"}
                             >
                               {a.text}
-                            </span>
+                            </Text>
                           </div>
                         ))}
                   </Card>
@@ -729,13 +734,17 @@ export function ConsoleDemo() {
                     <LedgerCell>
                       <StatusMark state={d.state}>{stateWord[d.state]}</StatusMark>
                     </LedgerCell>
-                    <LedgerCell className={textVariants({ tone: "muted" })}>
+                    <Text render={<LedgerCell />} size="sm" tone="muted">
                       {d.records.filter((r) => r.state === "ok").length} of {d.records.length}
-                    </LedgerCell>
-                    <LedgerCell className={textVariants({ tone: "muted" })}>
+                    </Text>
+                    <Text render={<LedgerCell />} size="sm" tone="muted">
                       {d.instance}
-                    </LedgerCell>
-                    <RiArrowRightSLine className={cn(textVariants({ tone: "muted" }), "size-4")} />
+                    </Text>
+                    <Text
+                      render={<RiArrowRightSLine className="size-4" />}
+                      size="sm"
+                      tone="muted"
+                    />
                   </LedgerRow>
                 ))}
               </Ledger>
@@ -789,9 +798,9 @@ export function ConsoleDemo() {
                     <div className="flex items-center gap-4 border-b border-border px-4 py-3">
                       <span className="w-14">{r.type}</span>
                       <StatusMark state={r.state}>{stateWord[r.state]}</StatusMark>
-                      <span className={cn(textVariants({ size: "xs", tone: "muted" }), "ml-auto")}>
+                      <Text render={<span className="ml-auto" />} size="xs" tone="muted">
                         checked {r.checked}
-                      </span>
+                      </Text>
                     </div>
                     <div className="grid gap-4 px-4 py-4 sm:grid-cols-split">
                       <CopyField label="Name" value={r.name} />
@@ -941,18 +950,16 @@ export function ConsoleDemo() {
                         onMouseEnter={() => setSel(i)}
                       >
                         <LedgerCell>{a.address}</LedgerCell>
-                        <LedgerCell className={textVariants({ tone: "muted" })}>
+                        <Text render={<LedgerCell />} size="sm" tone="muted">
                           {a.size}
-                        </LedgerCell>
-                        <LedgerCell
-                          className={
-                            a.last === "never"
-                              ? textVariants({ tone: "warning" })
-                              : textVariants({ tone: "muted" })
-                          }
+                        </Text>
+                        <Text
+                          render={<LedgerCell />}
+                          size="sm"
+                          tone={a.last === "never" ? "warning" : "muted"}
                         >
                           {a.last}
-                        </LedgerCell>
+                        </Text>
                         <LedgerActions>
                           <Button
                             variant="outline"
@@ -1071,25 +1078,23 @@ export function ConsoleDemo() {
                       onMouseEnter={() => setSel(i)}
                       onClick={() => setOpenMail(m.id)}
                     >
-                      <LedgerCell
-                        className={
-                          m.unread
-                            ? textVariants({ tone: "foreground" })
-                            : textVariants({ tone: "muted" })
-                        }
+                      <Text
+                        render={<LedgerCell />}
+                        size="sm"
+                        tone={m.unread ? "foreground" : "muted"}
                       >
                         {m.from.replace(/ <.*>/, "")}
-                      </LedgerCell>
-                      <LedgerCell
-                        className={
-                          m.unread
-                            ? textVariants({ tone: "foreground" })
-                            : textVariants({ tone: "muted" })
-                        }
+                      </Text>
+                      <Text
+                        render={<LedgerCell />}
+                        size="sm"
+                        tone={m.unread ? "foreground" : "muted"}
                       >
                         {m.subject}
-                      </LedgerCell>
-                      <LedgerCell className={textVariants({ tone: "muted" })}>{m.at}</LedgerCell>
+                      </Text>
+                      <Text render={<LedgerCell />} size="sm" tone="muted">
+                        {m.at}
+                      </Text>
                     </LedgerRow>
                   ))}
                 </Ledger>
@@ -1172,9 +1177,9 @@ export function ConsoleDemo() {
                   <div className="flex items-center justify-between gap-6 px-4 py-4">
                     <div className="flex flex-col gap-1">
                       <span>Delete instance</span>
-                      <span className={cn(textVariants({ size: "xs", tone: "muted" }))}>
+                      <Text render={<span />} size="xs" tone="muted">
                         Removes its domains, mail accounts and all mail.
-                      </span>
+                      </Text>
                     </div>
                     <Button variant="destructive" onClick={() => setDeleteInstance(true)}>
                       Delete instance
@@ -1379,6 +1384,6 @@ export function ConsoleDemo() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </SidebarProvider>
+    </Text>
   );
 }

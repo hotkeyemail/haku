@@ -1,6 +1,6 @@
+import { Text } from "@haku/ui/components/text";
 // Shared layout for the playground's documented pages (components and blocks).
 import { CodeBlock } from "@haku/ui/components/code-block";
-import { Text } from "@haku/ui/components/text";
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, "-");
 

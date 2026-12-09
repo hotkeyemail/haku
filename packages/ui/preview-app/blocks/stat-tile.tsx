@@ -1,3 +1,4 @@
+import { Text } from "@haku/ui/components/text";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@haku/ui/lib/utils";
@@ -5,7 +6,6 @@ import type { DitherColor } from "@haku/ui/lib/dither";
 import { Card } from "@haku/ui/components/card";
 import { Skeleton } from "@haku/ui/components/skeleton";
 import { Sparkline } from "@haku/ui/components/sparkline";
-import { Text } from "@haku/ui/components/text";
 
 type Tone = "default" | "success" | "warning" | "destructive" | "info";
 

@@ -1,6 +1,5 @@
 // The @haku/ui components page: one documented section per component, and the place to prototype new ones.
-import { cn } from "@haku/ui/lib/utils";
-import { textVariants } from "@haku/ui/components/text";
+import { Text } from "@haku/ui/components/text";
 import { useState } from "react";
 import {
   RiAddLine,
@@ -123,7 +122,6 @@ import {
   TableRow,
 } from "@haku/ui/components/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@haku/ui/components/tabs";
-import { Text } from "@haku/ui/components/text";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haku/ui/components/tooltip";
 import { CodeBlock } from "@haku/ui/components/code-block";
 import { Status, StatusIndicator, StatusLabel } from "@haku/ui/components/status";
@@ -229,11 +227,11 @@ export function ComponentsGallery() {
   const [sel, setSel] = useState(0);
 
   return (
-    <div
-      className={cn(
-        textVariants({ size: "sm" }),
-        "mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 sm:px-10 sm:py-10",
-      )}
+    <Text
+      render={
+        <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 sm:px-10 sm:py-10" />
+      }
+      size="sm"
     >
       <Doc
         name="Alert"
@@ -533,11 +531,11 @@ export function ComponentsGallery() {
           <label htmlFor="cb-catch" className="flex items-center gap-3">
             <Checkbox id="cb-catch" /> Catch-all
           </label>
-          <label
-            htmlFor="cb-off"
-            className={cn(textVariants({ tone: "muted" }), "flex items-center gap-3")}
-          >
-            <Checkbox id="cb-off" disabled /> Disabled
+          <label htmlFor="cb-off" className="flex items-center gap-3">
+            <Checkbox id="cb-off" disabled />
+            <Text render={<span />} size="sm" tone="muted">
+              Disabled
+            </Text>
           </label>
         </Example>
       </Doc>
@@ -599,15 +597,13 @@ export function ComponentsGallery() {
           <Collapsible>
             <CollapsibleTrigger>Advanced settings</CollapsibleTrigger>
             <CollapsibleContent>
-              <div
-                className={cn(
-                  textVariants({ size: "xs" }),
-                  "mt-3 flex flex-col gap-1 border border-border px-4 py-3",
-                )}
+              <Text
+                render={<div className="mt-3 flex flex-col gap-1 border border-border px-4 py-3" />}
+                size="xs"
               >
                 <span>Retention: 365 days</span>
                 <span>Maximum message size: 25 MB</span>
-              </div>
+              </Text>
             </CollapsibleContent>
           </Collapsible>
         </Example>
@@ -853,9 +849,9 @@ export function ComponentsGallery() {
             <Field>
               <FieldLabel htmlFor="g-bad">Address</FieldLabel>
               <Input id="g-bad" aria-invalid defaultValue="hello@" />
-              <FieldDescription className={textVariants({ tone: "destructive" })}>
+              <Text render={<FieldDescription />} size="sm" tone="destructive">
                 Add the domain after @.
-              </FieldDescription>
+              </Text>
             </Field>
             <Field>
               <FieldLabel htmlFor="g-instance">Instance</FieldLabel>
@@ -924,11 +920,11 @@ export function ComponentsGallery() {
                 <LedgerCell>
                   <StatusMark state={d.state}>{stateWord[d.state]}</StatusMark>
                 </LedgerCell>
-                <LedgerCell className={textVariants({ tone: "muted" })}>
+                <Text render={<LedgerCell />} size="sm" tone="muted">
                   {d.records.length}
-                </LedgerCell>
+                </Text>
                 <LedgerActions>
-                  <RiMore2Line className={cn(textVariants({ tone: "muted" }), "size-4")} />
+                  <Text render={<RiMore2Line className="size-4" />} size="sm" tone="muted" />
                 </LedgerActions>
               </LedgerRow>
             ))}
@@ -1096,10 +1092,9 @@ export function ComponentsGallery() {
       >
         <Example label="A long ledger" className="block">
           <ScrollArea aria-label="Mail" className="h-56 border border-border">
-            <Ledger
-              columns="14rem 1fr 4rem"
-              minWidth="38rem"
-              className={cn(textVariants({ size: "xs" }), "border-0")}
+            <Text
+              render={<Ledger columns="14rem 1fr 4rem" minWidth="38rem" className="border-0" />}
+              size="xs"
             >
               <LedgerHeader>
                 <span>From</span>
@@ -1110,10 +1105,12 @@ export function ComponentsGallery() {
                 <LedgerRow key={m.id}>
                   <LedgerCell>{m.from}</LedgerCell>
                   <LedgerCell>{m.subject}</LedgerCell>
-                  <LedgerCell className={textVariants({ tone: "muted" })}>{m.at}</LedgerCell>
+                  <Text render={<LedgerCell />} size="xs" tone="muted">
+                    {m.at}
+                  </Text>
                 </LedgerRow>
               ))}
-            </Ledger>
+            </Text>
           </ScrollArea>
         </Example>
         <Example label="Both directions" className="block">
@@ -1122,12 +1119,12 @@ export function ComponentsGallery() {
             orientation="both"
             className="h-32 border border-border"
           >
-            <pre className={cn(textVariants({ size: "xs" }), "w-code px-4 py-3")}>
+            <Text render={<pre className="w-code px-4 py-3" />} size="xs">
               {Array.from(
                 { length: 20 },
                 (_, i) => `${String(i + 1).padStart(2, "0")}  ${"mail ".repeat(24)}`,
               ).join("\n")}
-            </pre>
+            </Text>
           </ScrollArea>
         </Example>
       </Doc>
@@ -1290,9 +1287,9 @@ export function ComponentsGallery() {
       >
         <Example label="Alone and with text">
           <Spinner />
-          <span className={cn(textVariants({ tone: "warning" }), "flex items-center gap-2")}>
+          <Text render={<span className="flex items-center gap-2" />} size="sm" tone="warning">
             <Spinner /> Checking DKIM…
-          </span>
+          </Text>
         </Example>
       </Doc>
 
@@ -1375,8 +1372,12 @@ export function ComponentsGallery() {
                 {accounts.map((a) => (
                   <TableRow key={a.address}>
                     <TableCell>{a.address}</TableCell>
-                    <TableCell className={textVariants({ tone: "muted" })}>{a.size}</TableCell>
-                    <TableCell className={textVariants({ tone: "muted" })}>{a.last}</TableCell>
+                    <Text render={<TableCell />} size="sm" tone="muted">
+                      {a.size}
+                    </Text>
+                    <Text render={<TableCell />} size="sm" tone="muted">
+                      {a.last}
+                    </Text>
                   </TableRow>
                 ))}
               </TableBody>
@@ -1397,15 +1398,15 @@ export function ComponentsGallery() {
               <TabsTrigger value="accounts">Accounts</TabsTrigger>
               <TabsTrigger value="log">Log</TabsTrigger>
             </TabsList>
-            <TabsContent value="records" className={cn(textVariants({ tone: "muted" }), "pt-4")}>
+            <Text render={<TabsContent value="records" className="pt-4" />} size="sm" tone="muted">
               Four records.
-            </TabsContent>
-            <TabsContent value="accounts" className={cn(textVariants({ tone: "muted" }), "pt-4")}>
+            </Text>
+            <Text render={<TabsContent value="accounts" className="pt-4" />} size="sm" tone="muted">
               Three accounts.
-            </TabsContent>
-            <TabsContent value="log" className={cn(textVariants({ tone: "muted" }), "pt-4")}>
+            </Text>
+            <Text render={<TabsContent value="log" className="pt-4" />} size="sm" tone="muted">
               Nothing yet.
-            </TabsContent>
+            </Text>
           </Tabs>
         </Example>
       </Doc>
@@ -1500,6 +1501,6 @@ export function ComponentsGallery() {
           </Tooltip>
         </Example>
       </Doc>
-    </div>
+    </Text>
   );
 }

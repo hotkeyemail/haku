@@ -1,7 +1,6 @@
 // The @haku/ui playground: every component on its own (?page=components) and together in the
 // console shell (?page=console). The design prototypes live on docs/ui-prototype-instrument-panel.
-import { cn } from "@haku/ui/lib/utils";
-import { textVariants } from "@haku/ui/components/text";
+import { Text } from "@haku/ui/components/text";
 import "./preview.css";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -70,49 +69,62 @@ function App() {
   return (
     <TooltipProvider>
       <Toaster theme={dark ? "dark" : "light"} position="bottom-left" />
-      <div
-        className={cn(
-          textVariants({ size: "xs" }),
-          "sticky top-0 z-40 flex h-10 items-center gap-1 border-b border-border bg-background px-4",
-        )}
+      <Text
+        render={
+          <div className="sticky top-0 z-40 flex h-10 items-center gap-1 border-b border-border bg-background px-4" />
+        }
+        size="xs"
       >
         {PAGES.map((p) => (
           <button
             key={p}
             onClick={() => setPage(p)}
             aria-current={page === p ? "page" : undefined}
-            className={cn(
-              textVariants({ tone: "muted" }),
-              "px-3 py-1 capitalize hover:fg-foreground aria-[current=page]:bg-muted aria-[current=page]:fg-foreground dark:aria-[current=page]:bg-muted/60",
-            )}
+            data-active={page === p || undefined}
+            className="group/nav px-3 py-1 hover:bg-muted/60 aria-[current=page]:bg-muted dark:aria-[current=page]:bg-muted/60"
           >
-            {p}
+            <Text
+              render={
+                <span className="capitalize group-hover/nav:fg-foreground group-data-active/nav:fg-foreground" />
+              }
+              size="xs"
+              tone="muted"
+            >
+              {p}
+            </Text>
           </button>
         ))}
-        <button
-          aria-label="Toggle theme"
-          onClick={() => setDark(!dark)}
-          className={cn(textVariants({ tone: "muted" }), "ml-auto p-1 hover:fg-foreground")}
+        <Text
+          render={
+            <button
+              aria-label="Toggle theme"
+              onClick={() => setDark(!dark)}
+              className="ml-auto p-1 hover:fg-foreground"
+            />
+          }
+          size="xs"
+          tone="muted"
         >
           <RiContrast2Line className="size-4" />
-        </button>
-      </div>
+        </Text>
+      </Text>
 
       {page === "console" ? (
         <ConsoleDemo />
       ) : (
-        <div
-          className={cn(
-            textVariants({ tone: "foreground" }),
-            "grid min-h-stage grid-cols-1 bg-background md:grid-cols-nav",
-          )}
+        <Text
+          render={<div className="grid min-h-stage grid-cols-1 bg-background md:grid-cols-nav" />}
+          size="sm"
+          tone="foreground"
         >
-          <aside
-            aria-label="Sections"
-            className={cn(
-              textVariants({ size: "xs" }),
-              "sticky top-10 z-30 flex gap-0.5 overflow-x-auto border-b border-border bg-background p-2 md:h-stage md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:p-3",
-            )}
+          <Text
+            render={
+              <aside
+                aria-label="Sections"
+                className="sticky top-10 z-30 flex gap-0.5 overflow-x-auto border-b border-border bg-background p-2 md:h-stage md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
+              />
+            }
+            size="xs"
           >
             {list.map((s, n) => (
               <a
@@ -130,23 +142,29 @@ function App() {
                   setActive(slug(s));
                 }}
                 aria-current={active === slug(s) ? "location" : undefined}
-                className={cn(
-                  textVariants({ tone: "muted" }),
-                  "flex shrink-0 gap-3 px-2 py-1.5 whitespace-nowrap hover:fg-foreground aria-[current=location]:fg-foreground",
-                )}
+                data-active={active === slug(s) || undefined}
+                className="group/link flex shrink-0 gap-3 px-2 py-1.5 whitespace-nowrap"
               >
-                <span className="w-2 shrink-0">{active === slug(s) ? "›" : ""}</span>
-                <span className={cn(textVariants({ tone: "muted" }), "tabular-nums")}>
-                  {String(n + 1).padStart(2, "0")}
-                </span>
-                {s}
+                <Text
+                  render={
+                    <span className="flex gap-3 group-hover/link:fg-foreground group-data-active/link:fg-foreground" />
+                  }
+                  size="xs"
+                  tone="muted"
+                >
+                  <span className="w-2 shrink-0">{active === slug(s) ? "›" : ""}</span>
+                  <Text render={<span className="tabular-nums" />} size="xs" tone="muted">
+                    {String(n + 1).padStart(2, "0")}
+                  </Text>
+                  {s}
+                </Text>
               </a>
             ))}
-          </aside>
+          </Text>
           <main className="min-w-0">
             {page === "blocks" ? <BlocksGallery /> : <ComponentsGallery />}
           </main>
-        </div>
+        </Text>
       )}
     </TooltipProvider>
   );

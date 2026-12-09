@@ -1,6 +1,6 @@
 "use client";
 
-import { textVariants } from "@haku/ui/components/text";
+import { Text } from "@haku/ui/components/text";
 import type { ComponentProps } from "react";
 
 import { cn } from "@haku/ui/lib/utils";
@@ -14,7 +14,6 @@ import { ScrollArea } from "@haku/ui/components/scroll-area";
 import { StatusGlyph } from "@haku/ui/components/status-glyph";
 import type { StatusGlyphKind } from "@haku/ui/components/status-glyph";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@haku/ui/components/tabs";
-import { Text } from "@haku/ui/components/text";
 
 /** The outcome of one authentication check, as the receiving server recorded it. */
 export type AuthResult = "pass" | "fail" | "softfail" | "neutral" | "none";
@@ -95,11 +94,13 @@ const AuthResults = ({ auth }: { auth: NonNullable<MessageViewerMessage["auth"]>
     {AUTH_CHECKS.map(([key, name]) => {
       const result = auth[key] ?? "none";
       return (
-        <li key={key} className={cn(textVariants({ size: "xs" }), "flex items-center gap-2")}>
+        <Text key={key} render={<li className="flex items-center gap-2" />} size="xs">
           <StatusGlyph kind={AUTH_KIND[result]} />
           <span>{name}</span>
-          <span className={textVariants({ tone: "muted" })}>{result}</span>
-        </li>
+          <Text render={<span />} size="xs" tone="muted">
+            {result}
+          </Text>
+        </Text>
       );
     })}
   </ul>
@@ -112,12 +113,12 @@ const Attachments = ({ items }: { items: readonly MessageAttachment[] }) => (
     </Text>
     <ul className="border border-border">
       {items.map((item) => (
-        <li
+        <Text
           key={item.name}
-          className={cn(
-            textVariants({ size: "xs" }),
-            "grid grid-cols-msg-row items-center gap-4 border-b border-border px-4 py-2 last:border-b-0",
-          )}
+          render={
+            <li className="grid grid-cols-msg-row items-center gap-4 border-b border-border px-4 py-2 last:border-b-0" />
+          }
+          size="xs"
         >
           {item.href === undefined ? (
             <span className="min-w-0 truncate">{item.name}</span>
@@ -130,11 +131,13 @@ const Attachments = ({ items }: { items: readonly MessageAttachment[] }) => (
               {item.name}
             </a>
           )}
-          <span className={textVariants({ tone: "muted" })}>{item.type}</span>
-          <span className={cn(textVariants({ tone: "muted" }), "text-right tabular-nums")}>
+          <Text render={<span />} size="xs" tone="muted">
+            {item.type}
+          </Text>
+          <Text render={<span className="text-right tabular-nums" />} size="xs" tone="muted">
             {item.size}
-          </span>
-        </li>
+          </Text>
+        </Text>
       ))}
     </ul>
   </section>
@@ -169,7 +172,9 @@ export const MessageViewer = ({
         {cc.length > 0 ? <Field name="Cc">{cc.join(", ")}</Field> : null}
         <Field name="Date">{message.date}</Field>
         <Field name="Message-ID">
-          <span className={cn(textVariants({ size: "xs" }), "font-mono")}>{message.messageId}</span>
+          <Text render={<span className="font-mono" />} size="xs">
+            {message.messageId}
+          </Text>
         </Field>
         {auth === undefined ? null : (
           <Field name="Auth">
@@ -204,14 +209,12 @@ export const MessageViewer = ({
             className="border border-border"
             style={{ height: bodyHeight }}
           >
-            <p
-              className={cn(
-                textVariants({ size: "xs" }),
-                "px-4 py-3 leading-relaxed whitespace-pre-wrap",
-              )}
+            <Text
+              render={<p className="px-4 py-3 leading-relaxed whitespace-pre-wrap" />}
+              size="xs"
             >
               {message.text}
-            </p>
+            </Text>
           </ScrollArea>
         </TabsContent>
         <TabsContent value="html">
