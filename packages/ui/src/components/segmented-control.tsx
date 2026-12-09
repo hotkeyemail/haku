@@ -31,7 +31,7 @@ function SegmentedControl({
           value={o.value}
           disabled={o.disabled}
           data-slot="segmented-control-item"
-          className="group/segment inline-flex h-7 cursor-pointer items-center rounded-none px-0.5 text-xs whitespace-nowrap text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-checked:cursor-default data-checked:text-foreground motion-reduce:transition-none"
+          className="group/segment inline-flex h-7 cursor-pointer items-center rounded-none px-0.5 text-xs whitespace-nowrap text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-checked:cursor-default data-checked:text-foreground motion-reduce:transition-none"
         >
           <span
             aria-hidden

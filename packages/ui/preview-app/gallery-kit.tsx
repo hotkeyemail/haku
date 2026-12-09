@@ -24,7 +24,7 @@ export function makeDoc<T extends string>(list: readonly T[]) {
     return (
       <section
         id={slug(name)}
-        className="flex scroll-mt-14 flex-col gap-6 border-t border-border pt-10"
+        className="flex scroll-mt-24 md:scroll-mt-14 flex-col gap-6 border-t border-border pt-10"
       >
         <header className="flex flex-col gap-3">
           <Text variant="kicker" size="sm" render={<h2 />} className="flex gap-3">
@@ -64,7 +64,7 @@ export function Example({
         {label}
       </Text>
       <div
-        className={`border border-border p-6 ${className ?? "flex flex-wrap items-center gap-4"}`}
+        className={`border border-border p-4 sm:p-6 ${className ?? "flex flex-wrap items-center gap-4"}`}
       >
         {children}
       </div>

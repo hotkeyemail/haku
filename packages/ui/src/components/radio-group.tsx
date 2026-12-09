@@ -25,7 +25,7 @@ function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
     <RadioPrimitive.Root
       data-slot="radio-group-item"
       className={cn(
-        "group/radio peer relative inline-flex cursor-pointer shrink-0 items-center rounded-none text-sm leading-none whitespace-nowrap text-muted-foreground transition-colors outline-none after:absolute after:-inset-x-3 after:-inset-y-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none data-checked:text-foreground data-disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:text-destructive",
+        "group/radio peer relative inline-flex cursor-pointer shrink-0 items-center rounded-none text-sm leading-none whitespace-nowrap text-muted-foreground transition-colors outline-none after:absolute after:-inset-x-3 after:-inset-y-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none data-checked:text-foreground data-disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:text-destructive",
         className,
       )}
       {...props}

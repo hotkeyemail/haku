@@ -36,7 +36,7 @@ Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn'
 
 | Component | Use |
 | --- | --- |
-| `Button` | `default` (solid) for the one primary action in a view; `outline` (bracketed) for every secondary action; `destructive` for deletion; `link` for a text link: a dotted underline and a pointer cursor, with no hover effect. Don't design with `secondary` or `ghost`: they stay only because generated shadcn components use them. |
+| `Button` | `default` (solid) for the one primary action in a view; `outline` (bracketed) for every secondary action; `destructive` for deletion; `link` for a text link: a dotted underline and a pointer cursor, with no hover effect. There is no `secondary` or `ghost`. |
 | `Card` | Groups one resource or task. |
 | `Status` | A resource's state: a square glowing dot and a label. The dot does not pulse. Based on the Kibo UI registry (`@kibo-ui`). |
 | `Badge` | A short label, 24px tall like `Status`, which is built on it. |

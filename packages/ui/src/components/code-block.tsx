@@ -17,7 +17,7 @@ function getHighlighter() {
   highlighter ??= createHighlighterCore({
     engine: createJavaScriptRegexEngine(),
     themes: [
-      import("shiki/themes/github-light.mjs"),
+      import("shiki/themes/github-light-default.mjs"),
       import("shiki/themes/github-dark-default.mjs"),
     ],
     langs: [
@@ -64,7 +64,7 @@ export function CodeBlock({
       .then((h) =>
         h.codeToHtml(source, {
           lang: language,
-          themes: { light: "github-light", dark: "github-dark-default" },
+          themes: { light: "github-light-default", dark: "github-dark-default" },
           defaultColor: false,
         }),
       )

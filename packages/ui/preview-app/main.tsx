@@ -51,6 +51,14 @@ function App() {
     return () => observer.disconnect();
   }, [page, list]);
 
+  // On narrow screens the section list is a sideways strip: keep the active entry in view.
+  useEffect(() => {
+    const link = document.querySelector<HTMLElement>('aside[aria-label="Sections"] [aria-current]');
+    const strip = link?.parentElement;
+    if (!link || !strip || strip.scrollWidth <= strip.clientWidth) return;
+    strip.scrollLeft = link.offsetLeft - (strip.clientWidth - link.offsetWidth) / 2;
+  }, [active]);
+
   useEffect(() => {
     const url = new URL(location.href);
     url.searchParams.set("page", page);
@@ -83,8 +91,11 @@ function App() {
       {page === "console" ? (
         <ConsoleDemo />
       ) : (
-        <div className="grid min-h-[calc(100dvh-2.5rem)] grid-cols-[14.5rem_1fr] bg-background text-foreground">
-          <aside className="sticky top-10 flex h-[calc(100dvh-2.5rem)] flex-col gap-0.5 overflow-y-auto border-r border-border p-3 text-xs">
+        <div className="grid min-h-[calc(100dvh-2.5rem)] grid-cols-1 bg-background md:grid-cols-[14.5rem_1fr] text-foreground">
+          <aside
+            aria-label="Sections"
+            className="sticky top-10 z-30 flex gap-0.5 overflow-x-auto border-b border-border bg-background p-2 text-xs md:h-[calc(100dvh-2.5rem)] md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
+          >
             {list.map((s, n) => (
               <a
                 key={s}
@@ -101,7 +112,7 @@ function App() {
                   setActive(slug(s));
                 }}
                 aria-current={active === slug(s) ? "location" : undefined}
-                className="flex gap-3 px-2 py-1.5 text-muted-foreground hover:text-foreground aria-[current=location]:text-foreground"
+                className="flex shrink-0 gap-3 px-2 py-1.5 whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=location]:text-foreground"
               >
                 <span className="w-2 shrink-0">{active === slug(s) ? "›" : ""}</span>
                 <span className="text-muted-foreground tabular-nums">
@@ -111,7 +122,9 @@ function App() {
               </a>
             ))}
           </aside>
-          {page === "blocks" ? <BlocksGallery /> : <ComponentsGallery />}
+          <main className="min-w-0">
+            {page === "blocks" ? <BlocksGallery /> : <ComponentsGallery />}
+          </main>
         </div>
       )}
     </TooltipProvider>

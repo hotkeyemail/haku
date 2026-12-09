@@ -31,7 +31,7 @@ export function PagedLedgerDemo({ pageSize = 25 }: { pageSize?: number }) {
   const rows = messages.slice((page - 1) * pageSize, page * pageSize);
   return (
     <div className="flex w-full flex-col gap-4">
-      <Ledger columns="14rem 1fr 4rem" className="text-xs">
+      <Ledger columns="14rem 1fr 4rem" minWidth="38rem" className="text-xs">
         <LedgerHeader>
           <span>From</span>
           <span>Subject</span>

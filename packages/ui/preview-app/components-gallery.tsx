@@ -227,7 +227,7 @@ export function ComponentsGallery() {
   const [sel, setSel] = useState(0);
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-16 px-10 py-10 text-sm">
+    <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 text-sm sm:px-10 sm:py-10">
       <Doc
         name="Alert"
         use="Tell the user about a problem or a fact that affects what they are doing, with an action when there is one."
@@ -395,7 +395,7 @@ export function ComponentsGallery() {
             data={volume["24h"]}
           />
         </Example>
-        <Example label="Textures: dotted and solid" className="grid grid-cols-2 gap-6">
+        <Example label="Textures: dotted and solid" className="grid gap-6 sm:grid-cols-2">
           <BarChart
             label="Mail volume, last 7 days (dotted)"
             series={volumeSeries}
@@ -486,7 +486,7 @@ export function ComponentsGallery() {
         use="Group one resource or task, or show one figure."
         imports={[imp("Card, CardHeader, CardTitle, CardDescription, CardContent", "card")]}
       >
-        <Example label="With a header, and as a stat" className="grid grid-cols-2 gap-4">
+        <Example label="With a header, and as a stat" className="grid gap-4 sm:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle>Received today</CardTitle>
@@ -537,7 +537,7 @@ export function ComponentsGallery() {
         use="Show setup steps as a read-only list: + for done, - for to do. It is not an input; use Checkbox to let the user toggle something."
         imports={[imp("Checklist, ChecklistItem", "checklist"), imp("ProgressBar", "progress-bar")]}
       >
-        <Example label="Steps and progress" className="grid grid-cols-2 gap-8">
+        <Example label="Steps and progress" className="grid gap-8 sm:grid-cols-2">
           <Checklist>
             <ChecklistItem done>Create an instance</ChecklistItem>
             <ChecklistItem done>Add a domain</ChecklistItem>
@@ -660,7 +660,7 @@ export function ComponentsGallery() {
         use="Show a value the user will paste somewhere else: a DNS record value, an SMTP host, an API key. Mark a key as secret to hide it until revealed; copying works either way."
         imports={[imp("CopyField", "copy-field")]}
       >
-        <Example label="With a label, and secret" className="grid grid-cols-2 gap-6">
+        <Example label="With a label, and secret" className="grid gap-6 sm:grid-cols-2">
           <CopyField label="SMTP host" value="smtp.haku.example" />
           <CopyField label="API key" secret value="hk_live_4f9c2a71e8b34d05a6c1" />
           <CopyField
@@ -843,9 +843,9 @@ export function ComponentsGallery() {
               </FieldDescription>
             </Field>
             <Field>
-              <FieldLabel>Instance</FieldLabel>
+              <FieldLabel htmlFor="g-instance">Instance</FieldLabel>
               <Select defaultValue="main">
-                <SelectTrigger>
+                <SelectTrigger id="g-instance">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -896,7 +896,7 @@ export function ComponentsGallery() {
         imports={[imp("Ledger, LedgerHeader, LedgerRow, LedgerCell, LedgerActions", "ledger")]}
       >
         <Example label="Hover moves the › caret" className="block p-4">
-          <Ledger columns="1fr 9rem 6rem 1rem">
+          <Ledger columns="1fr 9rem 6rem 1rem" minWidth="38rem">
             <LedgerHeader>
               <span>Domain</span>
               <span>Status</span>
@@ -1079,7 +1079,7 @@ export function ComponentsGallery() {
       >
         <Example label="A long ledger" className="block">
           <ScrollArea aria-label="Mail" className="h-56 border border-border">
-            <Ledger columns="14rem 1fr 4rem" className="border-0 text-xs">
+            <Ledger columns="14rem 1fr 4rem" minWidth="38rem" className="border-0 text-xs">
               <LedgerHeader>
                 <span>From</span>
                 <span>Subject</span>
@@ -1244,7 +1244,7 @@ export function ComponentsGallery() {
             labels={received14.map((_, index) => `Day ${index + 1}`)}
           />
         </Example>
-        <Example label="Colours" className="grid grid-cols-3 gap-6">
+        <Example label="Colours" className="grid gap-6 sm:grid-cols-3">
           <Sparkline data={received14} label="Delivered" color="var(--success)" height={32} />
           <Sparkline
             data={[...received14].reverse()}

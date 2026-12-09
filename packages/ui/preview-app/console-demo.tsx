@@ -1,5 +1,5 @@
 // The console shell built only from @haku/ui components, for checking them together in context.
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   RiAddLine,
   RiArrowRightSLine,
@@ -160,6 +160,8 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
 } from "@haku/ui/components/sidebar";
 import { Skeleton } from "@haku/ui/components/skeleton";
 import { StatusMark } from "@haku/ui/components/status-mark";
@@ -194,12 +196,36 @@ const nav = [
   { key: "settings", label: "Settings", icon: RiSettings3Line },
 ] as const;
 
+/** A sidebar entry that also closes the mobile sheet once you have gone where it points. */
+function NavButton({
+  active,
+  onSelect,
+  children,
+}: {
+  active: boolean;
+  onSelect: () => void;
+  children: React.ReactNode;
+}) {
+  const { setOpenMobile } = useSidebar();
+  return (
+    <SidebarMenuButton
+      isActive={active}
+      onClick={() => {
+        onSelect();
+        setOpenMobile(false);
+      }}
+    >
+      {children}
+    </SidebarMenuButton>
+  );
+}
+
 function Crumbs({ items }: { items: { label: string; go?: () => void }[] }) {
   return (
     <Breadcrumb>
       <BreadcrumbList>
         {items.map((c, i) => (
-          <span key={c.label} className="contents">
+          <Fragment key={c.label}>
             {i > 0 && <BreadcrumbSeparator />}
             <BreadcrumbItem>
               {c.go ? (
@@ -210,7 +236,7 @@ function Crumbs({ items }: { items: { label: string; go?: () => void }[] }) {
                 <span>{c.label}</span>
               )}
             </BreadcrumbItem>
-          </span>
+          </Fragment>
         ))}
       </BreadcrumbList>
     </Breadcrumb>
@@ -268,7 +294,7 @@ function SettingsGroup({
   return (
     <div className="flex flex-col gap-10">
       {divided && <Divider color="var(--foreground)" strength={0.35} decorative />}
-      <div className="grid grid-cols-[14rem_1fr] gap-8">
+      <div className="grid gap-8 md:grid-cols-[14rem_1fr]">
         <div className="flex flex-col gap-1">
           <Text variant="kicker" render={<h2 />}>
             {title}
@@ -446,10 +472,10 @@ export function ConsoleDemo() {
             <SidebarMenu>
               {nav.map((n) => (
                 <SidebarMenuItem key={n.key}>
-                  <SidebarMenuButton isActive={view === n.key} onClick={() => go(n.key)}>
+                  <NavButton active={view === n.key} onSelect={() => go(n.key)}>
                     <n.icon />
                     <span>{n.label}</span>
-                  </SidebarMenuButton>
+                  </NavButton>
                   {"count" in n && <SidebarMenuBadge>{n.count}</SidebarMenuBadge>}
                 </SidebarMenuItem>
               ))}
@@ -466,8 +492,11 @@ export function ConsoleDemo() {
         </SidebarFooter>
       </Sidebar>
 
-      <SidebarInset>
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-10 px-10 py-8">
+      <SidebarInset className="min-w-0">
+        <div className="flex h-12 items-center border-b border-border px-4 md:hidden">
+          <SidebarTrigger />
+        </div>
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-10 px-4 py-6 md:px-10 md:py-8">
           {view === "overview" && (
             <>
               <PageHeader>
@@ -494,12 +523,12 @@ export function ConsoleDemo() {
                 </PageHeaderRow>
               </PageHeader>
 
-              <Alert variant="destructive" className="py-4 pr-28!">
+              <Alert variant="destructive" className="py-4 pb-14 sm:pr-28! sm:pb-4">
                 <AlertTitle>example.com is missing its DMARC record</AlertTitle>
                 <AlertDescription>
                   Mail from this domain may land in spam until you add it.
                 </AlertDescription>
-                <AlertAction className="top-1/2 right-4 -translate-y-1/2">
+                <AlertAction className="top-auto right-4 bottom-4 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
                   <Button
                     variant="outline"
                     size="sm"
@@ -513,7 +542,7 @@ export function ConsoleDemo() {
                 </AlertAction>
               </Alert>
 
-              <div className="grid grid-cols-3 gap-4" aria-busy={loading}>
+              <div className="grid gap-4 sm:grid-cols-3" aria-busy={loading}>
                 <StatTile
                   key={range}
                   loading={loading}
@@ -563,7 +592,7 @@ export function ConsoleDemo() {
                 </Card>
               </Section>
 
-              <div className="grid grid-cols-2 gap-8" aria-busy={loading}>
+              <div className="grid gap-8 lg:grid-cols-2" aria-busy={loading}>
                 <Section title="Setup" hint={`${done} of ${setupSteps.length} steps done`}>
                   <Card className="gap-4 px-5 py-5">
                     {loading ? (
@@ -647,7 +676,7 @@ export function ConsoleDemo() {
                   </PageHeaderActions>
                 </PageHeaderRow>
               </PageHeader>
-              <Ledger columns="1fr 9rem 6rem 6rem 1rem">
+              <Ledger columns="1fr 9rem 6rem 6rem 1rem" minWidth="42rem">
                 <LedgerHeader>
                   <span>Domain</span>
                   <span>Status</span>
@@ -862,7 +891,7 @@ export function ConsoleDemo() {
                 </Empty>
               ) : (
                 <>
-                  <Ledger columns="1fr 6rem 7rem 5rem">
+                  <Ledger columns="1fr 6rem 7rem 5rem" minWidth="38rem">
                     <LedgerHeader>
                       <span>Address</span>
                       <span>Size</span>
@@ -952,7 +981,7 @@ export function ConsoleDemo() {
                 </>
               )}
               <Section title="Instance support">
-                <Empty className="flex-row gap-10 border border-dashed border-border p-8 text-left">
+                <Empty className="flex-col gap-6 border border-dashed border-border p-6 text-left sm:flex-row sm:gap-10 sm:p-8">
                   <EmptyArt>{MAILBOX}</EmptyArt>
                   <div className="flex flex-col items-start gap-3">
                     <EmptyHeader className="items-start">
@@ -987,7 +1016,7 @@ export function ConsoleDemo() {
                 </PageHeaderRow>
               </PageHeader>
               <ScrollArea aria-label="Mail" className="max-h-80 border border-border">
-                <Ledger columns="14rem 1fr 4rem" className="border-0">
+                <Ledger columns="14rem 1fr 4rem" minWidth="38rem" className="border-0">
                   <LedgerHeader>
                     <span>From</span>
                     <span>Subject</span>

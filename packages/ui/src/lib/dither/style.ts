@@ -9,7 +9,7 @@ import type { DitherColor, DitherColorName } from "@haku/ui/lib/dither/tokens";
 /**
  * The style kit: fill variants, bloom and the default series palette.
  * Everything here is pure and server-safe. The SVG pieces that use it
- * (`FillPattern`, `BloomGroup`, `Bloom`) live in `pattern.tsx`.
+ * (`FillPattern`) live in `fill.tsx`.
  */
 
 /**
@@ -252,22 +252,6 @@ export const BLOOM_LEVELS = {
 } as const satisfies Record<Exclude<Bloom, "off">, { blur: number; strength: number }>;
 
 /**
- * Styles for a bloom layer: a blurred, translucent copy of a fill drawn
- * behind it. `--dither-bloom` scales the strength per theme (1 in dark,
- * lower in light, where glows turn muddy). `undefined` when off.
- */
-export const bloomLayerStyle = (bloom: Bloom): CSSProperties | undefined => {
-  if (bloom === "off") {
-    return undefined;
-  }
-  const { blur, strength } = BLOOM_LEVELS[bloom];
-  return {
-    filter: `blur(${blur}px)`,
-    opacity: `calc(var(--dither-bloom, 1) * ${strength})`,
-  };
-};
-
-/**
  * A CSS `filter` that glows around an element in `color`, for DOM pieces
  * (buttons, bars) where a copy of the fill is not handy. `undefined` when off.
  */
@@ -279,10 +263,4 @@ export const bloomFilter = (color: DitherColor, bloom: Bloom): string | undefine
   const tint = (share: number) =>
     `color-mix(in oklab, ${cssColor(color)} calc(var(--dither-bloom, 1) * ${Math.round(share * 100)}%), transparent)`;
   return `drop-shadow(0 0 ${Math.round(blur / 3)}px ${tint(strength * 1.4)}) drop-shadow(0 0 ${blur}px ${tint(strength)})`;
-};
-
-/** `{ filter }` for `bloomFilter`, ready to spread into `style`. */
-export const bloomStyle = (color: DitherColor, bloom: Bloom): CSSProperties => {
-  const filter = bloomFilter(color, bloom);
-  return filter === undefined ? {} : { filter };
 };

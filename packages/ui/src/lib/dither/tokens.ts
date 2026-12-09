@@ -1,5 +1,3 @@
-export type Rgba = readonly [number, number, number, number];
-
 /**
  * The named colours of the dithercn palette. `ink` is the theme's own
  * `--dither-ink`; the others are `--dither-color-<name>` from the
@@ -54,12 +52,6 @@ export const DITHER_COLORS = {
  */
 // oxlint-disable-next-line typescript/ban-types -- `string & {}` keeps editor autocomplete for the names.
 export type DitherColor = DitherColorName | (string & {});
-
-/** Colours from tone 0 (paper) to tone 1 (ink). At least two. */
-export type DitherPalette = readonly [DitherColor, DitherColor, ...DitherColor[]];
-
-/** Paper to ink, from the `dither-tokens` CSS variables. */
-export const DEFAULT_PALETTE = ["--dither-paper", "--dither-ink"] as const satisfies DitherPalette;
 
 const isColorName = (value: string): value is DitherColorName =>
   Object.hasOwn(DITHER_COLORS, value);

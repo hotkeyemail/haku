@@ -1,30 +1,70 @@
+import { Children, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 
 /**
  * Text-row table. Every row is a grid with the same `columns` template; the first track is the
- * caret, shown on the selected row.
+ * caret, shown on the selected row. Below `minWidth` the ledger scrolls sideways instead of
+ * squeezing its columns.
  */
 function Ledger({
   columns,
+  minWidth = "32rem",
   className,
   style,
+  ref,
+  tabIndex,
   ...props
-}: React.ComponentProps<"div"> & { columns: string }) {
+}: React.ComponentProps<"div"> & { columns: string; minWidth?: string }) {
+  const own = useRef<HTMLDivElement | null>(null);
+  const [scrolls, setScrolls] = useState(false);
+
+  // A region that scrolls sideways must be reachable from the keyboard.
+  useEffect(() => {
+    const el = own.current;
+    if (!el) return;
+    const check = () => setScrolls(el.scrollWidth > el.clientWidth);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <div
+      ref={(node) => {
+        own.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      }}
       data-slot="ledger"
       role="grid"
-      className={cn("border border-border text-sm lit-edge", className)}
-      style={{ ["--ledger-cols" as string]: `0.75rem ${columns}`, ...style }}
+      tabIndex={tabIndex ?? (scrolls ? 0 : undefined)}
+      className={cn(
+        "overflow-x-auto border border-border text-sm lit-edge focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
+        className,
+      )}
+      style={{
+        ["--ledger-cols" as string]: `0.75rem ${columns}`,
+        ["--ledger-min" as string]: minWidth,
+        ...style,
+      }}
       {...props}
     />
   );
 }
 
 const row =
-  "grid grid-cols-(--ledger-cols) items-center gap-4 border-b border-border px-5 last:border-b-0";
+  "grid min-w-(--ledger-min) grid-cols-(--ledger-cols) items-center gap-4 border-b border-border px-5 last:border-b-0";
 
 function LedgerHeader({ className, children, ...props }: React.ComponentProps<"div">) {
+  // Header cells are plain elements in the markup; give each its column-header role.
+  const cells = Children.map(children, (child) =>
+    isValidElement<{ role?: string; children?: React.ReactNode }>(child)
+      ? child.props.children === undefined
+        ? cloneElement(child, { "aria-hidden": true } as object)
+        : cloneElement(child, { role: child.props.role ?? "columnheader" })
+      : child,
+  );
   return (
     <div
       data-slot="ledger-header"
@@ -32,8 +72,8 @@ function LedgerHeader({ className, children, ...props }: React.ComponentProps<"d
       className={cn(row, "py-2.5 text-xs text-muted-foreground", className)}
       {...props}
     >
-      <span />
-      {children}
+      <span aria-hidden />
+      {cells}
     </div>
   );
 }
@@ -84,6 +124,7 @@ function LedgerActions({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="ledger-actions"
+      role="gridcell"
       className={cn(
         "flex justify-end gap-1.5 opacity-40 transition-opacity group-hover/ledger-row:opacity-100 group-focus-within/ledger-row:opacity-100 group-data-selected/ledger-row:opacity-100",
         className,

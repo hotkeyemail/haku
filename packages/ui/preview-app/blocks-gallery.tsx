@@ -16,7 +16,7 @@ const imp = (names: string, file: string) => `import { ${names} } from "@haku/ui
 
 export function BlocksGallery() {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-16 px-10 py-10 text-sm">
+    <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 text-sm sm:px-10 sm:py-10">
       <Doc
         name="Message viewer"
         use="Read one message: the headers, who authenticated it, the body as text, HTML or raw source, and its attachments. HTML mail is untrusted, so it renders in a sandboxed frame with no scripts and no remote content."
@@ -35,7 +35,7 @@ export function BlocksGallery() {
         use="Lead an overview with one figure: what it counts, the value, how it changed and, if useful, its trend. It is a Card, so tiles sit in a grid."
         imports={[imp("StatTile", "stat-tile")]}
       >
-        <Example label="Change, trend and small print" className="grid grid-cols-3 gap-4">
+        <Example label="Change, trend and small print" className="grid gap-4 sm:grid-cols-3">
           <StatTile
             label="Received today"
             value="1,284"
@@ -58,7 +58,10 @@ export function BlocksGallery() {
             descriptionTone="warning"
           />
         </Example>
-        <Example label="Kicker label, extra content and loading" className="grid grid-cols-3 gap-4">
+        <Example
+          label="Kicker label, extra content and loading"
+          className="grid gap-4 sm:grid-cols-3"
+        >
           <StatTile label="Storage" kicker value="1.4 GB">
             <ProgressBar label="Storage used" hideLabel value={14} color="var(--foreground)" />
           </StatTile>
