@@ -135,7 +135,7 @@ The detail for each rule is in the [TypeScript standards](docs/typescript.md).
 The detail for each rule is in the [design guide](docs/design.md) and the [TypeScript standards](docs/typescript.md#user-interfaces).
 
 - **Every visible string goes through `Text`.** Enforced by: oxlint (`better-tailwindcss/no-restricted-classes`).
-- **Only theme values.** No arbitrary values, raw palette colours, `rounded-*` or `shadow-*`, and spacing only on the scale. Enforced by: oxlint (`better-tailwindcss`).
+- **Only theme values.** No arbitrary values, raw palette colours, `rounded-*` or `shadow-*`, spacing only on the scale, and whole sizing steps. Enforced by: oxlint (`better-tailwindcss`).
 - **Only classes that exist.** Enforced by: oxlint (`better-tailwindcss/no-unknown-classes`).
 - **Headings have a level.** Enforced by: the type check.
 - **Interfaces are accessible.** Enforced by: oxlint (`jsx-a11y`), and review.

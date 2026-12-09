@@ -55,8 +55,7 @@ function Ledger({
   );
 }
 
-const row =
-  "grid min-w-(--ledger-min) grid-cols-(--ledger-cols) items-center gap-4 border-b border-border px-4 last:border-b-0";
+const row = cn("ledger-grid grid items-center gap-4 border-b border-border px-4 last:border-b-0");
 
 function LedgerHeader({ className, children, ...props }: React.ComponentProps<"div">) {
   // Header cells are plain elements in the markup; give each its column-header role.

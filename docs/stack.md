@@ -60,6 +60,8 @@ Once a workspace exists, its manifest is the source of truth for versions. This 
 | Package management | bun workspaces | Direction |
 | Formatting | oxfmt | Direction |
 | Linting | oxlint with type-aware rules, and `@effect/tsgo` | Direction |
+| Class linting | `eslint-plugin-better-tailwindcss` 4.12.0 (exact), loaded by oxlint 1.96.0 as a JS plugin | Candidate; oxlint's `jsPlugins` support is alpha and not subject to semver, so plugin and oxlint are upgraded together ([research](research/tailwind-design-lint.md)) |
+| UI tests | Vitest 5.1.2, `@testing-library/react` 16.3.3 with `@testing-library/dom` 10.4.2, and jsdom 31.0.1, in `packages/ui` | Candidate; they check `Text` and run the lint over fixtures |
 
 Constraints:
 
@@ -67,6 +69,7 @@ Constraints:
 - Zod is never imported by Haku code ([ADR 0001](adr/0001-effect-for-the-control-plane.md)).
 - The CLI is TypeScript so it shares the generated SDK with the console instead of keeping a second API client.
 - A plain bun workspace is enough; no build orchestrator.
+- `packages/ui` pins oxlint, `eslint-plugin-better-tailwindcss` and its test tools exactly. The lint fixtures in `packages/ui/test` fail the build if an upgrade silently disables a rule.
 
 ## Mail engine
 

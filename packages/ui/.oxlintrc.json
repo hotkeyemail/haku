@@ -1,7 +1,13 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y"],
-  "jsPlugins": ["eslint-plugin-better-tailwindcss"],
+  "jsPlugins": [
+    "eslint-plugin-better-tailwindcss",
+    {
+      "name": "scoped-classes",
+      "specifier": "./lint-scoped-classes.js"
+    }
+  ],
   "settings": {
     "better-tailwindcss": {
       "entryPoint": "src/styles/globals.css"
@@ -18,24 +24,39 @@
             "message": "No arbitrary values. Use a theme token, or a named token for a recurring value (docs/design.md#tokens)."
           },
           {
-            "pattern": "(?:^|:)!?[a-z-]+-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3}|black|white)(?:/\\d+)?$",
+            "pattern": "(?:^|:)!?[a-z-]+-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3}|black|white)(?:/\\d+)?!?$",
             "message": "No raw palette colours. Use a colour token such as text-muted-foreground or bg-card."
           },
           {
-            "pattern": "(?:^|:)!?-?rounded(?:-|$)",
+            "pattern": "(?:^|:)!?-?rounded(?:-|!?$)",
             "message": "Corners are square: the theme has no rounded-* utilities."
           },
           {
-            "pattern": "(?:^|:)!?-?(?:inset-|drop-|text-)?shadow(?:-|$)",
+            "pattern": "(?:^|:)!?-?(?:inset-|drop-|text-)?shadow(?:-|!?$)",
             "message": "No shadows. Separate things with a border."
           },
           {
-            "pattern": "(?:^|:)!?-?(?:p[xytblrse]?|m[xytblrse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?)-(?!(?:0|0\\.5|1|1\\.5|2|3|4|6|8|10|12|16)$)\\d+(?:\\.\\d+)?$",
+            "pattern": "(?:^|:)!?-?(?:p[xytblrse]?|m[xytblrse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?)-(?!(?:0|0\\.5|1|1\\.5|2|3|4|6|8|10|12|16)!?$)\\d+(?:\\.\\d+)?!?$",
             "message": "Off-scale spacing step. Padding, margin, gap, space and inset use 0, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 10, 12 or 16."
           },
           {
-            "pattern": "(?:^|:)!?-?text-(?!(?:left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$)",
+            "pattern": "(?:^|:)!?-?(?:w|h|size|min-w|min-h|max-w|max-h|svg)-\\d+\\.\\d+!?$",
+            "message": "Sizing uses integer steps. Use the next whole step, or w-px / h-px for a 1px hairline."
+          }
+        ]
+      }
+    ],
+    "scoped-classes/no-restricted-classes": [
+      "error",
+      {
+        "restrict": [
+          {
+            "pattern": "(?:^|:)!?-?text-(?!(?:left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)!?$)",
             "message": "Text size and colour are set by <Text> only. Use <Text variant size tone>."
+          },
+          {
+            "pattern": "(?:^|:)!?-?fg-",
+            "message": "Text colour is set by <Text tone>. fg-* is for library components only (docs/design.md#type)."
           }
         ]
       }
@@ -73,38 +94,39 @@
     "jsx-a11y/role-has-required-aria-props": "error",
     "jsx-a11y/role-supports-aria-props": "error",
     "jsx-a11y/scope": "error",
-    "jsx-a11y/tabindex-no-positive": "error"
+    "jsx-a11y/tabindex-no-positive": "error",
+    "jsx-a11y/prefer-tag-over-role": "error"
   },
   "overrides": [
     {
-      "files": ["src/components/text.tsx"],
+      "files": ["src/components/**"],
       "rules": {
-        "better-tailwindcss/no-unknown-classes": "error",
-        "better-tailwindcss/no-restricted-classes": [
+        "scoped-classes/no-restricted-classes": [
           "error",
           {
             "restrict": [
               {
-                "pattern": "\\[[^\\[\\]]*\\](?!:)|\\(--",
-                "message": "No arbitrary values. Use a theme token, or a named token for a recurring value (docs/design.md#tokens)."
-              },
-              {
-                "pattern": "(?:^|:)!?[a-z-]+-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d{2,3}|black|white)(?:/\\d+)?$",
-                "message": "No raw palette colours. Use a colour token such as text-muted-foreground or bg-card."
-              },
-              {
-                "pattern": "(?:^|:)!?-?rounded(?:-|$)",
-                "message": "Corners are square: the theme has no rounded-* utilities."
-              },
-              {
-                "pattern": "(?:^|:)!?-?(?:inset-|drop-|text-)?shadow(?:-|$)",
-                "message": "No shadows. Separate things with a border."
-              },
-              {
-                "pattern": "(?:^|:)!?-?(?:p[xytblrse]?|m[xytblrse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?)-(?!(?:0|0\\.5|1|1\\.5|2|3|4|6|8|10|12|16)$)\\d+(?:\\.\\d+)?$",
-                "message": "Off-scale spacing step. Padding, margin, gap, space and inset use 0, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 10, 12 or 16."
+                "pattern": "(?:^|:)!?-?text-(?!(?:left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)!?$)",
+                "message": "Text size and colour are set by <Text> only. Use <Text variant size tone>."
               }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/components/text.tsx"],
+      "rules": {
+        "scoped-classes/no-restricted-classes": "off"
+      }
+    },
+    {
+      "files": ["preview-app/**"],
+      "rules": {
+        "better-tailwindcss/no-unknown-classes": [
+          "error",
+          {
+            "entryPoint": "preview-app/preview.css"
           }
         ]
       }

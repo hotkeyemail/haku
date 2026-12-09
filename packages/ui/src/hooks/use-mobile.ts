@@ -8,6 +8,10 @@ function subscribe(onChange: () => void) {
   return () => mql.removeEventListener("change", onChange);
 }
 
+/**
+ * True while the viewport is narrower than the mobile breakpoint (768px). Reads `false` during
+ * server rendering, then follows the window.
+ */
 export function useIsMobile() {
   return React.useSyncExternalStore(
     subscribe,

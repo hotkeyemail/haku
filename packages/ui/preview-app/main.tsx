@@ -69,62 +69,38 @@ function App() {
   return (
     <TooltipProvider>
       <Toaster theme={dark ? "dark" : "light"} position="bottom-left" />
-      <Text
-        render={
-          <div className="sticky top-0 z-40 flex h-10 items-center gap-1 border-b border-border bg-background px-4" />
-        }
-        size="xs"
-      >
+      <div className="sticky top-0 z-40 flex h-10 items-center gap-1 border-b border-border bg-background px-4">
         {PAGES.map((p) => (
           <button
             key={p}
             onClick={() => setPage(p)}
             aria-current={page === p ? "page" : undefined}
             data-active={page === p || undefined}
-            className="group/nav px-3 py-1 hover:bg-muted/60 aria-[current=page]:bg-muted dark:aria-[current=page]:bg-muted/60"
+            className="nav-link px-3 py-1 hover:bg-muted/60 aria-[current=page]:bg-muted dark:aria-[current=page]:bg-muted/60"
           >
-            <Text
-              render={
-                <span className="capitalize group-hover/nav:fg-foreground group-data-active/nav:fg-foreground" />
-              }
-              size="xs"
-              tone="muted"
-            >
+            <Text render={<span className="capitalize" />} size="xs" tone="muted">
               {p}
             </Text>
           </button>
         ))}
-        <Text
-          render={
-            <button
-              aria-label="Toggle theme"
-              onClick={() => setDark(!dark)}
-              className="ml-auto p-1 hover:fg-foreground"
-            />
-          }
-          size="xs"
-          tone="muted"
+        <button
+          aria-label="Toggle theme"
+          onClick={() => setDark(!dark)}
+          className="nav-link ml-auto p-1"
         >
-          <RiContrast2Line className="size-4" />
-        </Text>
-      </Text>
+          <Text render={<span className="inline-flex" />} size="xs" tone="muted">
+            <RiContrast2Line className="size-4" />
+          </Text>
+        </button>
+      </div>
 
       {page === "console" ? (
         <ConsoleDemo />
       ) : (
-        <Text
-          render={<div className="grid min-h-stage grid-cols-1 bg-background md:grid-cols-nav" />}
-          size="sm"
-          tone="foreground"
-        >
-          <Text
-            render={
-              <aside
-                aria-label="Sections"
-                className="sticky top-10 z-30 flex gap-0.5 overflow-x-auto border-b border-border bg-background p-2 md:h-stage md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
-              />
-            }
-            size="xs"
+        <div className="grid min-h-stage grid-cols-1 bg-background md:grid-cols-nav">
+          <aside
+            aria-label="Sections"
+            className="sticky top-10 z-30 flex gap-0.5 overflow-x-auto border-b border-border bg-background p-2 md:h-stage md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
           >
             {list.map((s, n) => (
               <a
@@ -143,15 +119,9 @@ function App() {
                 }}
                 aria-current={active === slug(s) ? "location" : undefined}
                 data-active={active === slug(s) || undefined}
-                className="group/link flex shrink-0 gap-3 px-2 py-1.5 whitespace-nowrap"
+                className="nav-link flex shrink-0 gap-3 px-2 py-1.5 whitespace-nowrap"
               >
-                <Text
-                  render={
-                    <span className="flex gap-3 group-hover/link:fg-foreground group-data-active/link:fg-foreground" />
-                  }
-                  size="xs"
-                  tone="muted"
-                >
+                <Text render={<span className="flex gap-3" />} size="xs" tone="muted">
                   <span className="w-2 shrink-0">{active === slug(s) ? "›" : ""}</span>
                   <Text render={<span className="tabular-nums" />} size="xs" tone="muted">
                     {String(n + 1).padStart(2, "0")}
@@ -160,11 +130,11 @@ function App() {
                 </Text>
               </a>
             ))}
-          </Text>
+          </aside>
           <main className="min-w-0">
             {page === "blocks" ? <BlocksGallery /> : <ComponentsGallery />}
           </main>
-        </Text>
+        </div>
       )}
     </TooltipProvider>
   );

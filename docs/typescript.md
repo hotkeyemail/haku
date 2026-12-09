@@ -135,7 +135,7 @@ These rules apply to every Haku interface: the console, the marketing site and a
 - **Inside a component, compose `textVariants`,** never raw `text-*` classes. Only the `Text` module writes size and colour classes.
 - **Join class names with `cn`.**
 - **Build on Base UI** for behaviour and accessibility, and restyle in place.
-- **Use theme values only.** The lint rejects arbitrary values, raw palette colours, `rounded-*`, `shadow-*`, spacing off the scale and unknown classes.
+- **Use theme values only.** The lint rejects arbitrary values, raw palette colours, `rounded-*`, `shadow-*`, spacing off the scale, fractional sizing steps and unknown classes, with or without a Tailwind `!` modifier. Outside `packages/ui/src/components` it also rejects `fg-*`: an app colours text and icons with `<Text tone>`.
 - **Suppress a rule only on one line, with the reason:**
 
 ```tsx
@@ -143,7 +143,7 @@ These rules apply to every Haku interface: the console, the marketing site and a
 <iframe className="w-[640px]" />
 ```
 
-Enforced by: oxlint (`better-tailwindcss/no-unknown-classes`, `better-tailwindcss/no-restricted-classes`, `jsx-a11y`), the type check for `level`, and review.
+Enforced by: oxlint (`better-tailwindcss/no-unknown-classes`, `better-tailwindcss/no-restricted-classes`, `jsx-a11y`), run over `src`, the playground and the tests of `packages/ui`, the type check for `level`, and review.
 
 ---
 

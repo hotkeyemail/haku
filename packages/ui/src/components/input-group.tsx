@@ -50,8 +50,10 @@ const inputGroupAddonVariants = cva(
  * the field is already reachable with the keyboard, so the addon takes no role or key handler.
  */
 function focusControl(event: MouseEvent) {
-  if ((event.target as HTMLElement).closest("button")) return;
-  (event.currentTarget as HTMLElement).parentElement?.querySelector("input")?.focus();
+  const { target, currentTarget } = event;
+  if (target instanceof Element && target.closest("button")) return;
+  if (currentTarget instanceof Element)
+    currentTarget.parentElement?.querySelector("input")?.focus();
 }
 
 function InputGroupAddon({
@@ -87,7 +89,7 @@ function InputGroupAddon({
 const inputGroupButtonVariants = cva([textVariants({ size: "xs" }), "flex items-center gap-2"], {
   variants: {
     size: {
-      xs: "h-6 gap-1 px-1.5 svg-3.5",
+      xs: "h-6 gap-1 px-1.5 svg-3",
       sm: "gap-1",
       "icon-xs": "size-6 p-0 has-[>svg]:p-0",
       "icon-sm": "size-7 p-0 has-[>svg]:p-0",

@@ -64,6 +64,7 @@ const defaultSize: Record<TextVariant, TextSize> = {
   stat: "xl",
 };
 
+/** The level of the document outline a heading sits at: 1 renders `<h1>`, 6 renders `<h6>`. */
 type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 type TextVariantProps = Omit<VariantProps<typeof textVariants>, "variant">;
 type SpanProps = useRender.ComponentProps<"span">;
@@ -86,6 +87,10 @@ function defaultTag(variant: TextVariant, level: HeadingLevel | undefined) {
   return "span";
 }
 
+/**
+ * Every visible string. `variant` is the role (it picks the default element), `size` and `tone`
+ * adjust it, and `render` replaces the element. `heading` and `kicker` require a `level`.
+ */
 function Text({ variant, level, size, tone, className, render, ...props }: TextProps) {
   const role = variant ?? "body";
   return useRender({
