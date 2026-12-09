@@ -20,6 +20,22 @@ async fn dot_lines_are_stuffed_without_changing_prepared_bytes() {
 }
 
 #[tokio::test]
+async fn crlf_split_across_reads_still_stuffs_the_next_line() {
+    let (mut receiver, mut sender) = tokio::io::duplex(1024);
+    let mut message = b"a\r".as_slice().chain(b"\n.b\r\n".as_slice());
+    write_data(&mut message, &mut sender, || async { true })
+        .await
+        .expect("valid DATA is written");
+    drop(sender);
+    let mut wire = Vec::new();
+    receiver
+        .read_to_end(&mut wire)
+        .await
+        .expect("receiver reads DATA");
+    assert_eq!(wire, b"a\r\n..b\r\n.\r\n");
+}
+
+#[tokio::test]
 async fn missing_final_crlf_never_releases_the_terminator() {
     let (mut receiver, mut sender) = tokio::io::duplex(1024);
     let result = write_data(&mut &b"body"[..], &mut sender, || async { true }).await;
