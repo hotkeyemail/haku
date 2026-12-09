@@ -79,10 +79,6 @@ const GLOBAL_IPV4_EXCEPTIONS: &[Prefix4] = &[
     // PCP and TURN anycast.
     Prefix4::new(Ipv4Addr::new(192, 0, 0, 9), 32),
     Prefix4::new(Ipv4Addr::new(192, 0, 0, 10), 32),
-    // AS112 and AMT.
-    Prefix4::new(Ipv4Addr::new(192, 31, 196, 0), 24),
-    Prefix4::new(Ipv4Addr::new(192, 52, 193, 0), 24),
-    Prefix4::new(Ipv4Addr::new(192, 175, 48, 0), 24),
 ];
 
 /// The only IPv6 block IANA assigns as global unicast (IPv6 Address Space registry).

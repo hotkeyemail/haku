@@ -740,8 +740,8 @@ async fn an_ipv4_mapped_address_follows_the_ipv4_family_setting() -> TestResult 
 
 #[tokio::test]
 async fn globally_reachable_exceptions_inside_special_blocks_are_accepted() -> TestResult {
-    // Catches: registry-listed reachable addresses inside a non-global block being excluded,
-    // such as PCP anycast in the IETF block or AS112 in documentation space.
+    // Catches: addresses the registry marks reachable being excluded, whether inside a
+    // non-global block, such as PCP anycast, or listed on their own, such as AS112.
     let reachable = [
         "192.0.0.9",
         "192.0.0.10",
