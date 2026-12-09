@@ -198,7 +198,10 @@ impl KeyEncryptionKey {
     ///
     /// Returns an error unless the text is exactly 64 hexadecimal digits.
     pub fn from_hex(text: &str) -> Result<Self, InvalidKeyEncryptionKey> {
-        if text.len() != 2 * KEY_ENCRYPTION_KEY_LENGTH || !text.is_ascii() {
+        // Checked up front because integer parsing below would also accept a leading `+`.
+        if text.len() != 2 * KEY_ENCRYPTION_KEY_LENGTH
+            || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
             return Err(InvalidKeyEncryptionKey);
         }
         let mut bytes = [0; KEY_ENCRYPTION_KEY_LENGTH];
@@ -756,6 +759,9 @@ mod tests {
         assert!(KeyEncryptionKey::from_hex(&KEY_HEX[1..]).is_err());
         assert!(KeyEncryptionKey::from_hex(&format!("{KEY_HEX}00")).is_err());
         assert!(KeyEncryptionKey::from_hex(&KEY_HEX.replacen('0', "g", 1)).is_err());
+        // Integer parsing accepts a sign, which is not a hexadecimal digit.
+        assert!(KeyEncryptionKey::from_hex(&format!("+a{}", &KEY_HEX[2..])).is_err());
+        assert!(KeyEncryptionKey::from_hex(&"+a".repeat(32)).is_err());
     }
 
     #[test]
