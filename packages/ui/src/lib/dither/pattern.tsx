@@ -1,3 +1,4 @@
+// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 import { getThresholdMap } from "@haku/ui/lib/dither/matrices";
 import type { DitherMatrix } from "@haku/ui/lib/dither/matrices";
 import { cssColor } from "@haku/ui/lib/dither/tokens";

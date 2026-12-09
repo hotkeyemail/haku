@@ -1,3 +1,4 @@
+// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 import type { ComponentProps, CSSProperties } from "react";
 
 import { cssColor, ditherMask, fillStyle } from "@haku/ui/lib/dither";
