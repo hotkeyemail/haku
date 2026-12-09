@@ -32,6 +32,51 @@ bun run dev                   # playground: ?page=components, ?page=blocks or ?p
 
 Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn's variables.
 
+## Vocabulary
+
+- **Component:** one primitive, such as a button, a field or a ledger. It lives in `packages/ui/src/components/`.
+- **Block:** a piece of product UI composed from components, with a shape of its own. Blocks are reference code, not part of the package ([Blocks](#blocks)).
+- **Variant:** a named look of one component, chosen with the `variant` prop (`outline`, `destructive`).
+- **Tone:** the meaning a colour carries, chosen with the `tone` prop of `Text` (muted, success, warning, error, info).
+- **Primary action:** the one thing a view most wants the user to do. It gets the one filled `default` button; everything else is `outline`.
+
+## Tokens
+
+Every value comes from the theme in `src/styles/globals.css`. Nothing is written as a raw value in a component.
+
+### Colour
+
+Both themes define the same names, so use the token and never a palette colour. Dark is the main theme.
+
+| Token | Meaning |
+| --- | --- |
+| `background`, `foreground` | The page and its default text. |
+| `card`, `popover` (and `-foreground`) | Raised surfaces: panels, menus, dialogs. |
+| `primary` (and `-foreground`) | The one solid action and the strongest text. |
+| `secondary`, `muted`, `accent` (and `-foreground`) | Quiet fills for hover, selection and low-emphasis areas. `muted-foreground` is secondary text. |
+| `destructive` | Error and irreversible actions. |
+| `success`, `warning`, `info` | State, with `destructive`. Colour only carries meaning. |
+| `border`, `input`, `ring` | Dividers and panel edges, control borders, the focus ring. |
+| `chart-1` to `chart-5` | Chart series, from strongest to weakest. |
+| `sidebar-*` | The console shell: background, text, accent, border and ring. |
+| `glow`, `glow-k` | Strength of the rare glow, per theme. Not a colour. |
+
+### Radius and shadow
+
+Corners are square: `--radius` is `0` and the theme has no `rounded-*` utilities. There are no shadows; separate things with a border. The only glow is the rare one named in [Feel](#feel), and it comes from utilities (`status-glow`, `lit-edge`, `glow-hover`), never from `shadow-*`.
+
+### Type
+
+CommitMono is the only typeface. There are five text sizes: `xs`, `sm`, `base`, `lg` and `2xl`. `Text` writes them; no other file does.
+
+### Spacing
+
+Padding, margin, gap, space and inset use these steps and no others: 0, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 10, 12 and 16. Spacing stays numeric (`p-4`, not `p-md`).
+
+### Sizing
+
+Width, height, `size` and max and min sizes take any integer step (`w-72`, `size-5`), or a fraction or `full`. Never an arbitrary value such as `w-[13px]`. A value that recurs becomes a named theme token. A value set by an outside constraint, or a 1px hairline, may be written with a lint suppression that gives the reason.
+
 ## Components
 
 | Component | Use |
@@ -41,7 +86,7 @@ Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn'
 | `Status` | A resource's state: a square glowing dot and a label. The dot does not pulse. Based on the Kibo UI registry (`@kibo-ui`). |
 | `Badge` | A short label, 24px tall like `Status`, which is built on it. |
 | `Alert` | A notice with a `StatusGlyph` mark by variant: `info`, `success`, `warning`, `destructive`, or `default` (neutral `[·]`). Every alert shows its `StatusGlyph`; there is no custom icon. Add `AlertAction` for a button. |
-| `Text` | Every piece of text goes through it: `variant` for the role (body, muted, label, heading, kicker, code, caption, stat), a fixed `size` scale and a `tone`. Other components use `textVariants`, so text classes are not written by hand. |
+| `Text` | Every visible string goes through it. `variant` is the role: `heading` and `kicker` require a `level` from 1 to 6 and render `<h1>` to `<h6>`; `body` and `muted` render `<p>`; `code` renders `<code>`; `label`, `caption` and `stat` render `<span>`. `render` replaces the element, as on every Base UI component; there is no `as`. `size` and `tone` adjust the role. Layout classes such as `truncate`, `tabular-nums` and alignment are still allowed on it. Other components build their text from `textVariants`, so text classes are not written by hand. |
 | `StatusGlyph` | The one set of bracketed state marks, shared by `Toast`, `Alert` and `StatusMark`: `[✓]` success, `[×]` error, `[!]` warning, `[i]` info, `[·]` neutral, and a `Spinner` in brackets for loading. |
 | `StatusMark` | A state inline in text or a row: a `StatusGlyph` (`[✓]`, `[×]`, `[i]`, or the spinner while pending) and a word. |
 | `Spinner` | Braille spinner for work in progress. Holds still under reduced motion. |
@@ -75,13 +120,159 @@ Keyboard use stays ordinary: ⌘K, arrow keys, Enter and Esc. The console never 
 
 ## Blocks
 
-A component is one primitive: a button, a field, a ledger. A block is a piece of product UI composed from components, with a shape of its own: it takes data, not just children, and it would be rebuilt by hand in several places if it were not shared. Blocks live in `src/blocks/`, import from `@haku/ui/blocks/*` (shadcn's `blocks` alias in `components.json`) and are documented on `?page=blocks`. A block may use components and other blocks; a component never imports a block.
+A component is one primitive: a button, a field, a ledger. A block is a piece of product UI composed from components, with a shape of its own: it takes data, not just children.
+
+Blocks are reference code. They live in the playground, `packages/ui/preview-app/blocks/`, and are shown on `?page=blocks`. The package does not export them. Copy one into the app and adapt it; never import it. A component never depends on a block.
 
 | Block | Use |
 | --- | --- |
-| `StatTile` | A headline figure on an overview, built on `Card`: sentence-case label (or `kicker`), `Text` `stat` value, a signed delta (`+12%`) coloured good or bad (`deltaGood` flips it for bounces), an optional `Sparkline`, small print and `children` (such as a `ProgressBar`). `loading` shows skeletons of the same size. Use it instead of hand-built stat cards. |
-| `MessageViewer` | The mail reader, composed from other components: subject, a key/value block of the headers (From, To, Cc, Date, Message-ID), SPF, DKIM and DMARC as `StatusGlyph` marks, a `Collapsible` of raw headers, then `Tabs` for Text, HTML and Raw (in a `ScrollArea` with a `CodeBlock`), and the attachments. HTML mail is untrusted: it renders in an `iframe` with `sandbox=""` (no scripts, forms, popups or same-origin) and a Content-Security-Policy that blocks every request except `data:` images, so tracking pixels never load. |
+| `StatTile` | A headline figure on an overview, built on `Card`: sentence-case label (or `kicker`), `Text` `stat` value, a signed delta (`+12%`) coloured good or bad (`deltaGood` flips it for bounces), an optional `Sparkline`, small print and `children` (such as a `ProgressBar`). `loading` shows skeletons of the same size. |
+| `MessageViewer` | The mail reader, composed from other components: subject, a key/value block of the headers (From, To, Cc, Date, Message-ID), SPF, DKIM and DMARC as `StatusGlyph` marks, a `Collapsible` of raw headers, then `Tabs` for Text, HTML and Raw (in a `ScrollArea` with a `CodeBlock`), and the attachments. HTML mail is untrusted: it renders in an `iframe` with `sandbox=""` (no scripts, forms, popups or same-origin) and a Content-Security-Policy that blocks every request except `data:` images, so tracking pixels never load. Keep both when you copy it. |
+
+## Accessibility
+
+- One `h1` per page, from `PageHeader`. Headings never skip a level.
+- An icon-only button has an accessible name (`aria-label`).
+- Colour is never the only carrier of meaning: pair it with a word or a `StatusGlyph`.
+- Focus is always visible. Keep the `ring` outline.
+- Motion respects `prefers-reduced-motion`. Give any new animation a fallback.
+- Text meets WCAG AA contrast in both themes.
+- Everything is reachable and usable by keyboard.
+
+Enforced by: `jsx-a11y` in the lint, the `level` type on `Text`, and review. An automated axe check of the playground is [#142](https://github.com/hotkeyemail/haku/issues/142).
+
+## Mistakes to avoid
+
+Each item shows the mistake, then the fix.
+
+**Hand-styled text.** Use `Text` for every visible string.
+
+```tsx
+// Wrong
+<p className="text-sm text-muted-foreground">Sent 2 minutes ago</p>
+// Right
+<Text variant="muted" size="sm">Sent 2 minutes ago</Text>
+```
+
+**Heading without a level.** A heading needs a `level`; the type check fails without one.
+
+```tsx
+// Wrong
+<Text variant="heading">Domains</Text>
+// Right
+<Text variant="heading" level={2}>Domains</Text>
+```
+
+**More than one filled button in a view.** One `default` button is the primary action. The rest are `outline`.
+
+```tsx
+// Wrong
+<Button>Add domain</Button><Button>Export</Button>
+// Right
+<Button>Add domain</Button><Button variant="outline">Export</Button>
+```
+
+**Ad-hoc copy buttons.** Use `CopyField` for a value and `CodeBlock` for source.
+
+```tsx
+// Wrong
+<code>{host}</code><Button onClick={() => navigator.clipboard.writeText(host)}>Copy</Button>
+// Right
+<CopyField label="SMTP host" value={host} />
+```
+
+**Ad-hoc status icons or dots.** Use `StatusGlyph`, `StatusMark` or `Status`.
+
+```tsx
+// Wrong
+<span className="size-2 bg-green-500" /> Verified
+// Right
+<Status variant="success">Verified</Status>
+```
+
+**`Table` for an ordinary list.** `Ledger` is the default list. `Table` is for dense data.
+
+```tsx
+// Wrong
+<Table>{mailAccounts.map(/* rows */)}</Table>
+// Right
+<Ledger>{mailAccounts.map(/* rows */)}</Ledger>
+```
+
+**`Dialog` for a destructive confirmation.** Use `AlertDialog`.
+
+```tsx
+// Wrong
+<Dialog>Delete this domain?</Dialog>
+// Right
+<AlertDialog>{/* destructive action, outline cancel */}</AlertDialog>
+```
+
+**Custom alert icons.** An `Alert` shows its `StatusGlyph`.
+
+```tsx
+// Wrong
+<Alert variant="warning"><AlertIcon /></Alert>
+// Right
+<Alert variant="warning">Check your DNS records.</Alert>
+```
+
+**Hard-coded colours, shadows and rounded corners.** Use tokens, borders and square corners.
+
+```tsx
+// Wrong
+<div className="rounded-lg bg-zinc-900 shadow-md" />
+// Right
+<div className="border bg-card" />
+```
+
+**Arbitrary or off-scale values.** Stay on the scale.
+
+```tsx
+// Wrong
+<div className="p-2.5 w-[13px]" />
+// Right
+<div className="p-3 w-4" />
+```
+
+**Animation without a reduced-motion fallback.**
+
+```tsx
+// Wrong
+<div className="animate-pulse" />
+// Right
+<div className="motion-safe:animate-pulse" />
+```
+
+**`ghost` or `secondary` buttons, or a toggle group.** They do not exist. Use `outline`; for several on/off choices use `Checkbox` or `Switch`.
+
+```tsx
+// Wrong
+<Button variant="ghost">Cancel</Button>
+// Right
+<Button variant="outline">Cancel</Button>
+```
+
+**Uppercase outside `kicker`, and Title Case labels.**
+
+```tsx
+// Wrong
+<Button>ADD DOMAIN</Button><Tab>Mail Accounts</Tab>
+// Right
+<Button>Add domain</Button><Tab>Mail accounts</Tab>
+```
+
+**A shadcn component left unstyled, or overwriting a Haku one.** After `bunx shadcn add`, restyle the file to these rules. If it would overwrite an existing component, keep ours.
+
+**HTML mail rendered outside the sandbox.** Mail is untrusted. Render it only in the `MessageViewer` pattern: a sandboxed `iframe` with a strict Content-Security-Policy.
+
+```tsx
+// Wrong
+<div dangerouslySetInnerHTML={{ __html: message.html }} />
+// Right
+<iframe sandbox="" srcDoc={withCsp(message.html)} title="Message body" />
+```
 
 ## Not yet decided
 
-Open design questions are on the [roadmap](roadmap.md#console-design).
+Open design questions are on [#58](https://github.com/hotkeyemail/haku/issues/58). Light mode's own colour pass is noted there too.
