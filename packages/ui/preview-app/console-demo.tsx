@@ -4,6 +4,8 @@ import {
   RiAddLine,
   RiArrowRightSLine,
   RiExpandUpDownLine,
+  RiFilter3Line,
+  RiInboxLine,
   RiDashboardLine,
   RiDeleteBinLine,
   RiFileCopyLine,
@@ -58,10 +60,42 @@ import { RadioGroup, RadioGroupItem } from "@haku/ui/components/radio-group";
 import { SegmentedControl } from "@haku/ui/components/segmented-control";
 import { Step, Steps } from "@haku/ui/components/steps";
 import { Button } from "@haku/ui/components/button";
+import { BarChart } from "@haku/ui/components/bar-chart";
 import { Card } from "@haku/ui/components/card";
+import { Checkbox } from "@haku/ui/components/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@haku/ui/components/collapsible";
+import { MessageViewer } from "@haku/ui/blocks/message-viewer";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverFooter,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@haku/ui/components/popover";
+import { ScrollArea } from "@haku/ui/components/scroll-area";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@haku/ui/components/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@haku/ui/components/sheet";
+import { StatTile } from "@haku/ui/blocks/stat-tile";
 import { Divider } from "@haku/ui/components/divider";
 import { ProgressBar } from "@haku/ui/components/progress-bar";
-import { Sparkline } from "@haku/ui/components/sparkline";
 import { Checklist, ChecklistItem } from "@haku/ui/components/checklist";
 import {
   CommandDialog,
@@ -136,23 +170,27 @@ import {
   allActivity,
   domainNames,
   domains,
+  mail,
   MAILBOX,
   ranges,
   settings,
   setupSteps,
   stateWord,
   type RangeKey,
+  volume,
+  volumeSeries,
 } from "./demo-data";
 
 const ACCOUNT_PAGE_SIZE = 8;
 
-type View = "overview" | "domains" | "accounts" | "settings";
+type View = "overview" | "domains" | "accounts" | "mail" | "settings";
 const instances = ["main", "support"] as const;
 type Instance = (typeof instances)[number];
 const nav = [
   { key: "overview", label: "Overview", icon: RiDashboardLine },
   { key: "domains", label: "Domains", icon: RiGlobalLine, count: domains.length },
   { key: "accounts", label: "Mail accounts", icon: RiMailLine, count: accounts.length },
+  { key: "mail", label: "Mail", icon: RiInboxLine, count: mail.length },
   { key: "settings", label: "Settings", icon: RiSettings3Line },
 ] as const;
 
@@ -291,6 +329,9 @@ export function ConsoleDemo() {
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [newDomain, setNewDomain] = useState<string | null>(null);
+  const [filterDomain, setFilterDomain] = useState<string>("all");
+  const [neverOnly, setNeverOnly] = useState(false);
+  const [openMail, setOpenMail] = useState<string | null>(null);
   const loading = useLoading(instance);
 
   const go = (v: View) => {
@@ -300,12 +341,19 @@ export function ConsoleDemo() {
     setAccountPage(1);
   };
   const domain = dom === null ? null : domains[dom];
-  const pageCount = Math.ceil(accounts.length / ACCOUNT_PAGE_SIZE);
-  const pageAccounts = accounts.slice(
+  const filtered = accounts.filter(
+    (a) =>
+      (filterDomain === "all" || a.address.endsWith(`@${filterDomain}`)) &&
+      (!neverOnly || a.last === "never"),
+  );
+  const filterCount = (filterDomain === "all" ? 0 : 1) + (neverOnly ? 1 : 0);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / ACCOUNT_PAGE_SIZE));
+  const pageAccounts = filtered.slice(
     (accountPage - 1) * ACCOUNT_PAGE_SIZE,
     accountPage * ACCOUNT_PAGE_SIZE,
   );
   const stat = ranges[range];
+  const message = mail.find((m) => m.id === openMail) ?? null;
 
   const done = setupSteps.filter((s) => s.done).length;
 
@@ -466,51 +514,54 @@ export function ConsoleDemo() {
               </Alert>
 
               <div className="grid grid-cols-3 gap-4" aria-busy={loading}>
-                {loading ? (
-                  [0, 1, 2].map((i) => (
-                    <Card key={i} className="gap-3 px-5 py-5">
-                      <Skeleton shape="text" lines={1} className="w-24" />
-                      <Skeleton className="h-8 w-28" />
-                      <Skeleton className="h-4 w-full" />
-                    </Card>
-                  ))
-                ) : (
-                  <>
-                    <Card className="gap-2 px-5 py-5">
-                      <Text variant="caption">{stat.title}</Text>
-                      <Text variant="stat">{stat.total}</Text>
-                      <Sparkline
-                        key={range}
-                        data={stat.data}
-                        label={stat.label}
-                        color="var(--foreground)"
-                        height={32}
-                      />
-                      <Text variant="caption">{stat.delta}</Text>
-                    </Card>
-                    <Card className="gap-2 px-5 py-5">
-                      <Text variant="caption">Mail accounts</Text>
-                      <Text variant="stat">{accounts.length}</Text>
-                      <Text variant="caption" tone="warning">
-                        1 never signed in
-                      </Text>
-                    </Card>
-                    <Card className="gap-2 px-5 py-5">
-                      <Text variant="caption">Storage</Text>
-                      <Text variant="stat">1.4 GB</Text>
-                      <ProgressBar
-                        label="Storage used"
-                        hideLabel
-                        value={1.4}
-                        max={10}
-                        valueText="1.4 of 10 GB"
-                        color="var(--foreground)"
-                      />
-                      <Text variant="caption">1.4 of 10 GB</Text>
-                    </Card>
-                  </>
-                )}
+                <StatTile
+                  key={range}
+                  loading={loading}
+                  label={stat.title}
+                  value={stat.total}
+                  trend={stat.data}
+                  trendLabel={stat.label}
+                  delta={stat.delta}
+                  deltaLabel={stat.deltaLabel}
+                />
+                <StatTile
+                  loading={loading}
+                  label="Mail accounts"
+                  value={accounts.length}
+                  description="1 never signed in"
+                  descriptionTone="warning"
+                />
+                <StatTile
+                  loading={loading}
+                  label="Storage"
+                  value="1.4 GB"
+                  description="1.4 of 10 GB"
+                >
+                  <ProgressBar
+                    label="Storage used"
+                    hideLabel
+                    value={1.4}
+                    max={10}
+                    valueText="1.4 of 10 GB"
+                    color="var(--foreground)"
+                  />
+                </StatTile>
               </div>
+
+              <Section title="Mail volume" hint="Delivered, deferred and bounced">
+                <Card className="gap-3 px-5 py-5" aria-busy={loading}>
+                  {loading ? (
+                    <Skeleton className="h-48 w-full" />
+                  ) : (
+                    <BarChart
+                      key={range}
+                      label={`Mail volume, ${stat.label.split(", ").at(-1) ?? range}`}
+                      series={volumeSeries}
+                      data={volume[range]}
+                    />
+                  )}
+                </Card>
+              </Section>
 
               <div className="grid grid-cols-2 gap-8" aria-busy={loading}>
                 <Section title="Setup" hint={`${done} of ${setupSteps.length} steps done`}>
@@ -711,6 +762,73 @@ export function ConsoleDemo() {
                     </PageHeaderDescription>
                   </div>
                   <PageHeaderActions>
+                    <Popover>
+                      <PopoverTrigger render={<Button variant="outline" />}>
+                        <RiFilter3Line data-icon="inline-start" />
+                        Filter{filterCount > 0 ? ` (${filterCount})` : ""}
+                      </PopoverTrigger>
+                      <PopoverContent align="end">
+                        <PopoverHeader>
+                          <PopoverTitle>Filter mail accounts</PopoverTitle>
+                          <PopoverDescription>
+                            {filtered.length} of {accounts.length} shown.
+                          </PopoverDescription>
+                        </PopoverHeader>
+                        <Field>
+                          <FieldLabel id="filter-domain-label">Domain</FieldLabel>
+                          <Select
+                            items={[
+                              { value: "all", label: "All domains" },
+                              ...domains.map((d) => ({ value: d.name, label: d.name })),
+                            ]}
+                            value={filterDomain}
+                            onValueChange={(v) => {
+                              setFilterDomain(v ?? "all");
+                              setAccountPage(1);
+                              setSel(0);
+                            }}
+                          >
+                            <SelectTrigger aria-labelledby="filter-domain-label" className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectItem value="all">All domains</SelectItem>
+                              {domains.map((d) => (
+                                <SelectItem key={d.name} value={d.name}>
+                                  {d.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                        <Field orientation="horizontal">
+                          <Checkbox
+                            id="filter-never"
+                            checked={neverOnly}
+                            onCheckedChange={(c) => {
+                              setNeverOnly(c === true);
+                              setAccountPage(1);
+                              setSel(0);
+                            }}
+                          />
+                          <FieldLabel htmlFor="filter-never">Never signed in</FieldLabel>
+                        </Field>
+                        <PopoverFooter>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={filterCount === 0}
+                            onClick={() => {
+                              setFilterDomain("all");
+                              setNeverOnly(false);
+                              setAccountPage(1);
+                            }}
+                          >
+                            Clear
+                          </Button>
+                        </PopoverFooter>
+                      </PopoverContent>
+                    </Popover>
                     <Button onClick={() => setCreating(true)}>
                       <RiAddLine data-icon="inline-start" />
                       Create mail account
@@ -718,89 +836,121 @@ export function ConsoleDemo() {
                   </PageHeaderActions>
                 </PageHeaderRow>
               </PageHeader>
-              <Ledger columns="1fr 6rem 7rem 5rem">
-                <LedgerHeader>
-                  <span>Address</span>
-                  <span>Size</span>
-                  <span>Last sign-in</span>
-                  <span />
-                </LedgerHeader>
-                {pageAccounts.map((a, i) => (
-                  <LedgerRow key={a.address} selected={i === sel} onMouseEnter={() => setSel(i)}>
-                    <LedgerCell>{a.address}</LedgerCell>
-                    <LedgerCell className="text-muted-foreground">{a.size}</LedgerCell>
-                    <LedgerCell
-                      className={a.last === "never" ? "text-warning" : "text-muted-foreground"}
-                    >
-                      {a.last}
-                    </LedgerCell>
-                    <LedgerActions>
-                      <Button
-                        variant="outline"
-                        size="icon-sm"
-                        aria-label="Copy address"
-                        onClick={() => toast.success("Copied address")}
-                      >
-                        <RiFileCopyLine />
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        size="icon-sm"
-                        aria-label={`Delete ${a.address}`}
-                        onClick={() => setDeleting(a.address)}
-                      >
-                        <RiDeleteBinLine />
-                      </Button>
-                    </LedgerActions>
-                  </LedgerRow>
-                ))}
-              </Ledger>
-              <Pagination>
-                <PaginationSummary
-                  page={accountPage}
-                  pageSize={ACCOUNT_PAGE_SIZE}
-                  total={accounts.length}
-                  noun="mail accounts"
-                />
-                <PaginationContent>
-                  <PaginationItem>
-                    <PaginationPrevious
-                      disabled={accountPage === 1}
+              {filtered.length === 0 ? (
+                <Empty className="border border-dashed border-border p-8">
+                  <EmptyArt variant="search" />
+                  <EmptyHeader>
+                    <EmptyTitle>No mail accounts match</EmptyTitle>
+                    <EmptyDescription>
+                      Nothing fits the current filter. Clear it to see all {accounts.length} mail
+                      accounts.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <Button
+                      variant="outline"
                       onClick={() => {
-                        setAccountPage(accountPage - 1);
+                        setFilterDomain("all");
+                        setNeverOnly(false);
+                        setAccountPage(1);
                         setSel(0);
                       }}
+                    >
+                      Clear filter
+                    </Button>
+                  </EmptyContent>
+                </Empty>
+              ) : (
+                <>
+                  <Ledger columns="1fr 6rem 7rem 5rem">
+                    <LedgerHeader>
+                      <span>Address</span>
+                      <span>Size</span>
+                      <span>Last sign-in</span>
+                      <span />
+                    </LedgerHeader>
+                    {pageAccounts.map((a, i) => (
+                      <LedgerRow
+                        key={a.address}
+                        selected={i === sel}
+                        onMouseEnter={() => setSel(i)}
+                      >
+                        <LedgerCell>{a.address}</LedgerCell>
+                        <LedgerCell className="text-muted-foreground">{a.size}</LedgerCell>
+                        <LedgerCell
+                          className={a.last === "never" ? "text-warning" : "text-muted-foreground"}
+                        >
+                          {a.last}
+                        </LedgerCell>
+                        <LedgerActions>
+                          <Button
+                            variant="outline"
+                            size="icon-sm"
+                            aria-label="Copy address"
+                            onClick={() => toast.success("Copied address")}
+                          >
+                            <RiFileCopyLine />
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="icon-sm"
+                            aria-label={`Delete ${a.address}`}
+                            onClick={() => setDeleting(a.address)}
+                          >
+                            <RiDeleteBinLine />
+                          </Button>
+                        </LedgerActions>
+                      </LedgerRow>
+                    ))}
+                  </Ledger>
+                  <Pagination>
+                    <PaginationSummary
+                      page={accountPage}
+                      pageSize={ACCOUNT_PAGE_SIZE}
+                      total={filtered.length}
+                      noun="mail accounts"
                     />
-                  </PaginationItem>
-                  {paginationRange(accountPage, pageCount).map((p, i) => (
-                    <PaginationItem key={p === "ellipsis" ? `gap-${i}` : p}>
-                      {p === "ellipsis" ? (
-                        <PaginationEllipsis />
-                      ) : (
-                        <PaginationLink
-                          isActive={p === accountPage}
-                          aria-label={`Page ${p}`}
+                    <PaginationContent>
+                      <PaginationItem>
+                        <PaginationPrevious
+                          disabled={accountPage === 1}
                           onClick={() => {
-                            setAccountPage(p);
+                            setAccountPage(accountPage - 1);
                             setSel(0);
                           }}
-                        >
-                          {p}
-                        </PaginationLink>
-                      )}
-                    </PaginationItem>
-                  ))}
-                  <PaginationItem>
-                    <PaginationNext
-                      disabled={accountPage === pageCount}
-                      onClick={() => {
-                        setAccountPage(accountPage + 1);
-                        setSel(0);
-                      }}
-                    />
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
+                        />
+                      </PaginationItem>
+                      {paginationRange(accountPage, pageCount).map((p, i) => (
+                        <PaginationItem key={p === "ellipsis" ? `gap-${i}` : p}>
+                          {p === "ellipsis" ? (
+                            <PaginationEllipsis />
+                          ) : (
+                            <PaginationLink
+                              isActive={p === accountPage}
+                              aria-label={`Page ${p}`}
+                              onClick={() => {
+                                setAccountPage(p);
+                                setSel(0);
+                              }}
+                            >
+                              {p}
+                            </PaginationLink>
+                          )}
+                        </PaginationItem>
+                      ))}
+                      <PaginationItem>
+                        <PaginationNext
+                          disabled={accountPage === pageCount}
+                          onClick={() => {
+                            setAccountPage(accountPage + 1);
+                            setSel(0);
+                          }}
+                        />
+                      </PaginationItem>
+                    </PaginationContent>
+                  </Pagination>
+                </>
+              )}
               <Section title="Instance support">
                 <Empty className="flex-row gap-10 border border-dashed border-border p-8 text-left">
                   <EmptyArt>{MAILBOX}</EmptyArt>
@@ -819,6 +969,53 @@ export function ConsoleDemo() {
                   </div>
                 </Empty>
               </Section>
+            </>
+          )}
+
+          {view === "mail" && (
+            <>
+              <PageHeader>
+                <Crumbs items={[{ label: instance }, { label: "Mail" }]} />
+                <PageHeaderRow>
+                  <div>
+                    <PageHeaderTitle>Mail</PageHeaderTitle>
+                    <PageHeaderDescription>
+                      What this instance received lately. Open a message to read it and see who
+                      authenticated it.
+                    </PageHeaderDescription>
+                  </div>
+                </PageHeaderRow>
+              </PageHeader>
+              <ScrollArea aria-label="Mail" className="max-h-80 border border-border">
+                <Ledger columns="14rem 1fr 4rem" className="border-0">
+                  <LedgerHeader>
+                    <span>From</span>
+                    <span>Subject</span>
+                    <span>At</span>
+                  </LedgerHeader>
+                  {mail.map((m, i) => (
+                    <LedgerRow
+                      key={m.id}
+                      selected={i === sel}
+                      onMouseEnter={() => setSel(i)}
+                      onClick={() => setOpenMail(m.id)}
+                    >
+                      <LedgerCell
+                        className={m.unread ? "text-foreground" : "text-muted-foreground"}
+                      >
+                        {m.from.replace(/ <.*>/, "")}
+                      </LedgerCell>
+                      <LedgerCell
+                        className={m.unread ? "text-foreground" : "text-muted-foreground"}
+                      >
+                        {m.subject}
+                      </LedgerCell>
+                      <LedgerCell className="text-muted-foreground">{m.at}</LedgerCell>
+                    </LedgerRow>
+                  ))}
+                </Ledger>
+              </ScrollArea>
+              <Hints keys={[["click", "read"]]} />
             </>
           )}
 
@@ -863,6 +1060,34 @@ export function ConsoleDemo() {
                   <CopyField label="API key" secret value="hk_live_4f9c2a71e8b34d05a6c1e7b9" />
                 </Card>
               </SettingsGroup>
+              <SettingsGroup
+                title="Advanced"
+                hint="Rarely needed. The defaults suit most instances."
+                divided
+              >
+                <Collapsible>
+                  <CollapsibleTrigger>Advanced settings</CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <Card className="mt-3 gap-5 px-5 py-5">
+                      <Field>
+                        <FieldLabel htmlFor="adv-retention">
+                          Keep deleted mail for (days)
+                        </FieldLabel>
+                        <Input id="adv-retention" inputMode="numeric" defaultValue="30" />
+                        <FieldDescription>After this it is removed for good.</FieldDescription>
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="adv-size">Largest message (MB)</FieldLabel>
+                        <Input id="adv-size" inputMode="numeric" defaultValue="25" />
+                      </Field>
+                      <Field orientation="horizontal">
+                        <Switch aria-label="Require TLS for incoming mail" defaultChecked />
+                        <FieldLabel>Require TLS for incoming mail</FieldLabel>
+                      </Field>
+                    </Card>
+                  </CollapsibleContent>
+                </Collapsible>
+              </SettingsGroup>
               <SettingsGroup title="Danger zone" hint="Actions that cannot be undone." divided>
                 <Card className="gap-0 border-destructive/50 py-0">
                   <div className="flex items-center justify-between gap-6 px-5 py-4">
@@ -882,6 +1107,18 @@ export function ConsoleDemo() {
           )}
         </div>
       </SidebarInset>
+
+      <Sheet open={message !== null} onOpenChange={(o) => !o && setOpenMail(null)}>
+        <SheetContent className="data-[side=right]:sm:max-w-2xl">
+          <SheetHeader>
+            <SheetTitle>Message</SheetTitle>
+            <SheetDescription>Received by {instance}.</SheetDescription>
+          </SheetHeader>
+          <ScrollArea aria-label="Message" className="flex-1">
+            <div className="px-6 pb-6">{message && <MessageViewer message={message} />}</div>
+          </ScrollArea>
+        </SheetContent>
+      </Sheet>
 
       <CommandDialog open={menu} onOpenChange={setMenu}>
         <CommandInput placeholder="Search or run a command" />

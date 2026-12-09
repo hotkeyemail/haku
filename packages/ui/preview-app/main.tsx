@@ -6,13 +6,16 @@ import { createRoot } from "react-dom/client";
 import { RiContrast2Line } from "@remixicon/react";
 import { Toaster } from "@haku/ui/components/sonner";
 import { TooltipProvider } from "@haku/ui/components/tooltip";
-import { ComponentsGallery, num, sections, slug } from "./components-gallery";
+import { ComponentsGallery, sections, slug } from "./components-gallery";
+import { BlocksGallery, blockSections } from "./blocks-gallery";
 import { ConsoleDemo } from "./console-demo";
 
-type Page = "components" | "console";
+type Page = "components" | "blocks" | "console";
+const PAGES = ["components", "blocks", "console"] as const;
 
 function initial(): Page {
-  return new URLSearchParams(location.search).get("page") === "console" ? "console" : "components";
+  const p = new URLSearchParams(location.search).get("page");
+  return PAGES.find((x) => x === p) ?? "components";
 }
 
 function App() {
@@ -23,12 +26,13 @@ function App() {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
-  const [active, setActive] = useState(() => location.hash.slice(1) || slug(sections[0]));
+  const list: readonly string[] = page === "blocks" ? blockSections : sections;
+  const [active, setActive] = useState(() => location.hash.slice(1) || slug(list[0] ?? ""));
 
   // Highlight the section nearest the top of the viewport, below the sticky top bar.
   useEffect(() => {
-    if (page !== "components") return;
-    const els = sections
+    if (page === "console") return;
+    const els = list
       .map((s) => document.getElementById(slug(s)))
       .filter((el): el is HTMLElement => el !== null);
     const visible = new Set<string>();
@@ -45,7 +49,7 @@ function App() {
     );
     els.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [page]);
+  }, [page, list]);
 
   useEffect(() => {
     const url = new URL(location.href);
@@ -57,7 +61,7 @@ function App() {
     <TooltipProvider>
       <Toaster theme={dark ? "dark" : "light"} position="bottom-left" />
       <div className="sticky top-0 z-40 flex h-10 items-center gap-1 border-b border-border bg-background px-4 text-xs">
-        {(["components", "console"] as const).map((p) => (
+        {PAGES.map((p) => (
           <button
             key={p}
             onClick={() => setPage(p)}
@@ -81,7 +85,7 @@ function App() {
       ) : (
         <div className="grid min-h-[calc(100dvh-2.5rem)] grid-cols-[14.5rem_1fr] bg-background text-foreground">
           <aside className="sticky top-10 flex h-[calc(100dvh-2.5rem)] flex-col gap-0.5 overflow-y-auto border-r border-border p-3 text-xs">
-            {sections.map((s) => (
+            {list.map((s, n) => (
               <a
                 key={s}
                 href={`#${slug(s)}`}
@@ -100,12 +104,14 @@ function App() {
                 className="flex gap-3 px-2 py-1.5 text-muted-foreground hover:text-foreground aria-[current=location]:text-foreground"
               >
                 <span className="w-2 shrink-0">{active === slug(s) ? "›" : ""}</span>
-                <span className="text-muted-foreground tabular-nums">{num(s)}</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {String(n + 1).padStart(2, "0")}
+                </span>
                 {s}
               </a>
             ))}
           </aside>
-          <ComponentsGallery />
+          {page === "blocks" ? <BlocksGallery /> : <ComponentsGallery />}
         </div>
       )}
     </TooltipProvider>

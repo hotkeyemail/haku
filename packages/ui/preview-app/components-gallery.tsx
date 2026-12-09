@@ -141,19 +141,49 @@ import { CopyField } from "@haku/ui/components/copy-field";
 import { RadioGroup, RadioGroupItem } from "@haku/ui/components/radio-group";
 import { SegmentedControl } from "@haku/ui/components/segmented-control";
 import { Step, Steps } from "@haku/ui/components/steps";
+import { BarChart } from "@haku/ui/components/bar-chart";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@haku/ui/components/collapsible";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverFooter,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@haku/ui/components/popover";
+import { ScrollArea } from "@haku/ui/components/scroll-area";
 import { ComboboxDemo, PagedLedgerDemo } from "./gallery-demos";
-import { accounts, domains, received14, stateWord } from "./demo-data";
+import {
+  accounts,
+  domains,
+  mail,
+  messages,
+  received14,
+  stateWord,
+  volume,
+  volumeSeries,
+} from "./demo-data";
+
+import { Example, makeDoc, numberOf } from "./gallery-kit";
+export { slug } from "./gallery-kit";
 
 export const sections = [
   "Alert",
   "Alert dialog",
   "Badge",
+  "Bar chart",
   "Breadcrumb",
   "Button",
   "Card",
   "Checkbox",
   "Checklist",
   "Code block",
+  "Collapsible",
   "Command",
   "Copy field",
   "Dialog",
@@ -165,8 +195,10 @@ export const sections = [
   "Ledger",
   "Page header",
   "Pagination",
+  "Popover",
   "Progress bar",
   "Radio group",
+  "Scroll area",
   "Segmented control",
   "Separator",
   "Sidebar",
@@ -183,73 +215,10 @@ export const sections = [
   "Tooltip",
 ] as const;
 
+const Doc = makeDoc(sections);
+
 /** Zero-padded position in `sections`: 01, 02, ... */
-export const num = (s: (typeof sections)[number]) =>
-  String(sections.indexOf(s) + 1).padStart(2, "0");
-
-export const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, "-");
-
-/** One documented component: name, when to use it, where to import it, then its examples. */
-function Doc({
-  name,
-  use,
-  imports,
-  children,
-}: {
-  name: (typeof sections)[number];
-  use: string;
-  imports: string[];
-  children: React.ReactNode;
-}) {
-  return (
-    <section
-      id={slug(name)}
-      className="flex scroll-mt-14 flex-col gap-6 border-t border-border pt-10"
-    >
-      <header className="flex flex-col gap-3">
-        <Text variant="kicker" size="sm" render={<h2 />} className="flex gap-3">
-          <Text variant="label" size="sm" className="tabular-nums">
-            {num(name)}
-          </Text>
-          {name}
-        </Text>
-        <Text variant="muted" render={<p />} className="max-w-xl">
-          {use}
-        </Text>
-        <div className="flex flex-col gap-1">
-          {imports.map((i) => (
-            <CodeBlock key={i} code={i} bare className="w-fit max-w-full" />
-          ))}
-        </div>
-      </header>
-      <div className="flex flex-col gap-6">{children}</div>
-    </section>
-  );
-}
-
-/** A labelled example inside a section. */
-function Example({
-  label,
-  children,
-  className,
-}: {
-  label: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <figure className="flex flex-col gap-2">
-      <Text variant="caption" render={<figcaption />}>
-        {label}
-      </Text>
-      <div
-        className={`border border-border p-6 ${className ?? "flex flex-wrap items-center gap-4"}`}
-      >
-        {children}
-      </div>
-    </figure>
-  );
-}
+export const num = (s: (typeof sections)[number]) => numberOf(sections, s);
 
 const imp = (names: string, file: string) =>
   `import { ${names} } from "@haku/ui/components/${file}"`;
@@ -395,6 +364,52 @@ export function ComponentsGallery() {
           <Badge>Default</Badge>
           <Badge variant="outline">Outline</Badge>
           <Badge variant="destructive">Destructive</Badge>
+        </Example>
+      </Doc>
+
+      <Doc
+        name="Bar chart"
+        use="Show how a count, such as mail, moves over time. Built on the shadcn chart (Recharts); bars are dither cells. Give several series to stack them, coloured with theme tokens. Hover a bar for its values; focus the chart and use the arrow keys."
+        imports={[
+          imp("BarChart", "bar-chart"),
+          imp(
+            "ChartContainer, ChartTooltip, ChartTooltipContent, ChartLegend, ChartLegendContent",
+            "chart",
+          ),
+        ]}
+      >
+        <Example label="Mail received per day, one series" className="block">
+          <BarChart
+            label="Mail received per day, last 7 days"
+            series={[{ key: "received", label: "Received", color: "var(--foreground)" }]}
+            data={volume["7d"].map((d) => ({
+              label: d.label,
+              values: { received: Object.values(d.values).reduce((a, b) => a + b, 0) },
+            }))}
+          />
+        </Example>
+        <Example label="Stacked by outcome, last 24 hours" className="block">
+          <BarChart
+            label="Mail volume per hour, last 24 hours"
+            series={volumeSeries}
+            data={volume["24h"]}
+          />
+        </Example>
+        <Example label="Textures: dotted and solid" className="grid grid-cols-2 gap-6">
+          <BarChart
+            label="Mail volume, last 7 days (dotted)"
+            series={volumeSeries}
+            data={volume["7d"]}
+            fill="dotted"
+            height={120}
+          />
+          <BarChart
+            label="Mail volume, last 7 days (solid)"
+            series={volumeSeries}
+            data={volume["7d"]}
+            fill="solid"
+            height={120}
+          />
         </Example>
       </Doc>
 
@@ -562,6 +577,37 @@ export function ComponentsGallery() {
         </Example>
         <Example label="Bare, for a one-line snippet" className="flex flex-col gap-4">
           <CodeBlock bare language="json" code={'{ "ttl": 3600 }'} />
+        </Example>
+      </Doc>
+
+      <Doc
+        name="Collapsible"
+        use="Hide detail most people do not need, such as advanced settings or raw headers. The trigger keeps its place; the panel opens under it."
+        imports={[imp("Collapsible, CollapsibleTrigger, CollapsibleContent", "collapsible")]}
+      >
+        <Example label="Closed by default" className="block">
+          <Collapsible>
+            <CollapsibleTrigger>Advanced settings</CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="mt-3 flex flex-col gap-1 border border-border px-4 py-3 text-xs">
+                <span>Retention: 365 days</span>
+                <span>Maximum message size: 25 MB</span>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        </Example>
+        <Example label="Open by default" className="block">
+          <Collapsible defaultOpen>
+            <CollapsibleTrigger>Raw headers</CollapsibleTrigger>
+            <CollapsibleContent>
+              <CodeBlock
+                className="mt-3"
+                language="text"
+                filename="Headers"
+                code={mail[0]?.raw.split("\n\n")[0] ?? ""}
+              />
+            </CollapsibleContent>
+          </Collapsible>
         </Example>
       </Doc>
 
@@ -930,6 +976,38 @@ export function ComponentsGallery() {
       </Doc>
 
       <Doc
+        name="Popover"
+        use="Hold a small form or a few controls next to the thing they change, such as the filter of a list. For a list of actions use Dropdown menu; for a question that blocks use Dialog."
+        imports={[
+          imp(
+            "Popover, PopoverTrigger, PopoverContent, PopoverHeader, PopoverTitle, PopoverDescription, PopoverFooter",
+            "popover",
+          ),
+        ]}
+      >
+        <Example label="A filter">
+          <Popover>
+            <PopoverTrigger render={<Button variant="outline" />}>Filter</PopoverTrigger>
+            <PopoverContent align="start">
+              <PopoverHeader>
+                <PopoverTitle>Filter mail accounts</PopoverTitle>
+                <PopoverDescription>Show only the accounts that match.</PopoverDescription>
+              </PopoverHeader>
+              <Field orientation="horizontal">
+                <Checkbox id="popover-never" />
+                <FieldLabel htmlFor="popover-never">Never signed in</FieldLabel>
+              </Field>
+              <PopoverFooter>
+                <Button variant="outline" size="sm">
+                  Clear
+                </Button>
+              </PopoverFooter>
+            </PopoverContent>
+          </Popover>
+        </Example>
+      </Doc>
+
+      <Doc
         name="Progress bar"
         use="Show how far a task has got, or how full something is, as a bar of dither cells. Use it for storage and setup; without a value a dithered band sweeps across the track, like Skeleton."
         imports={[imp("ProgressBar", "progress-bar")]}
@@ -991,6 +1069,45 @@ export function ComponentsGallery() {
               <FieldLabel htmlFor="radio-sso">Sign in with GitHub (not configured)</FieldLabel>
             </Field>
           </RadioGroup>
+        </Example>
+      </Doc>
+
+      <Doc
+        name="Scroll area"
+        use="Keep long content, such as a ledger or source, in a box of fixed height with a thin scrollbar in the theme's colours. Give it a height and an aria-label."
+        imports={[imp("ScrollArea", "scroll-area")]}
+      >
+        <Example label="A long ledger" className="block">
+          <ScrollArea aria-label="Mail" className="h-56 border border-border">
+            <Ledger columns="14rem 1fr 4rem" className="border-0 text-xs">
+              <LedgerHeader>
+                <span>From</span>
+                <span>Subject</span>
+                <span>At</span>
+              </LedgerHeader>
+              {messages.slice(0, 30).map((m) => (
+                <LedgerRow key={m.id}>
+                  <LedgerCell>{m.from}</LedgerCell>
+                  <LedgerCell>{m.subject}</LedgerCell>
+                  <LedgerCell className="text-muted-foreground">{m.at}</LedgerCell>
+                </LedgerRow>
+              ))}
+            </Ledger>
+          </ScrollArea>
+        </Example>
+        <Example label="Both directions" className="block">
+          <ScrollArea
+            aria-label="Wide content"
+            orientation="both"
+            className="h-32 border border-border"
+          >
+            <pre className="w-[90ch] px-4 py-3 text-xs">
+              {Array.from(
+                { length: 20 },
+                (_, i) => `${String(i + 1).padStart(2, "0")}  ${"mail ".repeat(24)}`,
+              ).join("\n")}
+            </pre>
+          </ScrollArea>
         </Example>
       </Doc>
 
@@ -1114,7 +1231,7 @@ export function ComponentsGallery() {
 
       <Doc
         name="Sparkline"
-        use="Show a trend in a stat card or table row, without axes. Hover or use the arrow keys to read a value."
+        use="Show a trend in a stat card or table row, without axes: a solid line over a dithered fill, built on the chart primitive. Set interactive to read a value on hover or with the arrow keys."
         imports={[imp("Sparkline", "sparkline")]}
       >
         <Example label="Mail received over 14 days" className="block max-w-sm">
@@ -1123,6 +1240,8 @@ export function ComponentsGallery() {
             label="Mail received per day, last 14 days"
             color="var(--foreground)"
             height={40}
+            interactive
+            labels={received14.map((_, index) => `Day ${index + 1}`)}
           />
         </Example>
         <Example label="Colours" className="grid grid-cols-3 gap-6">

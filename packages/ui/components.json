@@ -12,6 +12,7 @@
   "iconLibrary": "remixicon",
   "aliases": {
     "components": "@haku/ui/components",
+    "blocks": "@haku/ui/blocks",
     "utils": "@haku/ui/lib/utils",
     "hooks": "@haku/ui/hooks",
     "lib": "@haku/ui/lib",
