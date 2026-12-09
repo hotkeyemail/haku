@@ -123,7 +123,7 @@ Enforced by: oxlint's `no-restricted-imports` for driver packages outside the da
 
 ## Server state lives in TanStack Query
 
-The console reads and changes data on the server through TanStack Query, never with `fetch` in a `useEffect`. A `useEffect` that fetches has no cache, no deduplication and no retry, and its failure is easily lost. Rules for local interface state are on the [roadmap](roadmap.md#product).
+The console reads and changes data on the server through TanStack Query, never with `fetch` in a `useEffect`. A `useEffect` that fetches has no cache, no deduplication and no retry, and its failure is easily lost. Rules for local interface state are deferred ([#132](https://github.com/hotkeyemail/haku/issues/132)).
 
 Enforced by: the `fetch` restriction above, and review.
 

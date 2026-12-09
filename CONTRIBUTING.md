@@ -53,7 +53,7 @@ Enforced by: commitlint, configured in [`.commitlintrc.json`](.commitlintrc.json
 
 Work happens on a branch named `<type>/<short-kebab-description>`, using the commit types, such as `feat/imap-idle` or `docs/coding-standards`. Nothing is committed to `main` directly.
 
-Enforced by: the pre-commit hook and the `conventions` workflow. While the repository is private, GitHub does not protect `main`, so nothing on GitHub stops a direct push ([roadmap](docs/roadmap.md#before-real-users)).
+Enforced by: the pre-commit hook and the `conventions` workflow. While the repository is private, GitHub does not protect `main`, so nothing on GitHub stops a direct push ([#72](https://github.com/hotkeyemail/haku/issues/72)).
 
 ## Checks
 
@@ -115,7 +115,7 @@ Each document answers one question, and each fact lives in the one document that
 | [Architecture](docs/architecture.md) | How Haku is shaped and how it behaves |
 | [Stack](docs/stack.md) | Which technologies, and how settled each choice is |
 | [ADRs](docs/adr/) | Why a hard-to-reverse decision was made |
-| [Roadmap](docs/roadmap.md) | What comes next, and every decision left for later |
+| [Issues](https://github.com/hotkeyemail/haku/issues) and [milestones](https://github.com/hotkeyemail/haku/milestones) | What comes next, and every decision left for later |
 | [Research](docs/research/) | Dated evidence behind a decision. The documents above override it |
 | [Agent configuration](docs/agents/) | How the agent skills use the issue tracker and its labels |
 
@@ -125,7 +125,7 @@ A pull request updates the document that owns what it changes:
 - A hard-to-reverse decision, made or reversed, gets an ADR.
 - A dependency added, replaced or changing status updates the stack.
 - A new term used in code is added to the glossary.
-- Work or a decision left for later is added to the roadmap. One the change settles is removed from it and recorded in the document that owns it.
+- Work or a decision left for later gets an issue, in its milestone when it is planned or labelled `deferred` when it waits for a need. A pull request that settles one closes it (`Closes #n`) and records the outcome in the document that owns it.
 - A new or renamed label updates the [triage labels](docs/agents/triage-labels.md) and the labels on GitHub together.
 
 `docs/agents/` holds only the configuration the agent skills need: [issue-tracker.md](docs/agents/issue-tracker.md) and [triage-labels.md](docs/agents/triage-labels.md). Both started from the `setup-matt-pocock-skills` skill and are edited by hand since; running that skill again rewrites them and the `## Agent skills` section of AGENTS.md, so review its diff. Anything else about the project goes in the document above that owns it, not in `docs/agents/`.
