@@ -17,8 +17,8 @@ const buttonVariants = cva(
           "text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:
           "bracket text-destructive [--bracket-idle:color-mix(in_oklch,var(--destructive)_50%,transparent)] [--bracket-hover:var(--destructive)]",
-        // Dotted underline at rest; on hover or focus the text is highlighted like a selection.
-        link: "text-primary underline decoration-dotted decoration-1 underline-offset-4 hover:bg-primary hover:text-primary-foreground hover:decoration-transparent focus-visible:bg-primary focus-visible:text-primary-foreground focus-visible:decoration-transparent",
+        // A text link: dotted underline, pointer cursor, nothing else.
+        link: "cursor-pointer text-primary underline decoration-dotted decoration-1 underline-offset-4",
       },
       size: {
         default: "h-9 gap-2 px-4 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",

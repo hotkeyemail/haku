@@ -3,8 +3,9 @@ import { cn } from "cn";
 
 /**
  * ASCII checkbox: [ ] and [x], with [-] for a mixed state. It is an input, so it shows it: a
- * pointer cursor, brackets that light up on hover and focus, and a faint x previewing the
- * result of a click. Checklist items are the read-only counterpart and look different.
+ * pointer cursor and brackets that light up on hover and focus. The mark sits in a fixed
+ * one-character cell, so the glyphs never move between states. Checklist items are the
+ * read-only counterpart and look different.
  */
 function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
   return (
@@ -23,11 +24,11 @@ function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
         [
       </span>
       <span aria-hidden className="relative inline-block w-[1ch] text-center">
-        <span className="absolute inset-0 opacity-0 transition-opacity group-not-data-disabled/checkbox:group-hover/checkbox:opacity-40 group-data-checked/checkbox:hidden group-data-indeterminate/checkbox:hidden motion-reduce:transition-none">
-          x
-        </span>
+        {/* An invisible x holds the cell open, so [ ] and [x] have the same box and baseline. */}
+        <span className="invisible">x</span>
         <CheckboxPrimitive.Indicator
           data-slot="checkbox-indicator"
+          className="absolute inset-0 text-center"
           render={(indicatorProps, state) => (
             <span {...indicatorProps}>{state.indeterminate ? "-" : "x"}</span>
           )}

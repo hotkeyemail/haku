@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCopy } from "@haku/ui/hooks/use-copy";
 import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { RiCheckLine, RiFileCopyLine } from "@remixicon/react";
@@ -53,7 +54,7 @@ export function CodeBlock({
 }: CodeBlockProps) {
   const source = code.replace(/\n$/, "");
   const [html, setHtml] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyText } = useCopy();
 
   useEffect(() => {
     if (language === "text") return;
@@ -77,18 +78,7 @@ export function CodeBlock({
     };
   }, [source, language]);
 
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(t);
-  }, [copied]);
-
-  const copy = () => {
-    navigator.clipboard.writeText(source).then(
-      () => setCopied(true),
-      () => setCopied(false),
-    );
-  };
+  const copy = () => void copyText(source);
 
   const body = cn(
     "overflow-x-auto bg-transparent px-4 py-3 text-xs leading-relaxed",
