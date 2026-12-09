@@ -135,8 +135,17 @@ impl Resolver for ScriptedDns {
 struct Always(usize);
 
 impl Source for Always {
-    fn below(&self, bound: usize) -> usize {
+    fn below(&self, bound: NonZeroUsize) -> usize {
         self.0 % bound
+    }
+}
+
+/// A random source that returns the scripted values in turn.
+struct Draws(Mutex<std::vec::IntoIter<usize>>);
+
+impl Source for Draws {
+    fn below(&self, bound: NonZeroUsize) -> usize {
+        lock(&self.0).next().unwrap_or_default() % bound
     }
 }
 
@@ -267,6 +276,40 @@ async fn equal_preference_mx_hosts_are_shuffled_within_their_preference() -> Tes
 
     assert_eq!(server_names(&in_order), ["x.test", "a.test", "b.test"]);
     assert_eq!(server_names(&swapped), ["x.test", "b.test", "a.test"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_order_of_equal_preference_hosts_comes_from_exactly_one_draw() -> TestResult {
+    // Catches: a biased shuffle, where some hosts are tried first more often than others.
+    // Three hosts take a draw below 3 then one below 2: six draws for six orders.
+    let mut orders = HashSet::new();
+    for first in 0..3 {
+        for second in 0..2 {
+            let dns = ScriptedDns::default();
+            dns.set_mx(
+                "example.test",
+                Ok(Answer::Records(vec![
+                    mx(10, "a.test"),
+                    mx(10, "b.test"),
+                    mx(10, "c.test"),
+                ])),
+            );
+            public_host(&dns, "a.test", "9.9.9.1");
+            public_host(&dns, "b.test", "9.9.9.2");
+            public_host(&dns, "c.test", "9.9.9.3");
+            let draws = Draws(Mutex::new(vec![first, second].into_iter()));
+
+            let candidates = Policy::new(dns, draws, Settings::default())
+                .candidates(&name("example.test")?)
+                .await
+                .map_err(|failure| failure.to_string())?;
+
+            orders.insert(server_names(&candidates));
+        }
+    }
+
+    assert_eq!(orders.len(), 6, "{orders:?}");
     Ok(())
 }
 

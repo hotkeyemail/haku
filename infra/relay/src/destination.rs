@@ -688,7 +688,7 @@ fn shuffle_equal_preferences(targets: &mut [(u16, DnsName)], random: &impl Sourc
 /// Fisher–Yates shuffle, drawing each index from the injected source.
 fn shuffle<T>(items: &mut [T], random: &impl Source) {
     for index in (1..items.len()).rev() {
-        items.swap(index, random.below(index + 1));
+        items.swap(index, random.below(NonZeroUsize::MIN.saturating_add(index)));
     }
 }
 
