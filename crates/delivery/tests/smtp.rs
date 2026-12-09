@@ -440,6 +440,44 @@ async fn rejects_a_trusted_certificate_for_the_wrong_name_in_both_modes() {
 }
 
 #[tokio::test]
+async fn encrypted_ehlo_rejection_is_a_permanent_connect_outcome_in_both_modes() {
+    for mode in [ExternalTls::Implicit, ExternalTls::StartTls] {
+        let (tls, roots) = tls();
+        let listener = listener().await;
+        let adapter = adapter(&listener, TLS_NAME, mode, roots);
+        let server = tokio::spawn(async move {
+            let mut stream = match mode {
+                ExternalTls::Implicit => implicit(listener, tls).await,
+                ExternalTls::StartTls => starttls(listener, tls).await,
+            };
+            expect_command(&mut stream, "EHLO haku.example.test\r\n").await;
+            reply(&mut stream, b"550 5.7.1 EHLO denied\r\n").await;
+            expect_closed(&mut stream).await;
+        });
+        let outcomes = attempt(
+            &adapter,
+            MESSAGE,
+            false,
+            1,
+            Box::new(unexpected_permission),
+            &CancellationToken::new(),
+        )
+        .await;
+        assert_eq!(
+            permanent(&outcomes[0]),
+            &DeliveryFailure {
+                stage: ReplyStage::Connect,
+                reason: DeliveryReason::Rejected,
+                smtp_code: Some(550),
+                enhanced_status: Some([5, 7, 1]),
+                smtp_reply_summary: Some("EHLO denied".to_owned()),
+            }
+        );
+        server.await.expect("scripted receiver");
+    }
+}
+
+#[tokio::test]
 async fn unsupported_auth_mechanisms_are_unavailable_without_an_auth_command() {
     let (tls, roots) = tls();
     let listener = listener().await;

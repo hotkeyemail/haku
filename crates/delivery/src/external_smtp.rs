@@ -177,7 +177,7 @@ impl ExternalSmtp {
         // RFC 3207 §4.2 discards all capabilities learned before the handshake.
         let mut capabilities = pre_handoff(
             cancellation,
-            ReplyStage::Tls,
+            ReplyStage::Connect,
             diagnostics,
             client.ehlo(self.endpoint.ehlo_name.as_ref()),
         )
