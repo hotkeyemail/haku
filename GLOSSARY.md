@@ -29,8 +29,16 @@ The managed deployment of Haku, operated by the Haku project.
 _Avoid_: SaaS, hosted Haku
 
 **Self-hosted Haku**:
-A deployment of Haku run by an operator on their own infrastructure, with the same **Mail Engine** as **Haku Cloud**.
+A deployment of Haku run by an **Administrator** on their own infrastructure, with the same **Mail Engine** as **Haku Cloud**.
 _Avoid_: On-premise, native deployment
+
+**Administrator**:
+The **User** who administers a **Self-hosted Haku** deployment, across all its **Organizations**.
+_Avoid_: Operator, superuser, root
+
+**Transactional Email**:
+Email the **Control Plane** sends to **Users**, such as sign-in links, over an SMTP server the deployment configures. It never passes through the **Relay Pool**.
+_Avoid_: Notification email, system mail
 
 ## Mail
 
@@ -43,6 +51,21 @@ _Avoid_: Account, user, mailbox
 
 **Message**:
 A single email held by a **Mail Account**, which keeps one identity while it is in one or more **Mailboxes**.
+
+**Submission**:
+An accepted request by a **Mail Account** to send an email to one or more envelope recipients.
+
+**Sending Connection**:
+A named way for **Worker** to hand off outbound mail, either an external SMTP provider or the Haku relay, declared in deployment configuration.
+_Avoid_: Smart host, transport, provider config
+
+**Sending Activation**:
+The record of which **Sending Connection** a **Domain** of an **Instance** sends through, changed only by a passing **Test Send**.
+_Avoid_: Active config, current relay
+
+**Test Send**:
+An **Administrator**'s check that a **Sending Connection** can hand off a **Message** from a **Mail Account** on a **Domain** to one explicit recipient. It is not a **Submission**.
+_Avoid_: Test Submission, probe
 
 **Thread**:
 The **Messages** of one **Mail Account** that belong to the same conversation.
@@ -79,7 +102,7 @@ Where an **Instance** keeps its **Message Objects**: a filesystem or S3-compatib
 _Avoid_: Blob store, object store
 
 **Message Object**:
-The raw stored bytes of one email, shared by the **Mail Accounts** of one **Instance** that received it.
+The raw stored bytes of one email. Copies within one **Instance** can refer to the same **Message Object**.
 _Avoid_: Blob (except in JMAP), raw message file
 
 **Delivery Fingerprint**:
