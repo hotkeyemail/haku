@@ -1,6 +1,6 @@
 # Mail protocol libraries for the Rust mail engine
 
-> Point-in-time evidence, not a decision. What Haku decided is in the [ADRs](../adr/), the [architecture](../architecture.md) and the [stack](../stack.md); what is still open is in the [roadmap](../roadmap.md).
+> Point-in-time evidence, not a decision. What Haku decided is in the [ADRs](../adr/), the [architecture](../architecture.md) and the [stack](../stack.md); what is still open is in the [issues](https://github.com/hotkeyemail/haku/issues).
 
 Research date: 2026-12-04. Scope: IMAP server protocol, SMTP server protocol, MIME / RFC 5322, SPF/DKIM/DMARC. Constraint: `crates/core` and `crates/protocol` have no Tokio, sockets or direct I/O and build for `wasm32-unknown-unknown` ([ADR 0004](../adr/0004-portable-mail-engine-core.md)).
 
@@ -233,3 +233,9 @@ Specs: SPF [RFC 7208](https://www.rfc-editor.org/rfc/rfc7208), DKIM [RFC 6376](h
 | Wasm authentication path differs from native (crypto and DNS backends) | Run the same test vectors on both |
 | A build that passes for wasm can still panic at runtime | Add a wasm runtime smoke test to CI, not only `cargo build` |
 | Parsing hostile input | Set size, depth and literal limits in our session layer; fuzz our wrappers |
+
+## Watching
+
+Outside changes that could reopen a decision. Re-check them when the related work starts.
+
+- **`smtp-proto`:** Stalwart moved it in-tree under AGPL, so the permissive crate may stop receiving fixes ([smtp-proto](#smtp-proto-standalone-crate)).

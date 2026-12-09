@@ -1,6 +1,6 @@
 # JMAP: reusable Rust code, specs, test suites and clients
 
-> Point-in-time evidence, not a decision. What Haku decided is in the [ADRs](../adr/), the [architecture](../architecture.md) and the [stack](../stack.md); what is still open is in the [roadmap](../roadmap.md).
+> Point-in-time evidence, not a decision. What Haku decided is in the [ADRs](../adr/), the [architecture](../architecture.md) and the [stack](../stack.md); what is still open is in the [issues](https://github.com/hotkeyemail/haku/issues).
 
 Research date: 2026-12-04. Scope: the JMAP part of the first milestone (core, reading and organising mail, push; submission later). Constraints: `crates/core` and `crates/protocol` have no Tokio, sockets or direct I/O and build for `wasm32-unknown-unknown` ([ADR 0004](../adr/0004-portable-mail-engine-core.md)); the data model follows JMAP ([ADR 0010](../adr/0010-jmap-shaped-mail-data-model.md)); writes are atomic batches ([ADR 0008](../adr/0008-instance-database-is-the-serialization-point.md)). MIME, IMAP, SMTP and mail authentication libraries are covered in [mail-protocol-libraries.md](mail-protocol-libraries.md) and not repeated.
 
@@ -173,7 +173,7 @@ Proposed design (my recommendation, to be prototyped with the ADR 0008 UID work)
 ### 2.6 Fit with the architecture
 
 - EventSource connections live on Edge; Compute publishes hints through PostgreSQL `NOTIFY` as for IMAP IDLE, and Edge reads current states through Compute. The same path serves both protocols. The event id should encode all subscribed type states.
-- **Gap:** PushSubscription means the server makes outbound HTTPS requests to client-chosen URLs, with retries, encryption and SSRF protection. The milestone ships no Worker, queue or outbox ([architecture](../roadmap.md#milestone-1-receive-mail)). Either defer PushSubscription (and state the non-compliance) or decide that Edge sends them best-effort. Push may be dropped by design (RFC 8620 §7), but verification and expiry still need durable state.
+- **Gap:** PushSubscription means the server makes outbound HTTPS requests to client-chosen URLs, with retries, encryption and SSRF protection. The milestone ships no Worker, queue or outbox ([roadmap](https://github.com/hotkeyemail/haku/blob/2cbd846/docs/roadmap.md#milestone-1-receive-mail)). Either defer PushSubscription (and state the non-compliance) or decide that Edge sends them best-effort. Push may be dropped by design (RFC 8620 §7), but verification and expiry still need durable state.
 - Upload and download must stream through Compute, since Edge has no access to message objects.
 
 ## 3. Conformance test suites
@@ -269,3 +269,10 @@ Also listed on [jmap.org](https://github.com/jmapio/jmap/blob/ae88831/software/s
 | Missing PushSubscription leaves the server non-compliant and poor on mobile | Decide the delivery owner early |
 | Basic authentication lingers | App passwords only, revocable, rate limited; keep Bearer in the design |
 | Drafts (PACC, OAuth profile, emailpush) change | Treat as optional layers; re-check before implementing |
+
+## 8. Watching
+
+Outside changes that could reopen a decision. Re-check them when the related work starts.
+
+- **Apple Mail:** an unverified report of JMAP push for IMAP accounts. If confirmed, OAuth, `JMAPACCESS` and push subscriptions matter sooner ([#120](https://github.com/hotkeyemail/haku/issues/120), [#123](https://github.com/hotkeyemail/haku/issues/123), [#116](https://github.com/hotkeyemail/haku/issues/116)).
+- **`jmap-test-suite`:** unlicensed and quiet since 2026-02 ([section 3](#3-conformance-test-suites)).

@@ -11,4 +11,4 @@ A JMAP web client is often served from a different origin than the deployment's 
 ## Consequences
 
 - Cookie-based sign-in can never be added to the JMAP endpoints without revisiting this decision.
-- When Bearer tokens arrive ([roadmap](../roadmap.md#mail-access)), they fit this policy unchanged.
+- When Bearer tokens arrive ([#120](https://github.com/hotkeyemail/haku/issues/120)), they fit this policy unchanged.

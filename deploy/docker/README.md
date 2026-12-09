@@ -76,7 +76,7 @@ callback tests.
 
 ## Outgoing mail (workaround)
 
-Haku Milestone 1 only receives mail; sending is implemented in Milestone 2.
+Haku Milestone 1 only receives mail; sending is planned for Milestone 3.
 To send mail from clients configured against Haku (Thunderbird, Apple Mail,
 aerc, meli, etc.), configure the client's outgoing SMTP server to an external
 provider such as Gmail, Fastmail, or a transactional email service. Use the

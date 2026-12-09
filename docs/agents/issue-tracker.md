@@ -18,6 +18,26 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 File issues only into `hotkeyemail/haku`. Before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner`; if it is anything else, stop and ask the user.
 
+## Deferred work and milestones
+
+Issues and milestones are the one list of what comes later. Documents link to the issue (`[#123](https://github.com/hotkeyemail/haku/issues/123)`) instead of keeping their own list.
+
+- **Planned work** goes in its milestone: `gh issue create --milestone "<title>" ...`. List them with `gh api repos/hotkeyemail/haku/milestones --jq '.[] | {number, title, open_issues}'`. A milestone's description holds its scope and what **done** means.
+- **Work left until a user, a client or a measurement asks for it** carries the `deferred` label and no milestone. Triage skips it. When the need appears, remove `deferred`, add `needs-triage` and, if it is planned, a milestone.
+- **Settling one:** the pull request that records the outcome in the document that owns it closes the issue with `Closes #<n>`.
+- **Outside changes that could reopen a decision** are noted in a **Watching** section of the research file they concern, not as issues.
+
+## Wayfinding operations
+
+The `wayfinder` skill keeps its map and tickets here:
+
+- **Map**: an issue labelled `wayfinder:map`.
+- **Tickets**: sub-issues of the map (`gh issue create --parent <map>`), each with one `wayfinder:<type>` label: `research`, `prototype`, `grilling` or `task`. They never carry triage labels.
+- **Blocking**: native issue dependencies, as in **Blocking** above.
+- **Claim**: assign the ticket to the dev driving the map before any work.
+- **Frontier**: the map's open sub-issues with no open blockers and no assignee: `gh api repos/hotkeyemail/haku/issues/<map>/sub_issues --jq '.[] | select(.state == "open" and (.assignees | length) == 0 and .issue_dependencies_summary.blocked_by == 0) | {number, title}'`.
+- **Resolve**: post the answer as a comment, close the ticket, and add a one-line pointer to the map's **Decisions so far**.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_

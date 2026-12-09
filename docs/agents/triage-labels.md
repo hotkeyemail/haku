@@ -20,3 +20,5 @@ The labels on `hotkeyemail/haku` issues. Each triaged issue carries exactly one 
 | `wontfix` | `wontfix` | Will not be acted on |
 
 A new issue starts as `needs-triage`. A label not in these tables is not part of triage.
+
+`deferred` is not a triage label. An issue labelled `deferred` carries a category but no state, and triage leaves it alone until the label is removed ([deferred work](issue-tracker.md#deferred-work-and-milestones)).
