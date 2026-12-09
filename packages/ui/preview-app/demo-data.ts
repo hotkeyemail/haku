@@ -1,5 +1,5 @@
 // Fake data for the playground. Not part of the library.
-import type { MessageViewerMessage } from "@haku/ui/blocks/message-viewer";
+import type { MessageViewerMessage } from "./blocks/message-viewer";
 import type { StatusMarkState } from "@haku/ui/components/status-mark";
 
 export const stateWord: Record<StatusMarkState, string> = {

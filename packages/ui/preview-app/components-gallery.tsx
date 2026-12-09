@@ -1395,8 +1395,12 @@ export function ComponentsGallery() {
         imports={[imp("Text", "text")]}
       >
         <Example label="Variants" className="flex flex-col items-start gap-3">
-          <Text variant="heading">Heading: a title in sentence case</Text>
-          <Text variant="kicker">Kicker: a section heading</Text>
+          <Text variant="heading" level={3}>
+            Heading: a title in sentence case
+          </Text>
+          <Text variant="kicker" level={3}>
+            Kicker: a section heading
+          </Text>
           <Text variant="body">Body: running text in the default colour.</Text>
           <Text variant="muted">Muted: secondary running text.</Text>
           <Text variant="label">Label: the name of a field or a value</Text>

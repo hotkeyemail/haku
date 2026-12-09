@@ -1,7 +1,7 @@
 // The @haku/ui blocks page: composed pieces built from components, one documented section each.
 import { ProgressBar } from "@haku/ui/components/progress-bar";
-import { MessageViewer } from "@haku/ui/blocks/message-viewer";
-import { StatTile } from "@haku/ui/blocks/stat-tile";
+import { MessageViewer } from "./blocks/message-viewer";
+import { StatTile } from "./blocks/stat-tile";
 import { accounts, mail, received14 } from "./demo-data";
 import { Example, makeDoc, numberOf } from "./gallery-kit";
 export { slug } from "./gallery-kit";
@@ -12,7 +12,7 @@ export const blockNum = (s: (typeof blockSections)[number]) => numberOf(blockSec
 
 const Doc = makeDoc(blockSections);
 
-const imp = (names: string, file: string) => `import { ${names} } from "@haku/ui/blocks/${file}"`;
+const imp = (names: string, file: string) => `import { ${names} } from "./blocks/${file}"`;
 
 export function BlocksGallery() {
   return (

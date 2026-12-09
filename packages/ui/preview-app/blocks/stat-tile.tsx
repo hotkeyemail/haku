@@ -91,9 +91,13 @@ export const StatTile = ({
   }
   return (
     <Card data-slot="stat-tile" className={cn("gap-2 px-5 py-5", className)} {...props}>
-      <Text variant={kicker ? "kicker" : "caption"} tone={kicker ? "muted" : "default"}>
-        {label}
-      </Text>
+      {kicker ? (
+        <Text variant="kicker" level={3} tone="muted">
+          {label}
+        </Text>
+      ) : (
+        <Text variant="caption">{label}</Text>
+      )}
       <Text variant="stat">{value}</Text>
       {trend !== undefined && trendLabel !== undefined ? (
         <Sparkline data={trend} label={trendLabel} color={trendColor} height={32} />

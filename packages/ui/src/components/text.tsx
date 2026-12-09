@@ -62,17 +62,32 @@ const defaultSize: Record<TextVariant, TextSize> = {
   stat: "xl",
 };
 
-function Text({
-  variant,
-  size,
-  tone,
-  className,
-  render,
-  ...props
-}: useRender.ComponentProps<"span"> & VariantProps<typeof textVariants>) {
+type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
+type TextVariantProps = Omit<VariantProps<typeof textVariants>, "variant">;
+type SpanProps = useRender.ComponentProps<"span">;
+
+/**
+ * `heading` and `kicker` are headings, so they require the `level` of the document outline and
+ * render `<h{level}>`. Every other variant rejects `level`.
+ */
+type TextProps = SpanProps &
+  TextVariantProps &
+  (
+    | { variant: "heading" | "kicker"; level: HeadingLevel }
+    | { variant?: Exclude<TextVariant, "heading" | "kicker">; level?: never }
+  );
+
+function defaultTag(variant: TextVariant, level: HeadingLevel | undefined) {
+  if (level !== undefined) return `h${level}` as const;
+  if (variant === "body" || variant === "muted") return "p";
+  if (variant === "code") return "code";
+  return "span";
+}
+
+function Text({ variant, level, size, tone, className, render, ...props }: TextProps) {
   const role = variant ?? "body";
   return useRender({
-    defaultTagName: role === "code" ? "code" : "span",
+    defaultTagName: defaultTag(role, level),
     props: mergeProps<"span">(
       {
         className: cn(
@@ -88,3 +103,4 @@ function Text({
 }
 
 export { Text, textVariants };
+export type { HeadingLevel, TextProps };
