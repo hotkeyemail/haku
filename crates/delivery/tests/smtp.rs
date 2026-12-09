@@ -95,10 +95,14 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
         b"250-provider.test\r\n250-AUTH PLAIN\r\n250 SIZE 30000000\r\n",
     )
     .await;
+    expect_plain_auth(stream).await;
+    reply(stream, response).await;
+}
+
+async fn expect_plain_auth<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut BufStream<S>) {
     let mut command = String::new();
     stream.read_line(&mut command).await.expect("read AUTH");
     assert!(command.starts_with("AUTH PLAIN "), "AUTH PLAIN expected");
-    reply(stream, response).await;
 }
 
 async fn read_message<S: AsyncRead + AsyncWrite + Unpin>(
@@ -433,6 +437,86 @@ async fn rejects_a_trusted_certificate_for_the_wrong_name_in_both_modes() {
         );
         server.await.expect("scripted receiver");
     }
+}
+
+#[tokio::test]
+async fn unsupported_auth_mechanisms_are_unavailable_without_an_auth_command() {
+    let (tls, roots) = tls();
+    let listener = listener().await;
+    let adapter = adapter(&listener, TLS_NAME, ExternalTls::Implicit, roots);
+    let server = tokio::spawn(async move {
+        let mut stream = implicit(listener, tls).await;
+        expect_command(&mut stream, "EHLO haku.example.test\r\n").await;
+        reply(
+            &mut stream,
+            b"250-provider.test\r\n250 AUTH CRAM-MD5 DIGEST-MD5\r\n",
+        )
+        .await;
+        expect_closed(&mut stream).await;
+    });
+    let outcomes = attempt(
+        &adapter,
+        MESSAGE,
+        false,
+        1,
+        Box::new(unexpected_permission),
+        &CancellationToken::new(),
+    )
+    .await;
+    server.await.expect("scripted receiver");
+    assert_eq!(
+        temporary(&outcomes[0]),
+        &DeliveryFailure {
+            stage: ReplyStage::Auth,
+            reason: DeliveryReason::AuthenticationUnavailable,
+            smtp_code: None,
+            enhanced_status: None,
+            smtp_reply_summary: None,
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_temporary_plain_auth_rejection_does_not_try_cram_md5() {
+    let (tls, roots) = tls();
+    let listener = listener().await;
+    let adapter = adapter(&listener, TLS_NAME, ExternalTls::Implicit, roots);
+    let server = tokio::spawn(async move {
+        let mut stream = implicit(listener, tls).await;
+        expect_command(&mut stream, "EHLO haku.example.test\r\n").await;
+        reply(
+            &mut stream,
+            b"250-provider.test\r\n250 AUTH PLAIN CRAM-MD5\r\n",
+        )
+        .await;
+        expect_plain_auth(&mut stream).await;
+        reply(
+            &mut stream,
+            b"454 4.7.0 authentication temporarily unavailable\r\n",
+        )
+        .await;
+        quit(&mut stream).await;
+    });
+    let outcomes = attempt(
+        &adapter,
+        MESSAGE,
+        false,
+        1,
+        Box::new(unexpected_permission),
+        &CancellationToken::new(),
+    )
+    .await;
+    server.await.expect("scripted receiver");
+    assert_eq!(
+        temporary(&outcomes[0]),
+        &DeliveryFailure {
+            stage: ReplyStage::Auth,
+            reason: DeliveryReason::AuthenticationFailed,
+            smtp_code: Some(454),
+            enhanced_status: Some([4, 7, 0]),
+            smtp_reply_summary: None,
+        }
+    );
 }
 
 #[tokio::test]

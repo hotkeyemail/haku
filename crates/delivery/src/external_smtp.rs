@@ -9,7 +9,7 @@ use rustls::{
     pki_types::{DnsName, ServerName},
 };
 use secrecy::{ExposeSecret, SecretString};
-use smtp_proto::{EXT_START_TLS, EhloResponse};
+use smtp_proto::{AUTH_LOGIN, AUTH_PLAIN, EXT_START_TLS, EhloResponse};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream};
 use tokio_util::sync::CancellationToken;
@@ -175,13 +175,16 @@ impl ExternalSmtp {
             greeting(&mut client, cancellation, diagnostics).await?;
         }
         // RFC 3207 §4.2 discards all capabilities learned before the handshake.
-        let capabilities = pre_handoff(
+        let mut capabilities = pre_handoff(
             cancellation,
             ReplyStage::Tls,
             diagnostics,
             client.ehlo(self.endpoint.ehlo_name.as_ref()),
         )
         .await?;
+        // mail-send advertises support for MD5 mechanisms in its selection logic
+        // even when their implementations are disabled at build time.
+        capabilities.auth_mechanisms &= AUTH_PLAIN | AUTH_LOGIN;
         let auth = pre_handoff(cancellation, ReplyStage::Auth, diagnostics, async {
             let username = self.credentials.username.expose_secret();
             let password = self.credentials.password.expose_secret();
