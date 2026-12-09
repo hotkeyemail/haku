@@ -449,7 +449,8 @@ fn parse_tags(text: &str) -> Option<Vec<(&str, &str)>> {
 /// see the record as it is now.
 pub trait TxtResolver: Send + Sync {
     /// Returns each TXT record at `name` as its character strings. A name with no TXT records
-    /// returns an empty list.
+    /// returns an empty list. `name` is absolute, with or without its trailing dot, so an
+    /// implementation never appends a search domain to it.
     ///
     /// # Errors
     ///
@@ -524,7 +525,10 @@ impl HickoryTxtResolver {
 
 impl TxtResolver for HickoryTxtResolver {
     async fn txt_records(&self, name: &str) -> Result<Vec<Vec<Vec<u8>>>, DnsLookupError> {
-        let name = Name::from_str_relaxed(name).map_err(|_name_error| DnsLookupError)?;
+        let mut name = Name::from_str_relaxed(name).map_err(|_name_error| DnsLookupError)?;
+        // A relative name would be tried under the system's search domains, where a wildcard or a
+        // broken zone could answer for the record.
+        name.set_fqdn(true);
         match self.resolver.txt_lookup(name).await {
             Ok(lookup) => Ok(lookup
                 .answers()
@@ -553,11 +557,77 @@ fn no_records(error: &NetError) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RSA_PKCS1_SHA256, UnparsedPublicKey};
+    use hickory_proto::op::{Message, MessageType, ResponseCode};
+    use tokio::net::UdpSocket;
 
     use super::*;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// A name server that answers `NXDOMAIN` to everything and records each name it is asked for.
+    async fn recording_dns(
+        asked: Arc<Mutex<Vec<String>>>,
+    ) -> Result<SocketAddr, Box<dyn std::error::Error>> {
+        let socket = UdpSocket::bind("127.0.0.1:0").await?;
+        let address = socket.local_addr()?;
+        tokio::spawn(async move {
+            let mut buffer = vec![0; 4096];
+            while let Ok((length, peer)) = socket.recv_from(&mut buffer).await {
+                let Ok(query) = Message::from_vec(&buffer[..length]) else {
+                    continue;
+                };
+                let Some(question) = query.queries.first().cloned() else {
+                    continue;
+                };
+                if let Ok(mut asked) = asked.lock() {
+                    asked.push(question.name().to_ascii());
+                }
+                let mut reply = Message::new(
+                    query.metadata.id,
+                    MessageType::Response,
+                    query.metadata.op_code,
+                );
+                reply.metadata.response_code = ResponseCode::NXDomain;
+                reply.add_query(question);
+                let Ok(reply) = reply.to_vec() else {
+                    continue;
+                };
+                if socket.send_to(&reply, peer).await.is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(address)
+    }
+
+    #[tokio::test]
+    async fn a_lookup_asks_for_the_absolute_name_and_never_a_search_domain() -> TestResult {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let server = recording_dns(Arc::clone(&asked)).await?;
+        let mut connection = ConnectionConfig::udp();
+        connection.port = server.port();
+        let config = ResolverConfig::from_parts(
+            None,
+            vec![Name::from_ascii("corp.test.")?],
+            vec![NameServerConfig::new(server.ip(), true, vec![connection])],
+        );
+        // Container platforms often raise ndots, which puts the search domains first.
+        let mut options = ResolverOpts::default();
+        options.ndots = 5;
+        let resolver = HickoryTxtResolver::build(config, options)?;
+
+        let records = resolver
+            .txt_records(&record_name("haku-a", "example.test"))
+            .await?;
+
+        assert_eq!(records, Vec::<Vec<Vec<u8>>>::new());
+        let asked = asked.lock().map_err(|_poisoned| "poisoned")?.clone();
+        assert_eq!(asked, ["haku-a._domainkey.example.test."]);
+        Ok(())
+    }
 
     const KEY_HEX: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     const OTHER_KEY_HEX: &str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
