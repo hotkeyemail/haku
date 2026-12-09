@@ -712,6 +712,8 @@ dependencies = [
 name = "haku-auth"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
  "hickory-proto",
  "mail-auth",
  "thiserror",
@@ -744,6 +746,7 @@ dependencies = [
  "sqlx",
  "subtle",
  "tempfile",
+ "thiserror",
  "tokio",
  "tracing",
  "uuid",

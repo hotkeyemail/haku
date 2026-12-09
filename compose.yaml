@@ -66,6 +66,8 @@ services:
       HAKU_WORKER_SECRET: ${HAKU_WORKER_SECRET:?set HAKU_WORKER_SECRET}
       HAKU_EDGE_SECRET: ${HAKU_EDGE_SECRET:?set HAKU_EDGE_SECRET}
       HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
+      # Optional: needed only for Haku-managed DKIM. Compute starts without it.
+      HAKU_DKIM_KEY_ENCRYPTION_KEY: ${HAKU_DKIM_KEY_ENCRYPTION_KEY:-}
     volumes:
       - compute-data:/var/lib/haku/instances
     depends_on:
@@ -126,6 +128,20 @@ services:
       compute:
         condition: service_healthy
       edge:
+        condition: service_healthy
+
+  # Runs the control plane's DKIM commands against Compute, for example:
+  #   docker compose --profile tools run --rm dkim status --instance <uuid> --domain <domain>
+  dkim:
+    image: ${COMPOSE_PROJECT_NAME:-haku}-api
+    profiles: ["tools"]
+    # The action and its options are arguments to the entrypoint, given to `run`.
+    entrypoint: ["bun", "src/dkim.ts"]
+    environment:
+      HAKU_COMPUTE_URL: http://compute:8081
+      HAKU_CONTROL_PLANE_SECRET: ${HAKU_CONTROL_PLANE_SECRET:?set HAKU_CONTROL_PLANE_SECRET}
+    depends_on:
+      compute:
         condition: service_healthy
 
   edge:

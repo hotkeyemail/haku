@@ -73,6 +73,14 @@ _Avoid_: Active config, current relay
 An **Administrator**'s check that a **Sending Connection** can hand off a **Message** from a **Mail Account** on a **Domain** to one explicit recipient. It is not a **Submission**.
 _Avoid_: Test Submission, probe
 
+**DKIM selector**:
+A named DKIM key of a **Domain**, published at `<selector>._domainkey.<domain>`, moving through pending, active, retiring, revoked and removed.
+_Avoid_: DKIM key, DKIM record, key pair
+
+**Key-encryption key**:
+The deployment secret that seals each stored DKIM private key in its **Instance Database**.
+_Avoid_: Master key, signing key, DKIM secret
+
 **Thread**:
 The **Messages** of one **Mail Account** that belong to the same conversation.
 _Avoid_: Conversation

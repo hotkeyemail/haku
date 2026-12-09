@@ -349,6 +349,7 @@ mod tests {
             max_message_size,
             stand_in_password_hash: "stand-in".to_owned(),
             authenticator: haku_auth::Authenticator::with_name_servers(&[])?,
+            dkim: crate::dkim::unconfigured(),
             jmap_concurrency: crate::jmap::ConcurrencyLimits::new(&crate::jmap::LIMITS),
         });
         Ok((dir, compute))

@@ -564,6 +564,7 @@ mod tests {
             max_message_size: 1024 * 1024,
             stand_in_password_hash: "stand-in".to_owned(),
             authenticator: haku_auth::Authenticator::from_system()?,
+            dkim: crate::dkim::unconfigured(),
             jmap_concurrency: crate::jmap::ConcurrencyLimits::new(&crate::jmap::LIMITS),
         });
         let access = MailAccountAccess {

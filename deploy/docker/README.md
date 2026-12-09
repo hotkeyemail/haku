@@ -55,6 +55,23 @@ revision of the checkout for the registry migrations and deployment files.
 GitHub requires a registry login when the packages are private. Compose builds
 the Worker image and the Bun image that runs the migrations and seed.
 
+## DKIM selectors
+
+A domain signs its own mail with Haku-managed DKIM only when an Administrator
+opts in. Setting `HAKU_DKIM_KEY_ENCRYPTION_KEY` in `.env` enables it: generate
+the key once with `openssl rand -hex 32` and keep it, because the stored
+private keys cannot be opened without it. Compute starts without the key, and
+refuses DKIM changes until it is set.
+
+The `dkim` service runs the selector commands against Compute, with
+`docker compose --profile tools run --rm dkim <action> --instance <uuid> --domain <domain>`.
+`status` shows a domain's selectors and key readiness. `stage` creates a pending
+selector and prints the key record to publish, as `<selector>._domainkey.<domain>`.
+`activate` promotes it after a fresh DNS lookup finds exactly that record, and
+demotes the previous selector. `discard`, `revoke` and `mark-removed` withdraw
+selectors, and `mode --mode haku|provider` switches the domain's signing mode.
+Each command prints the domain's state after the change.
+
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project

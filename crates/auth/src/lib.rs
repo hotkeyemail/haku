@@ -4,6 +4,8 @@
 //! returns the `Authentication-Results` header (RFC 8601) to record with it.
 //! Checks never fail: a DNS error or timeout is recorded as `temperror`.
 
+pub mod dkim;
+
 use std::{
     net::{IpAddr, SocketAddr},
     time::Duration,

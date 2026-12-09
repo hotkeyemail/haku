@@ -87,3 +87,26 @@ Sign in over implicit TLS at `HAKU_EDGE_IMAP_TLS_BIND` with the seed address and
 ```sh
 HAKU_SEED_MAIL_PASSWORD=... scripts/himalaya-read-inbox.sh mx.example.test:1993 seed-mail@example.test Hello Hello
 ```
+
+## Manage DKIM selectors
+
+The `dkim` command changes a domain's DKIM selectors through Compute. It needs
+the same `HAKU_CONTROL_PLANE_SECRET` as the seed and Compute's private URL, and
+it does not read the registry: Compute checks that the domain is routed to the
+instance named with `--instance`.
+
+| DKIM setting | Value |
+| --- | --- |
+| `HAKU_COMPUTE_URL` | Private HTTP origin of Compute |
+| `HAKU_CONTROL_PLANE_SECRET` | Same token as Compute |
+
+```sh
+bun run --filter @haku/api dkim stage --instance <uuid> --domain example.com
+bun run --filter @haku/api dkim activate --instance <uuid> --domain example.com --selector <name>
+```
+
+Actions are `status`, `stage` (optionally with `--selector` for your own name),
+`activate`, `discard`, `revoke`, `mark-removed` (with `--force` to skip the DNS
+check) and `mode --mode haku|provider`. The commands that change one selector
+take `--selector`. Each prints the domain's state as JSON. A refused command
+exits non-zero with the reason, such as `dns_missing` or `pending_selector_exists`.

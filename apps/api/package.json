@@ -8,6 +8,7 @@
     "db:migrate": "bun src/migrate.ts",
     "sending": "bun src/sending.ts",
     "seed": "bun src/seed.ts",
+    "dkim": "bun src/dkim.ts",
     "typecheck": "tsc --noEmit",
     "format:check": "oxfmt --check src drizzle.config.ts package.json tsconfig.json",
     "lint": "oxlint --type-aware src drizzle.config.ts"

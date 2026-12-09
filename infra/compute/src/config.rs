@@ -3,6 +3,7 @@
 use std::{env, net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use haku_auth::dkim::KeyEncryptionKey;
 use haku_contract::DEFAULT_MAX_MESSAGE_SIZE;
 use haku_telemetry::logging::Logging;
 use secrecy::{ExposeSecret, SecretString};
@@ -17,6 +18,8 @@ pub(crate) struct Config {
     pub(crate) edge_secret: SecretString,
     _worker_secret: SecretString,
     pub(crate) max_message_size: u64,
+    pub(crate) key_encryption_key: Option<KeyEncryptionKey>,
+    pub(crate) dns_server: Option<SocketAddr>,
     pub(crate) logging: Logging,
 }
 
@@ -50,6 +53,15 @@ impl Config {
                 .context("HAKU_MAX_MESSAGE_SIZE must be a number of octets")?,
             None => DEFAULT_MAX_MESSAGE_SIZE,
         };
+        let key_encryption_key =
+            key_encryption_key(optional_setting("HAKU_DKIM_KEY_ENCRYPTION_KEY")?)?;
+        let dns_server = optional_setting("HAKU_DKIM_DNS_SERVER")?
+            .map(|address| {
+                address
+                    .parse()
+                    .context("HAKU_DKIM_DNS_SERVER must be a socket address")
+            })
+            .transpose()?;
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
             optional_setting("RUST_LOG")?.as_deref(),
@@ -62,9 +74,23 @@ impl Config {
             edge_secret,
             _worker_secret: worker_secret,
             max_message_size,
+            key_encryption_key,
+            dns_server,
             logging,
         })
     }
+}
+
+/// Reads the optional key-encryption key. Compute starts without one; DKIM operations that need
+/// it are then refused, but a malformed key stops the start.
+fn key_encryption_key(value: Option<String>) -> Result<Option<KeyEncryptionKey>> {
+    value
+        .map(|hex| {
+            KeyEncryptionKey::from_hex(&hex).map_err(|_invalid| {
+                anyhow::anyhow!("HAKU_DKIM_KEY_ENCRYPTION_KEY must contain 64 hexadecimal digits")
+            })
+        })
+        .transpose()
 }
 
 /// Reads a calling service's secret: 32 random bytes encoded in hex.
@@ -96,4 +122,26 @@ fn setting(name: &str) -> Result<String> {
     };
     ensure!(!value.is_empty(), "{name} must not be empty");
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_encryption_key;
+
+    const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    #[test]
+    fn compute_starts_without_a_key_encryption_key() -> anyhow::Result<()> {
+        assert!(key_encryption_key(None)?.is_none());
+        assert!(key_encryption_key(Some(KEY.to_owned()))?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn a_malformed_key_encryption_key_stops_the_start_and_names_the_setting() {
+        let error = key_encryption_key(Some("not hex".to_owned()));
+        assert!(
+            error.is_err_and(|error| error.to_string().contains("HAKU_DKIM_KEY_ENCRYPTION_KEY"))
+        );
+    }
 }

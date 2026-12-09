@@ -6,8 +6,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 project=${COMPOSE_PROJECT_NAME:-haku-compose-test}
 export COMPOSE_PROJECT_NAME=$project
+# The overlay adds the DNS fixture that DKIM activation checks records against.
+export COMPOSE_FILE=compose.yaml:deploy/docker/test.compose.yaml
 export HAKU_POSTGRES_PASSWORD HAKU_COMPUTE_REGISTRY_PASSWORD HAKU_CONTROL_PLANE_SECRET \
-  HAKU_EDGE_SECRET HAKU_SEED_MAIL_PASSWORD HAKU_WORKER_SECRET HAKU_WORKER_REGISTRY_PASSWORD
+  HAKU_EDGE_SECRET HAKU_SEED_MAIL_PASSWORD HAKU_WORKER_SECRET HAKU_WORKER_REGISTRY_PASSWORD \
+  HAKU_DKIM_KEY_ENCRYPTION_KEY
 HAKU_POSTGRES_PASSWORD=$(openssl rand -hex 32)
 HAKU_COMPUTE_REGISTRY_PASSWORD=$(openssl rand -hex 32)
 HAKU_CONTROL_PLANE_SECRET=$(openssl rand -hex 32)
@@ -15,6 +18,10 @@ HAKU_EDGE_SECRET=$(openssl rand -hex 32)
 HAKU_WORKER_SECRET=$(openssl rand -hex 32)
 HAKU_WORKER_REGISTRY_PASSWORD=$(openssl rand -hex 32)
 HAKU_SEED_MAIL_PASSWORD=$(openssl rand -hex 32)
+HAKU_DKIM_KEY_ENCRYPTION_KEY=$(openssl rand -hex 32)
+HAKU_DNS_FIXTURE_DIRECTORY=$(mktemp -d)
+export HAKU_DNS_FIXTURE_DIRECTORY
+printf '{}' > "$HAKU_DNS_FIXTURE_DIRECTORY/records.json"
 export HAKU_EDGE_HOSTNAME=mx.example.test
 export HAKU_SEED_INSTANCE_ID=ddd38c02-be36-4a2e-a537-b104ddebeea0
 export HAKU_SEED_MAIL_ADDRESS=seed-mail@example.test
@@ -28,7 +35,7 @@ HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 HAKU_SENDING_DIRECTORY=$(mktemp -d)
 export HAKU_SENDING_DIRECTORY
-trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem" "$HAKU_SENDING_DIRECTORY/connections.json"; rmdir "$HAKU_TLS_DIRECTORY" "$HAKU_SENDING_DIRECTORY"' EXIT
+trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem" "$HAKU_SENDING_DIRECTORY/connections.json"; rmdir "$HAKU_TLS_DIRECTORY" "$HAKU_SENDING_DIRECTORY"; rm -rf "$HAKU_DNS_FIXTURE_DIRECTORY"' EXIT
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
   -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test,IP:127.0.0.1 \
   -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
@@ -208,3 +215,134 @@ with sqlite3.connect((data / f"{instance}.sqlite3").as_uri() + "?mode=ro", uri=T
 assert (data / "messages" / instance / key).read_bytes().endswith(b"Hello\r\n")
 PYTHON
 echo "Compose setup received a message"
+
+# DKIM selectors, through the control plane's dkim command against Compute. The DNS fixture
+# answers from records.json, which the driver rewrites before each check.
+python3 - <<'PYTHON'
+import base64
+import json
+import os
+import re
+import subprocess
+import uuid
+from pathlib import Path
+
+records = Path(os.environ["HAKU_DNS_FIXTURE_DIRECTORY"]) / "records.json"
+instance = os.environ["HAKU_SEED_INSTANCE_ID"]
+domain = "example.test"
+
+
+def publish(table):
+    records.write_text(json.dumps(table), encoding="utf-8")
+
+
+def record_name(selector):
+    return f"{selector}._domainkey.{domain}."
+
+
+def split(value):
+    # Providers split long key records into character strings of at most 255 octets; split
+    # short so the rejoin is exercised.
+    return [value[index : index + 100] for index in range(0, len(value), 100)]
+
+
+def dkim(*args):
+    return subprocess.run(
+        ["docker", "compose", "--profile", "tools", "run", "--rm", "-T", "--no-deps", "dkim", *args],
+        capture_output=True,
+        text=True,
+    )
+
+
+def dkim_ok(*args):
+    result = dkim(*args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(result.stdout)
+
+
+def dkim_refused(reason, *args):
+    result = dkim(*args)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0 and reason in output, (args, output)
+
+
+def selector(state, name):
+    [match] = [item for item in state["selectors"] if item["name"] == name]
+    return match
+
+
+def in_domain(action, *args):
+    return (action, "--instance", instance, "--domain", domain, *args)
+
+
+publish({})
+status = dkim_ok(*in_domain("status"))
+assert status["key_encryption_key"] == "ready", status
+assert status["mode"] == "provider_managed" and status["selectors"] == [], status
+
+# Only the instance the domain is routed to may manage its selectors.
+dkim_refused("domain_not_owned", "status", "--instance", str(uuid.uuid4()), "--domain", domain)
+
+staged = dkim_ok(*in_domain("stage"))
+[pending] = [item for item in staged["selectors"] if item["state"] == "pending"]
+name = pending["name"]
+assert re.fullmatch(r"haku-\d{8}-[0-9a-f]{6}", name), name
+assert pending["dns_name"] == record_name(name).rstrip("."), pending
+value = pending["txt_value"]
+assert value.startswith("v=DKIM1; k=rsa; p="), value
+
+# A pending selector cannot be staged over, and activation needs its record in DNS.
+dkim_refused("pending_selector_exists", *in_domain("stage"))
+dkim_refused("dns_missing", *in_domain("activate", "--selector", name))
+publish({record_name(name): [split(value)]})
+active = dkim_ok(*in_domain("activate", "--selector", name))
+assert selector(active, name)["state"] == "active", active
+a_record = {record_name(name): [split(value)]}
+
+# An administrator-chosen name, with each kind of bad record: the active selector stays in place.
+second = dkim_ok(*in_domain("stage", "--selector", "mail-2026"))
+second_value = selector(second, "mail-2026")["txt_value"]
+other_key = base64.b64encode(b"a different public key").decode("ascii")
+bad_records = {
+    "dns_missing": {},
+    "dns_conflicting": {record_name("mail-2026"): [split(second_value), split(second_value)]},
+    "dns_malformed": {record_name("mail-2026"): [split(second_value.replace("DKIM1", "DKIM2"))]},
+    "dns_key_mismatch": {record_name("mail-2026"): [split(f"v=DKIM1; k=rsa; p={other_key}")]},
+    "dns_testing_flag": {record_name("mail-2026"): [split(second_value + "; t=y")]},
+}
+for reason, table in bad_records.items():
+    publish({**a_record, **table})
+    dkim_refused(reason, *in_domain("activate", "--selector", "mail-2026"))
+    kept = dkim_ok(*in_domain("status"))
+    assert selector(kept, name)["state"] == "active", (reason, kept)
+    assert selector(kept, name)["private_key_present"], (reason, kept)
+    assert selector(kept, "mail-2026")["state"] == "pending", (reason, kept)
+
+# The correct record cuts over: the new selector signs, the old one is retiring with its key deleted.
+publish({**a_record, record_name("mail-2026"): [split(second_value)]})
+cut = dkim_ok(*in_domain("activate", "--selector", "mail-2026"))
+assert selector(cut, "mail-2026")["state"] == "active", cut
+retired = selector(cut, name)
+assert retired["state"] == "retiring" and not retired["private_key_present"], retired
+assert retired["disposition"] == "keep_published" and retired["remove_dns_after"], retired
+
+# The retired record must leave DNS before it can be marked removed.
+dkim_refused("dns_record_present", *in_domain("mark-removed", "--selector", name))
+publish({record_name("mail-2026"): [split(second_value)]})
+removed = dkim_ok(*in_domain("mark-removed", "--selector", name))
+assert selector(removed, name)["state"] == "removed", removed
+
+# Haku-managed signing needs the active selector; switching back retires it.
+enabled = dkim_ok(*in_domain("mode", "--mode", "haku"))
+assert enabled["mode"] == "haku_managed", enabled
+switched = dkim_ok(*in_domain("mode", "--mode", "provider"))
+assert switched["mode"] == "provider_managed", switched
+assert selector(switched, "mail-2026")["state"] == "retiring", switched
+
+# A discarded pending selector keeps its name reserved.
+dkim_ok(*in_domain("stage", "--selector", "mail-discard"))
+dkim_refused("pending_selector_exists", *in_domain("stage"))
+dkim_ok(*in_domain("discard", "--selector", "mail-discard"))
+dkim_refused("name_taken", *in_domain("stage", "--selector", "mail-discard"))
+PYTHON
+echo "Compose setup manages DKIM selectors"

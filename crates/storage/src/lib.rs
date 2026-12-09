@@ -1,6 +1,7 @@
 //! Mail persistence and storage adapters.
 
 mod delivery;
+mod dkim;
 mod fingerprint;
 mod imap_write;
 mod jmap_write;
@@ -15,6 +16,10 @@ use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
 pub use delivery::{DeliverMessageError, NewMessage, StoredMessage};
+pub use dkim::{
+    DkimConflict, DkimError, DkimMode, DomainDkim, NewSelector, RetentionSeconds, SelectorRecord,
+    SelectorState,
+};
 pub use fingerprint::DeliveryFingerprint;
 pub use imap_write::{
     AppendMessage, AppendResult, ExpungeResult, FlagUpdateMode, MailboxMutationOutcome,
@@ -89,6 +94,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_jmap_organise.sql"),
     include_str!("../migrations/0006_imap_organise.sql"),
     include_str!("../migrations/0007_imap_metadata.sql"),
+    include_str!("../migrations/0008_dkim_selectors.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.

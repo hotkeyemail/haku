@@ -157,6 +157,201 @@ pub struct CheckRecipientResponse {
     pub instance_id: Option<Uuid>,
 }
 
+/// The control-plane operation for managing a domain's DKIM selectors and signing mode.
+pub const DKIM_PATH: &str = "/internal/dkim";
+
+/// A DKIM operation on one domain, named by its `action`.
+///
+/// Every action except `status` changes state. Each answers with the domain's [`DkimDomainResponse`]
+/// after the change.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DkimRequest {
+    /// Reports the domain's selectors and key readiness, without changing anything.
+    Status {
+        /// The instance the Administrator names. The domain must be routed to it.
+        instance_id: Uuid,
+        /// The domain.
+        domain: String,
+    },
+    /// Stages a pending selector, generating its name unless the Administrator supplies one.
+    Stage {
+        /// The instance the Administrator names.
+        instance_id: Uuid,
+        /// The domain.
+        domain: String,
+        /// The selector name the Administrator chose, if any.
+        selector: Option<String>,
+    },
+    /// Activates a pending selector after a fresh DNS check of its record.
+    Activate {
+        /// The instance the Administrator names.
+        instance_id: Uuid,
+        /// The domain.
+        domain: String,
+        /// The pending selector to activate.
+        selector: String,
+    },
+    /// Discards a pending selector, deleting its key and reserving its name.
+    Discard {
+        /// The instance the Administrator names.
+        instance_id: Uuid,
+        /// The domain.
+        domain: String,
+        /// The pending selector to discard.
+        selector: String,
+    },
+    /// Revokes the active selector and deletes its key.
+    Revoke {
+        /// The instance the Administrator names.
+        instance_id: Uuid,
+        /// The domain.
+        domain: String,
+        /// The active selector to revoke.
+        selector: String,
+    },
+    /// Marks a retiring or revoked selector removed, once its DNS record is gone unless forced.
+    MarkRemoved {
+        /// The instance the Administrator names.
+        instance_id: Uuid,
+        /// The domain.
+        domain: String,
+        /// The selector whose record was removed.
+        selector: String,
+        /// Whether to mark it removed while its record may still be published.
+        #[serde(default)]
+        force: bool,
+    },
+    /// Changes the domain's signing mode.
+    SetMode {
+        /// The instance the Administrator names.
+        instance_id: Uuid,
+        /// The domain.
+        domain: String,
+        /// The new mode.
+        mode: DkimDomainMode,
+    },
+}
+
+impl DkimRequest {
+    /// The instance the Administrator named.
+    #[must_use]
+    pub fn instance_id(&self) -> Uuid {
+        match self {
+            Self::Status { instance_id, .. }
+            | Self::Stage { instance_id, .. }
+            | Self::Activate { instance_id, .. }
+            | Self::Discard { instance_id, .. }
+            | Self::Revoke { instance_id, .. }
+            | Self::MarkRemoved { instance_id, .. }
+            | Self::SetMode { instance_id, .. } => *instance_id,
+        }
+    }
+
+    /// The domain the request operates on.
+    #[must_use]
+    pub fn domain(&self) -> &str {
+        match self {
+            Self::Status { domain, .. }
+            | Self::Stage { domain, .. }
+            | Self::Activate { domain, .. }
+            | Self::Discard { domain, .. }
+            | Self::Revoke { domain, .. }
+            | Self::MarkRemoved { domain, .. }
+            | Self::SetMode { domain, .. } => domain,
+        }
+    }
+}
+
+/// Whether a domain signs its mail with a Haku key.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DkimDomainMode {
+    /// The external provider signs; Haku holds no key for the domain.
+    ProviderManaged,
+    /// Compute signs with the domain's active selector.
+    HakuManaged,
+}
+
+/// The lifecycle state of a selector.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DkimSelectorState {
+    /// Staged and published, not yet signing.
+    Pending,
+    /// Signing the domain's new Submissions.
+    Active,
+    /// Demoted, with its record kept published for the grace window.
+    Retiring,
+    /// Withdrawn, with its key deleted.
+    Revoked,
+    /// Its DNS record has been removed.
+    Removed,
+}
+
+/// What an Administrator should do with a selector's DNS record.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DkimDisposition {
+    /// Keep the record published until the grace window ends.
+    KeepPublished,
+    /// The grace window has ended, so the record may be removed and then marked removed.
+    SafeToRemove,
+    /// Remove the record now.
+    RemoveImmediately,
+}
+
+/// Whether Compute can use the key-encryption key for a domain's stored keys.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyEncryptionKeyReadiness {
+    /// Configured, and it sealed every stored key.
+    Ready,
+    /// Not configured on this Compute.
+    Missing,
+    /// Configured, but other keys were sealed with a different key.
+    Mismatch,
+}
+
+/// One selector in a [`DkimDomainResponse`].
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct DkimSelectorResponse {
+    /// The selector name.
+    pub name: String,
+    /// The lifecycle state.
+    pub state: DkimSelectorState,
+    /// The name of the key record, `<name>._domainkey.<domain>`.
+    pub dns_name: String,
+    /// The value to publish in the key record.
+    pub txt_value: String,
+    /// Whether Compute still holds this selector's private key.
+    pub private_key_present: bool,
+    /// What to do with the record, once the selector is retiring, revoked or removed.
+    pub disposition: Option<DkimDisposition>,
+    /// When the record may be removed, in Unix seconds, once the selector is retiring or revoked.
+    pub remove_dns_after: Option<i64>,
+}
+
+/// A domain's DKIM state, returned by every [`DkimRequest`].
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct DkimDomainResponse {
+    /// The domain.
+    pub domain: String,
+    /// The signing mode.
+    pub mode: DkimDomainMode,
+    /// Whether the key-encryption key is usable for the stored keys.
+    pub key_encryption_key: KeyEncryptionKeyReadiness,
+    /// Every selector of the domain, oldest first.
+    pub selectors: Vec<DkimSelectorResponse>,
+}
+
+/// The body of a refused [`DkimRequest`]: a stable reason, never a key or a DNS answer.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct DkimErrorResponse {
+    /// The stable reason, such as `domain_not_owned` or `dns_record_present`.
+    pub error: String,
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;

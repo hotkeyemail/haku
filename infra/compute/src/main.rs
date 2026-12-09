@@ -4,6 +4,7 @@ mod access;
 mod changes;
 mod config;
 mod delivery;
+mod dkim;
 mod imap;
 mod jmap;
 mod routing;
@@ -22,8 +23,8 @@ use axum::{
 };
 use haku_contract::{
     AUTHENTICATE_MAIL_ACCOUNT_PATH, CHECK_RECIPIENT_PATH, CREATE_MAIL_ACCOUNT_PATH,
-    CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, JMAP_API_PATH,
-    JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH, JMAP_SESSION_PATH, JMAP_UPLOAD_PATH,
+    CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, DKIM_PATH,
+    JMAP_API_PATH, JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH, JMAP_SESSION_PATH, JMAP_UPLOAD_PATH,
     LIST_MAILBOXES_PATH, READ_MAILBOX_PATH, READ_MESSAGE_PATH, REMOVE_MAIL_ACCOUNT_PATH,
     REQUEST_ID_HEADER, ROUTING_CHANGES_PATH, RemoveMailAccountRequest,
 };
@@ -58,6 +59,7 @@ struct Compute {
     /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
     stand_in_password_hash: String,
     authenticator: haku_auth::Authenticator,
+    dkim: dkim::DkimService<haku_auth::dkim::HickoryTxtResolver>,
     jmap_concurrency: jmap::ConcurrencyLimits,
     credential_cache: jmap::CredentialCache,
 }
@@ -82,8 +84,14 @@ async fn main() -> Result<()> {
     let mut credential_cache_key = [0; jmap::CREDENTIAL_CACHE_KEY_LENGTH];
     getrandom::fill(&mut credential_cache_key)
         .context("cannot generate a JMAP credential cache key")?;
+    let dkim_resolver = match config.dns_server {
+        Some(address) => haku_auth::dkim::HickoryTxtResolver::from_name_server(address),
+        None => haku_auth::dkim::HickoryTxtResolver::from_system(),
+    }
+    .context("cannot configure the DKIM DNS resolver")?;
     let compute = Arc::new(Compute {
         credential_cache: jmap::CredentialCache::new(&credential_cache_key),
+        dkim: dkim::DkimService::new(config.key_encryption_key, dkim_resolver),
         routing_revision: routing::listen(
             registry.clone(),
             uuid::Uuid::from_bytes(routing_revision),
@@ -123,6 +131,10 @@ fn router(
             REMOVE_MAIL_ACCOUNT_PATH,
             post(remove_mail_account)
                 .layer(DefaultBodyLimit::max(delivery::CHECK_RECIPIENT_BODY_LIMIT)),
+        )
+        .route(
+            DKIM_PATH,
+            post(dkim::dkim).layer(DefaultBodyLimit::max(dkim::DKIM_BODY_LIMIT)),
         )
         .route_layer(middleware::from_fn_with_state(
             control_plane_secret,

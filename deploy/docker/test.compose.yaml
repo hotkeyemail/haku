@@ -1,0 +1,30 @@
+# Test-only overlay for deploy/docker/test.sh, never used by deployments. It adds a DNS fixture
+# that answers the DKIM key records Compute verifies, so activation goes through the same lookup
+# a deployment makes, with the records the test writes.
+networks:
+  dkim-dns:
+    ipam:
+      config:
+        - subnet: 172.31.53.0/24
+
+services:
+  dns-fixture:
+    image: python:3.13-slim
+    command: ["python3", "-I", "/dns_fixture.py"]
+    volumes:
+      - ./deploy/docker/dns-fixture.py:/dns_fixture.py:ro
+      - ${HAKU_DNS_FIXTURE_DIRECTORY:?set HAKU_DNS_FIXTURE_DIRECTORY}:/fixture:ro
+    networks:
+      dkim-dns:
+        ipv4_address: 172.31.53.53
+
+  compute:
+    # test.sh starts only some services by name, so the fixture comes up with the one that asks it.
+    depends_on:
+      dns-fixture:
+        condition: service_started
+    networks:
+      - default
+      - dkim-dns
+    environment:
+      HAKU_DKIM_DNS_SERVER: 172.31.53.53:53
