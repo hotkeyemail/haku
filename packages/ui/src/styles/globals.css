@@ -291,3 +291,21 @@
 .toaster [data-icon] .sonner-loader[data-visible="false"] {
   display: none;
 }
+
+/*
+ * Reduced motion: the overlay enter and exit animations (tw-animate-css), the sheet and sidebar
+ * slides, width and colour transitions and smooth scrolling all collapse to an instant change.
+ * Components with their own moving parts (Skeleton, Spinner, charts) handle it themselves.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

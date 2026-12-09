@@ -16,7 +16,7 @@ function CollapsibleTrigger({ className, children, ...props }: CollapsiblePrimit
     <CollapsiblePrimitive.Trigger
       data-slot="collapsible-trigger"
       className={cn(
-        "group/collapsible-trigger inline-flex w-fit cursor-pointer items-center gap-2 rounded-none text-xs text-foreground outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
+        "group/collapsible-trigger inline-flex w-fit cursor-pointer items-center gap-2 rounded-none text-xs text-foreground outline-none select-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}

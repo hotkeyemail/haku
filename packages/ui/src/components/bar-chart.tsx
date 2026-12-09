@@ -208,7 +208,9 @@ export const BarChart = ({
             cursor={{ className: "fill-muted/60" }}
             content={<ChartTooltipContent showTotal={stacked} />}
           />
-          {showLegend ? <ChartLegend content={<ChartLegendContent className="pl-10" />} /> : null}
+          {showLegend ? (
+            <ChartLegend itemSorter={null} content={<ChartLegendContent className="pl-10" />} />
+          ) : null}
           {resolved.map((s) => {
             const color = `var(--color-${s.key})`;
             return (

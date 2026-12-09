@@ -1,15 +1,12 @@
-import type { ComponentProps } from "react";
-
 import type { DitherMatrix } from "@haku/ui/lib/dither/matrices";
 import { DitherPattern } from "@haku/ui/lib/dither/pattern";
-import { bloomFilter, bloomLayerStyle, ditherRamp, fillTile } from "@haku/ui/lib/dither/style";
-import type { Bloom, FillEdge, FillVariant } from "@haku/ui/lib/dither/style";
+import { ditherRamp, fillTile } from "@haku/ui/lib/dither/style";
+import type { FillEdge, FillVariant } from "@haku/ui/lib/dither/style";
 import { cssColor } from "@haku/ui/lib/dither/tokens";
 import type { DitherColor } from "@haku/ui/lib/dither/tokens";
 
 /**
- * SVG and DOM pieces of the style kit: a pattern for every fill variant
- * and two ways to draw bloom. Server-safe.
+ * SVG pieces of the style kit: a pattern for every fill variant. Server-safe.
  */
 
 /** Where a gradient fill's dense edge sits, in SVG user units. */
@@ -113,32 +110,3 @@ export const FillPattern = ({
     </pattern>
   );
 };
-
-export interface BloomGroupProps extends ComponentProps<"g"> {
-  bloom: Bloom;
-}
-
-/**
- * An SVG group drawn as a glow: put solid copies of your shapes inside
- * and render it before (under) the real fills. Renders nothing when off.
- */
-export const BloomGroup = ({ bloom, style, ...props }: BloomGroupProps) => {
-  const layer = bloomLayerStyle(bloom);
-  return layer === undefined ? null : (
-    <g aria-hidden="true" {...props} style={{ ...layer, ...style }} />
-  );
-};
-
-export type BloomBoxProps = ComponentProps<"div"> & {
-  /** Glow colour: a palette name or any CSS colour. Default `ink`. */
-  color?: DitherColor;
-  bloom: Bloom;
-};
-
-/**
- * A wrapper that glows around whatever it holds, in `color`. A CSS
- * drop-shadow, so it follows dithered cells and transparent gaps.
- */
-export const BloomBox = ({ color = "ink", bloom, style, ...props }: BloomBoxProps) => (
-  <div {...props} style={{ filter: bloomFilter(color, bloom), ...style }} />
-);

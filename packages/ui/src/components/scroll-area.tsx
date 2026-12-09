@@ -46,7 +46,7 @@ function ScrollArea({
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
         aria-label={ariaLabel}
-        className="size-full min-h-0 flex-1 rounded-none outline-none data-has-overflow-x:pb-2.5 data-has-overflow-y:pr-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="size-full min-h-0 flex-1 rounded-none outline-none data-has-overflow-x:pb-2.5 data-has-overflow-y:pr-2.5 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         {children}
       </ScrollAreaPrimitive.Viewport>

@@ -39,7 +39,7 @@ function PaginationContent({ className, ...props }: React.ComponentProps<"ul">) 
   return (
     <ul
       data-slot="pagination-content"
-      className={cn("flex items-center gap-1", className)}
+      className={cn("flex flex-wrap items-center gap-0.5 sm:gap-1", className)}
       {...props}
     />
   );
@@ -65,7 +65,7 @@ function PaginationLink({
       data-active={isActive || undefined}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "inline-flex h-7 w-11 cursor-pointer items-center justify-center rounded-none text-xs tabular-nums text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 data-active:cursor-default data-active:text-foreground motion-reduce:transition-none",
+        "inline-flex h-7 w-8 sm:w-11 cursor-pointer items-center justify-center rounded-none text-xs tabular-nums text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 data-active:cursor-default data-active:text-foreground motion-reduce:transition-none",
         className,
       )}
       {...props}
@@ -132,7 +132,7 @@ function PaginationEllipsis({ className, ...props }: React.ComponentProps<"span"
     <span
       data-slot="pagination-ellipsis"
       className={cn(
-        "inline-flex h-7 w-11 items-center justify-center text-xs text-muted-foreground",
+        "inline-flex h-7 w-8 sm:w-11 items-center justify-center text-xs text-muted-foreground",
         className,
       )}
       {...props}

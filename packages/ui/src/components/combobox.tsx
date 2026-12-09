@@ -30,7 +30,7 @@ function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
 }
 
 const iconButton =
-  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-none text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4";
+  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-none text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4";
 
 function ComboboxTrigger({ className, children, ...props }: ComboboxPrimitive.Trigger.Props) {
   return (
