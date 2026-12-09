@@ -374,6 +374,7 @@ async fn mx_targets_written_as_ip_addresses_are_skipped() -> TestResult {
         Ok(Answer::Records(vec![
             mx(5, "[192.0.2.1]"),
             mx(6, "198.51.100.7"),
+            mx(7, "203.0.113.5."),
             mx(10, "mx.test"),
         ])),
     );
@@ -383,9 +384,9 @@ async fn mx_targets_written_as_ip_addresses_are_skipped() -> TestResult {
 
     assert_eq!(server_names(&candidates), ["mx.test"]);
     assert!(
+        dns.address_queries().iter().all(|query| query == "mx.test"),
+        "{:?}",
         dns.address_queries()
-            .iter()
-            .all(|query| !query.contains("192.0.2.1") && !query.contains("198.51.100.7"))
     );
     Ok(())
 }

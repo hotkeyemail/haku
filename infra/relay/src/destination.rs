@@ -695,7 +695,10 @@ fn shuffle<T>(items: &mut [T], random: &impl Source) {
 /// Returns the MX target as a host name, or `None` when it is an IP literal or not a valid name.
 /// Such a target can never be reached through the policy, so it is skipped.
 fn host_target(target: &str) -> Option<DnsName> {
-    let literal = target.trim_matches(['[', ']']);
+    let literal = target
+        .strip_suffix('.')
+        .unwrap_or(target)
+        .trim_matches(['[', ']']);
     if literal.parse::<IpAddr>().is_ok() {
         return None;
     }
