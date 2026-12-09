@@ -82,6 +82,7 @@ Constraints:
 | Errors | thiserror in libraries, anyhow in services | Direction |
 | Logging and tracing | tracing, tracing-subscriber (`json` and `env-filter`) | Direction |
 | Databases | sqlx for PostgreSQL and bundled SQLite | Direction |
+| Relay DNS resolution | `hickory-resolver` for MX and address lookups with TTL-respecting caching | Direction |
 | Outbound SMTP | `mail-send` for native SMTP commands, replies, TLS and authentication, shared by Worker's external SMTP adapter and the opt-in Haku relay with Haku's own streaming DATA writer | Direction ([scripted trial](https://github.com/hotkeyemail/haku/issues/60#issuecomment-7526058718)) |
 | Cloudflare execution | workers-rs | Candidate |
 
@@ -93,8 +94,8 @@ Constraints:
 - `crates/core` and `crates/protocol` take no dependency on Tokio, native networking, TLS or database drivers, and CI builds them for `wasm32-unknown-unknown` ([ADR 0004](adr/0004-portable-mail-engine-core.md)). WebAssembly support is checked by compiling only, not yet by running.
 - Every dependency has a license compatible with AGPL-3.0 ([ADR 0003](adr/0003-agpl-with-apache-sdk.md)).
 - Haku uses mature parsers and protocol libraries where they meet its needs, and writes the session and mailbox behavior around them.
-- The outbound decision uses the tested `mail-send` 0.7.0 release. Keep it inside the shared native SMTP implementation. Haku controls the DATA terminator so Worker can record a possible handoff before the SMTP server can accept the Message ([delivery adapters](architecture.md#delivery-adapters)).
-- Native DKIM signing on Compute uses `mail-auth` 0.17.0 with `default-features = false, features = ["aws-lc-rs", "arc"]`, `aws-lc-rs` 1.19.0 for RSA key generation and RFC 5280 SPKI export (never raw PKCS#1 in DNS `p=`), and `rustls-pki-types` 1.16.0 for PEM/DER decoding. Keep `mail-auth`'s `generate` and `rust-crypto` features disabled on native Compute so `rsa 0.9` ([RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071)) stays out of the dependency tree.
+- Keep `mail-send` inside the shared native SMTP implementation. Haku controls the DATA terminator so Worker can record a possible handoff before the SMTP server can accept the Message. [Delivery adapters](architecture.md#delivery-adapters)
+- Native DKIM signing on Compute uses `mail-auth` with `default-features = false, features = ["aws-lc-rs", "arc"]`, `aws-lc-rs` for RSA key generation and RFC 5280 SPKI export for DNS `p=`, and `rustls-pki-types` for PEM/DER decoding. Keep `mail-auth`'s `generate` and `rust-crypto` features disabled on native Compute so `rsa 0.9` stays out of the dependency tree. [Native DKIM trial](https://github.com/hotkeyemail/haku/issues/64#issuecomment-7542463803) · [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071)
 
 ## Operations
 

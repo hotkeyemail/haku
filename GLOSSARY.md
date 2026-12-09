@@ -56,7 +56,7 @@ A single email held by a **Mail Account**, which keeps one identity while it is 
 An accepted request by a **Mail Account** to send an email to one or more envelope recipients.
 
 **Sending Connection**:
-A named way for **Worker** to hand off outbound mail, either an external SMTP provider or the Haku relay, declared in deployment configuration.
+A named way for **Worker** to hand off outbound mail, either through an external SMTP provider or through **Relay**, declared in deployment configuration.
 _Avoid_: Smart host, transport, provider config
 
 **Sending Activation**:
@@ -78,7 +78,7 @@ _Avoid_: Folder, inbox (except for INBOX itself)
 ## Infrastructure
 
 **Mail Engine**:
-The shared Rust code in `crates/` that **Edge**, **Compute** and **Worker** are built from.
+The shared Rust code in `crates/` that **Edge**, **Compute**, **Worker** and **Relay** are built from.
 _Avoid_: Mail server, backend
 
 **Edge**:
@@ -92,6 +92,9 @@ _Avoid_: Engine, backend, API server
 **Worker**:
 The service that runs **Jobs**: outgoing delivery, retries and maintenance.
 _Avoid_: Queue runner, background service
+
+**Relay**:
+The opt-in service in **Self-hosted Haku** that receives prepared mail from **Worker** and makes the SMTP connection to the destination mail server.
 
 **Instance Database**:
 The SQLite-compatible database that holds one **Instance**'s **Mail Accounts**, **Mailboxes**, **Message** metadata and change history.
