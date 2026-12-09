@@ -52,3 +52,22 @@ async fn denied_handoff_never_releases_the_terminator() {
         .expect("receiver reads DATA");
     assert_eq!(wire, b"body\r\n");
 }
+
+#[tokio::test]
+async fn incorrect_message_length_never_releases_the_terminator() {
+    let (mut receiver, mut sender) = tokio::io::duplex(1024);
+    let result =
+        haku_delivery::write_data_exact(&mut &b"body\r\n"[..], &mut sender, 7, || async { true })
+            .await;
+    assert!(matches!(
+        result,
+        Err(haku_delivery::DataError::LengthMismatch)
+    ));
+    drop(sender);
+    let mut wire = Vec::new();
+    receiver
+        .read_to_end(&mut wire)
+        .await
+        .expect("receiver reads DATA");
+    assert_eq!(wire, b"body\r\n");
+}
