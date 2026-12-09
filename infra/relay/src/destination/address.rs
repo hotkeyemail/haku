@@ -117,8 +117,9 @@ const NAT64_WELL_KNOWN: Prefix6 = Prefix6::new(Ipv6Addr::new(0x64, 0xff9b, 0, 0,
 
 /// Reports whether `address` is globally reachable, so Haku may connect to it.
 ///
-/// IPv4-mapped and NAT64 addresses are judged by the IPv4 address they embed. Any other
-/// IPv6 address must be global unicast.
+/// A NAT64 address is judged by the IPv4 address it embeds, and any other IPv6 address must
+/// be global unicast. The caller unwraps IPv4-mapped addresses to IPv4 first; one still
+/// mapped here is refused.
 pub fn is_globally_reachable(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(address) => ipv4_is_globally_reachable(address),
@@ -139,9 +140,6 @@ fn ipv4_is_globally_reachable(address: Ipv4Addr) -> bool {
 }
 
 fn ipv6_is_globally_reachable(address: Ipv6Addr) -> bool {
-    if let Some(embedded) = address.to_ipv4_mapped() {
-        return ipv4_is_globally_reachable(embedded);
-    }
     if NAT64_WELL_KNOWN.contains(address) {
         return ipv4_is_globally_reachable(embedded_nat64(address));
     }

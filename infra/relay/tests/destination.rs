@@ -626,23 +626,68 @@ async fn ipv4_mapped_and_nat64_addresses_are_judged_by_their_embedded_ipv4() -> 
     // Catches: a non-public IPv4 address reached through an IPv6 wrapper, such as
     // ::ffff:10.1.2.3 or 64:ff9b::192.168.1.1, and a public one wrongly rejected.
     let cases = [
-        ("::ffff:8.8.8.8", true),
-        ("::ffff:10.1.2.3", false),
-        ("64:ff9b::8.8.8.8", true),
-        ("64:ff9b::192.168.1.1", false),
+        ("::ffff:8.8.8.8", Some("8.8.8.8:25")),
+        ("::ffff:10.1.2.3", None),
+        ("64:ff9b::8.8.8.8", Some("[64:ff9b::808:808]:25")),
+        ("64:ff9b::192.168.1.1", None),
     ];
-    for (address, accepted) in cases {
+    for (address, expected) in cases {
         let dns = ScriptedDns::default();
         dns.set_mx("example.test", Ok(Answer::Records(vec![mx(10, "mx.test")])));
         dns.set_addresses("mx.test", Ok(Answer::Records(ips(&[address]))));
         let result = resolve(&dns, Settings::default(), "example.test").await;
 
-        assert_eq!(result.is_ok(), accepted, "{address}");
-        if let Ok(candidates) = result {
-            let expected = std::net::SocketAddr::new(ip(address), 25).to_string();
-            assert_eq!(socket_addresses(&candidates), [expected], "{address}");
-        }
+        assert_eq!(
+            result
+                .ok()
+                .map(|candidates| socket_addresses(&candidates).join(" ")),
+            expected.map(str::to_owned),
+            "{address}"
+        );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_ipv4_mapped_address_is_the_ipv4_address_it_wraps() -> TestResult {
+    // Catches: one server attempted twice, as itself and as its mapped form, and the mapped
+    // form spending an attempt from the address limit.
+    let dns = ScriptedDns::default();
+    dns.set_mx("example.test", Ok(Answer::Records(vec![mx(10, "mx.test")])));
+    dns.set_addresses(
+        "mx.test",
+        Ok(Answer::Records(ips(&["8.8.8.8", "::ffff:8.8.8.8"]))),
+    );
+
+    let candidates = resolve(&dns, Settings::default(), "example.test").await?;
+
+    assert_eq!(socket_addresses(&candidates), ["8.8.8.8:25"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_ipv4_mapped_address_follows_the_ipv4_family_setting() -> TestResult {
+    // Catches: an IPv6-only relay connecting over IPv4 through a mapped AAAA record, and an
+    // IPv4-only relay refusing an address it can reach.
+    let dns = ScriptedDns::default();
+    dns.set_mx("example.test", Ok(Answer::Records(vec![mx(10, "mx.test")])));
+    dns.set_addresses("mx.test", Ok(Answer::Records(ips(&["::ffff:8.8.8.8"]))));
+
+    let ipv6_only = outcome(
+        &dns,
+        settings(5, 10, AddressFamilies::Ipv6)?,
+        "example.test",
+    )
+    .await?;
+    let ipv4_only = resolve(
+        &dns,
+        settings(5, 10, AddressFamilies::Ipv4)?,
+        "example.test",
+    )
+    .await?;
+
+    assert_eq!(ipv6_only, Failure::NoAddressForFamily);
+    assert_eq!(socket_addresses(&ipv4_only), ["8.8.8.8:25"]);
     Ok(())
 }
 
@@ -1015,6 +1060,27 @@ async fn a_static_route_given_as_an_address_needs_no_lookup() -> TestResult {
 
     assert_eq!(socket_addresses(&candidates), ["10.0.0.9:587"]);
     assert_eq!(dns.address_queries(), Vec::<String>::new());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_static_route_to_a_mapped_address_connects_over_ipv4() -> TestResult {
+    // Catches: a mapped route target treated as IPv6, which an IPv4-only relay would refuse.
+    let dns = ScriptedDns::default();
+    let routes: StaticRoutes = "example.test=[::ffff:10.0.0.9]:25"
+        .parse()
+        .map_err(|error| format!("{error}"))?;
+    let settings = Settings::new(
+        NonZeroUsize::MIN,
+        NonZeroUsize::MIN,
+        AddressFamilies::Ipv4,
+        routes,
+    );
+
+    let candidates = resolve(&dns, settings, "example.test").await?;
+
+    assert_eq!(socket_addresses(&candidates), ["10.0.0.9:25"]);
+    assert_eq!(server_names(&candidates), ["10.0.0.9"]);
     Ok(())
 }
 

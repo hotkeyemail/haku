@@ -229,7 +229,7 @@ fn parse_target(target: &str) -> Option<(&str, u16)> {
 
 fn parse_host(host: &str) -> Result<RouteHost, InvalidStaticRoutes> {
     match host.parse::<IpAddr>() {
-        Ok(address) => Ok(RouteHost::Address(address)),
+        Ok(address) => Ok(RouteHost::Address(address.to_canonical())),
         Err(_) => Ok(RouteHost::Name(DnsName::new(host)?)),
     }
 }
@@ -426,6 +426,10 @@ impl<R, S> fmt::Debug for Policy<R, S> {
 }
 
 /// What one host's A and AAAA lookups found between them.
+///
+/// An IPv4-mapped IPv6 address (`::ffff:0:0/96`) is stored as the IPv4 address it wraps, so
+/// the public-address check, the family setting and deduplication all see what a connection
+/// to it would use.
 #[derive(Default)]
 struct HostAddresses {
     addresses: Vec<IpAddr>,
@@ -437,7 +441,10 @@ impl HostAddresses {
     fn add<A: Into<IpAddr>>(&mut self, host: &DnsName, answer: Result<Answer<A>, Unavailable>) {
         match answer {
             Ok(Answer::Records(records)) => {
-                self.addresses.extend(records.into_iter().map(Into::into));
+                let addresses = records
+                    .into_iter()
+                    .map(|record| record.into().to_canonical());
+                self.addresses.extend(addresses);
             }
             Ok(Answer::NoRecords | Answer::NameNotFound) => {}
             Err(Unavailable) => {
