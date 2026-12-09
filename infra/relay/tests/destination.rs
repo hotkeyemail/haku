@@ -421,27 +421,59 @@ const NON_PUBLIC: &[&str] = &[
     "239.1.2.3",
     "240.0.0.1",
     "255.255.255.255",
-    // IPv6: unspecified, loopback, IPv4-compatible, local-use translation, discard, dummy,
-    // IETF assignments (Teredo, benchmarking, ORCHID), documentation, 6to4, SRv6,
-    // unique-local, link-local, site-local, multicast.
+    // IPv6 outside 2000::/3: unspecified, loopback, IPv4-compatible, IPv4-translated
+    // (SIIT, even around a public address), the rest of ::/8, local-use translation,
+    // discard, dummy, and the rest of 100::/8.
     "::",
     "::1",
     "::1.2.3.4",
+    "::ffff:0:127.0.0.1",
+    "::ffff:0:8.8.8.8",
+    "::1:0:0:1",
+    "64:ff9b:0:1::1",
     "64:ff9b:1::1",
+    "ff::1",
     "100::1",
+    "100::1:1",
     "100:0:0:1::1",
-    "2001::1",
-    "2001:2::1",
-    "2001:10::1",
-    "2001:db8::1",
-    "2002:c000:201::1",
-    "3fff::1",
+    "100:0:0:2::1",
+    "1ff::1",
+    // Each block the address space registry reserves, then SRv6, unique-local,
+    // link-local, site-local and multicast.
+    "200::1",
+    "400::1",
+    "800::1",
+    "1000::1",
+    "1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "4000::1",
     "5f00::1",
+    "6000::1",
+    "8000::1",
+    "a000::1",
+    "c000::1",
+    "e000::1",
+    "f000::1",
+    "f800::1",
     "fc00::1",
     "fd12:3456::1",
+    "fe00::1",
     "fe80::1",
     "fec0::1",
     "ff02::1",
+    // Inside 2000::/3: IETF assignments (Teredo, benchmarking, deprecated ORCHID, the
+    // neighbours of the reachable exceptions, the end of the block), documentation, 6to4.
+    "2001::1",
+    "2001:1::",
+    "2001:1::4",
+    "2001:2::1",
+    "2001:4:113::1",
+    "2001:10::1",
+    "2001:100::1",
+    "2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "2001:db8::1",
+    "2002:c000:201::1",
+    "3fff::1",
+    "3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff",
 ];
 
 #[tokio::test]
@@ -523,6 +555,31 @@ async fn globally_reachable_exceptions_inside_special_blocks_are_accepted() -> T
         "2620:4f:8000::1",
         "8.8.8.8",
         "2606:4700:4700::1111",
+    ];
+    for address in reachable {
+        let dns = ScriptedDns::default();
+        dns.set_mx("example.test", Ok(Answer::Records(vec![mx(10, "mx.test")])));
+        dns.set_addresses("mx.test", Ok(Answer::Records(ips(&[address]))));
+
+        let candidates = resolve(&dns, Settings::default(), "example.test").await?;
+
+        assert_eq!(server_names(&candidates), ["mx.test"], "{address}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn global_unicast_next_to_the_excluded_blocks_is_accepted() -> TestResult {
+    // Catches: an exclusion or the global unicast bound drawn too wide, which would
+    // permanently fail mail to ordinary public hosts.
+    let reachable = [
+        "2000::1",
+        "2001:200::1",
+        "2001:db7::1",
+        "2001:db9::1",
+        "2003::1",
+        "3fff:1000::1",
+        "3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
     ];
     for address in reachable {
         let dns = ScriptedDns::default();

@@ -1,5 +1,11 @@
-//! Decides whether an address is globally reachable, from the IANA special-purpose
-//! registries for IPv4 and IPv6.
+//! Decides whether an address is globally reachable, from the IANA registries.
+//!
+//! The tables were checked on 2026-12-10 against the IPv4 Special-Purpose Address Registry
+//! (last updated 2026-12-08), the IPv6 Special-Purpose Address Registry (2025-10-09) and
+//! the IPv6 Address Space registry (2025-10-23). Check them again when a registry changes.
+//!
+//! IPv4 is accepted unless a table excludes it. IPv6 is refused unless it is global
+//! unicast, because most of the IPv6 space is reserved rather than listed as special.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -79,32 +85,21 @@ const GLOBAL_IPV4_EXCEPTIONS: &[Prefix4] = &[
     Prefix4::new(Ipv4Addr::new(192, 175, 48, 0), 24),
 ];
 
-/// IPv6 ranges the registry marks as not globally reachable or leaves without a value.
-/// Haku treats the unassigned values as excluded, so an address is only used when the
-/// registry clearly marks it reachable.
+/// The only IPv6 block IANA assigns as global unicast (IPv6 Address Space registry).
+/// Everything outside it is reserved, local or multicast.
+const GLOBAL_UNICAST_IPV6: Prefix6 = Prefix6::new(Ipv6Addr::new(0x2000, 0, 0, 0, 0, 0, 0, 0), 3);
+
+/// Ranges inside [`GLOBAL_UNICAST_IPV6`] that the special-purpose registry does not mark
+/// globally reachable.
 const NON_GLOBAL_IPV6: &[Prefix6] = &[
-    // Unspecified and loopback, and the deprecated IPv4-compatible range.
-    Prefix6::new(Ipv6Addr::UNSPECIFIED, 96),
-    // IPv4-IPv6 translation, local use (RFC 8215).
-    Prefix6::new(Ipv6Addr::new(0x64, 0xff9b, 1, 0, 0, 0, 0, 0), 48),
-    // Discard-only (RFC 6666) and the dummy prefix.
-    Prefix6::new(Ipv6Addr::new(0x100, 0, 0, 0, 0, 0, 0, 0), 64),
-    Prefix6::new(Ipv6Addr::new(0x100, 0, 0, 1, 0, 0, 0, 0), 64),
-    // IETF protocol assignments; the globally reachable exceptions are checked first.
+    // IETF protocol assignments, which include Teredo, benchmarking and the deprecated
+    // ORCHID block; the globally reachable exceptions are checked first.
     Prefix6::new(Ipv6Addr::new(0x2001, 0, 0, 0, 0, 0, 0, 0), 23),
-    // Documentation (RFC 3849 and the 2024 documentation prefix).
+    // Documentation (RFC 3849 and RFC 9637).
     Prefix6::new(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0), 32),
     Prefix6::new(Ipv6Addr::new(0x3fff, 0, 0, 0, 0, 0, 0, 0), 20),
-    // 6to4 (RFC 3056), which the registry does not mark globally reachable.
+    // 6to4 (RFC 3056), whose reachability the registry gives as "N/A".
     Prefix6::new(Ipv6Addr::new(0x2002, 0, 0, 0, 0, 0, 0, 0), 16),
-    // Segment Routing SIDs.
-    Prefix6::new(Ipv6Addr::new(0x5f00, 0, 0, 0, 0, 0, 0, 0), 16),
-    // Unique-local (RFC 4193), link-local, and site-local (RFC 3879, deprecated).
-    Prefix6::new(Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 0), 7),
-    Prefix6::new(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 10),
-    Prefix6::new(Ipv6Addr::new(0xfec0, 0, 0, 0, 0, 0, 0, 0), 10),
-    // Multicast.
-    Prefix6::new(Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0), 8),
 ];
 
 /// IPv6 ranges inside a non-global range that the registry marks globally reachable.
@@ -122,7 +117,8 @@ const NAT64_WELL_KNOWN: Prefix6 = Prefix6::new(Ipv6Addr::new(0x64, 0xff9b, 0, 0,
 
 /// Reports whether `address` is globally reachable, so Haku may connect to it.
 ///
-/// IPv4-mapped and NAT64 addresses are judged by the IPv4 address they embed.
+/// IPv4-mapped and NAT64 addresses are judged by the IPv4 address they embed. Any other
+/// IPv6 address must be global unicast.
 pub fn is_globally_reachable(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(address) => ipv4_is_globally_reachable(address),
@@ -148,6 +144,9 @@ fn ipv6_is_globally_reachable(address: Ipv6Addr) -> bool {
     }
     if NAT64_WELL_KNOWN.contains(address) {
         return ipv4_is_globally_reachable(embedded_nat64(address));
+    }
+    if !GLOBAL_UNICAST_IPV6.contains(address) {
+        return false;
     }
     if GLOBAL_IPV6_EXCEPTIONS
         .iter()
