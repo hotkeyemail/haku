@@ -208,7 +208,7 @@ impl<R: TxtResolver> DkimService<R> {
         now: i64,
     ) -> Result<DkimDomainResponse, DkimFailure> {
         let stored = databases.dkim_domain(instance_id, domain).await?;
-        let readiness = self.readiness(&stored);
+        let readiness = self.readiness(databases, instance_id).await?;
         Ok(domain_response(domain, &stored, readiness, now))
     }
 
@@ -353,20 +353,23 @@ impl<R: TxtResolver> DkimService<R> {
             .ok_or(DkimFailure::KeyEncryptionKeyMissing)
     }
 
-    fn readiness(&self, stored: &DomainDkim) -> KeyEncryptionKeyReadiness {
+    /// Whether a change in this instance would be accepted, for any of its domains.
+    async fn readiness(
+        &self,
+        databases: &InstanceDatabases,
+        instance_id: InstanceId,
+    ) -> Result<KeyEncryptionKeyReadiness, DkimFailure> {
         let Some(kek) = &self.key_encryption_key else {
-            return KeyEncryptionKeyReadiness::Missing;
+            return Ok(KeyEncryptionKeyReadiness::Missing);
         };
-        let sealed_elsewhere = stored
-            .selectors
-            .iter()
-            .filter_map(|selector| selector.kek_id.as_deref())
-            .any(|id| id != kek.id());
-        if sealed_elsewhere {
+        let mismatched = databases
+            .dkim_sealed_with_another_key(instance_id, kek.id())
+            .await?;
+        Ok(if mismatched {
             KeyEncryptionKeyReadiness::Mismatch
         } else {
             KeyEncryptionKeyReadiness::Ready
-        }
+        })
     }
 }
 
@@ -1322,6 +1325,34 @@ mod tests {
                 moment(NOW),
             )
             .await?;
+        assert_eq!(
+            status.key_encryption_key,
+            KeyEncryptionKeyReadiness::Mismatch
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn readiness_covers_the_keys_of_every_domain_in_the_instance() -> TestResult {
+        let first = fixture(Some(KEK_HEX))?;
+        stage(&first, NOW).await?;
+        let other = DkimService::new(
+            Some(KeyEncryptionKey::from_hex(OTHER_KEK_HEX)?),
+            FakeDns::default(),
+        );
+        // A domain without keys of its own is blocked by the other domain's keys, so its status
+        // must not say that a change would work.
+        let status = other
+            .perform(
+                &first.databases,
+                DkimRequest::Status {
+                    instance_id: first.instance.into(),
+                    domain: "other.test".to_owned(),
+                },
+                moment(NOW),
+            )
+            .await?;
+        assert_eq!(status.selectors, Vec::new());
         assert_eq!(
             status.key_encryption_key,
             KeyEncryptionKeyReadiness::Mismatch

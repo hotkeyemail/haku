@@ -212,6 +212,22 @@ impl InstanceDatabases {
         Ok(DomainDkim { mode, selectors })
     }
 
+    /// Whether any private key in the instance, of any domain, is sealed with a key-encryption
+    /// key other than `kek_id`. Every change is refused while one is, so this tells a caller
+    /// whether a change would be accepted.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened or read.
+    pub async fn dkim_sealed_with_another_key(
+        &self,
+        instance_id: InstanceId,
+        kek_id: &str,
+    ) -> Result<bool, DkimError> {
+        let mut connection = self.open(instance_id).await?;
+        Ok(sealed_with_another_key(&mut connection, kek_id).await?)
+    }
+
     /// Stores a pending selector with its sealed private key.
     ///
     /// # Errors
@@ -464,16 +480,24 @@ async fn require_key_encryption_key(
     transaction: &mut Transaction<'_, Sqlite>,
     kek_id: &str,
 ) -> Result<(), DkimError> {
-    let mismatched = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM dkim_selectors WHERE kek_id IS NOT NULL AND kek_id <> ?)",
-    )
-    .bind(kek_id)
-    .fetch_one(&mut **transaction)
-    .await?;
-    if mismatched {
+    if sealed_with_another_key(transaction, kek_id).await? {
         return Err(DkimError::Conflict(DkimConflict::KeyEncryptionKeyMismatch));
     }
     Ok(())
+}
+
+/// The one test of whether a key-encryption key matches an instance, for both the guard on each
+/// change and the readiness that status reports.
+async fn sealed_with_another_key(
+    connection: &mut sqlx::SqliteConnection,
+    kek_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM dkim_selectors WHERE kek_id IS NOT NULL AND kek_id <> ?)",
+    )
+    .bind(kek_id)
+    .fetch_one(connection)
+    .await
 }
 
 /// Whether the domain has a selector in the given state.
