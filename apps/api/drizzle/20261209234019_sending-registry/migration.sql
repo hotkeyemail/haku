@@ -95,7 +95,7 @@ CREATE TABLE "test_send_results" (
 CREATE INDEX "completed_jobs_outbox_version" ON "completed_jobs" ("instance_id","outbox_version");--> statement-breakpoint
 CREATE INDEX "instance_outbox_flags_open" ON "instance_outbox_flags" ("flagged_at") WHERE "flagged_at" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "jobs_due" ON "jobs" ("due_at") WHERE "completed_at" IS NULL;--> statement-breakpoint
-CREATE INDEX "jobs_instance_claims" ON "jobs" ("instance_id","claim_expires_at") WHERE "claim_expires_at" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "jobs_instance_claims" ON "jobs" ("instance_id","claim_expires_at") WHERE "claim_expires_at" IS NOT NULL AND "completed_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "jobs_submission_id" ON "jobs" ("submission_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "jobs_test_id" ON "jobs" ("test_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "test_send_results_open_domain" ON "test_send_results" ("domain") WHERE "state" IN ('queued', 'running');--> statement-breakpoint
@@ -103,6 +103,6 @@ ALTER TABLE "completed_jobs" ADD CONSTRAINT "completed_jobs_instance_id_instance
 ALTER TABLE "instance_outbox_flags" ADD CONSTRAINT "instance_outbox_flags_instance_id_instances_id_fkey" FOREIGN KEY ("instance_id") REFERENCES "instances"("id");--> statement-breakpoint
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_instance_id_instances_id_fkey" FOREIGN KEY ("instance_id") REFERENCES "instances"("id");--> statement-breakpoint
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_test_id_test_send_results_test_id_fkey" FOREIGN KEY ("test_id") REFERENCES "test_send_results"("test_id");--> statement-breakpoint
-ALTER TABLE "sending_activations" ADD CONSTRAINT "sending_activations_domain_domains_name_fkey" FOREIGN KEY ("domain") REFERENCES "domains"("name");--> statement-breakpoint
+ALTER TABLE "sending_activations" ADD CONSTRAINT "sending_activations_domain_domains_name_fkey" FOREIGN KEY ("domain") REFERENCES "domains"("name") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "sending_activations" ADD CONSTRAINT "sending_activations_instance_id_instances_id_fkey" FOREIGN KEY ("instance_id") REFERENCES "instances"("id");--> statement-breakpoint
 ALTER TABLE "test_send_results" ADD CONSTRAINT "test_send_results_instance_id_instances_id_fkey" FOREIGN KEY ("instance_id") REFERENCES "instances"("id");

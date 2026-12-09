@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "8401b6f0-13b0-41ba-9dd1-56926d05be1b",
+  "id": "02e0ec60-5e3b-4b21-a284-e884ea23e2ee",
   "prevIds": [
     "d5199bbc-0827-44a5-a2e0-1f0640f57254"
   ],
@@ -1749,7 +1749,7 @@
           }
         ],
         "isUnique": false,
-        "where": "\"claim_expires_at\" IS NOT NULL",
+        "where": "\"claim_expires_at\" IS NOT NULL AND \"completed_at\" IS NULL",
         "with": "",
         "method": "btree",
         "entityType": "indexes"
@@ -1920,7 +1920,7 @@
           "name"
         ],
         "onUpdate": "NO ACTION",
-        "onDelete": "NO ACTION",
+        "onDelete": "CASCADE",
         "entityType": "fks"
       }
     },

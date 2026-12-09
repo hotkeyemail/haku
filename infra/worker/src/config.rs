@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgConnectOptions;
 use uuid::Uuid;
 
+/// A service secret is 32 random bytes written as hex, like Compute's and Edge's.
 const SERVICE_SECRET_HEX_LENGTH: usize = 64;
 
 pub(crate) struct Config {
@@ -253,7 +254,9 @@ fn valid_connection_name(name: &str) -> bool {
 }
 
 fn valid_dns_name(name: &str) -> bool {
+    /// RFC 1035 §2.3.4: a name is at most 253 characters in text form, a label at most 63.
     const DNS_NAME_LIMIT: usize = 253;
+    /// RFC 1035 §2.3.4.
     const DNS_LABEL_LIMIT: usize = 63;
     name.len() <= DNS_NAME_LIMIT
         && name.split('.').all(|label| {

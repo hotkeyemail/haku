@@ -11,7 +11,9 @@ use sqlx::postgres::PgPoolOptions;
 use tokio::time::{Instant, MissedTickBehavior};
 use uuid::Uuid;
 
+/// How often Worker republishes the Sending Connection catalog, so a stale Worker shows within a minute.
 const CATALOG_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+/// How long Worker waits for a registry connection, so an outage fails fast instead of hanging.
 const REGISTRY_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[tokio::main]

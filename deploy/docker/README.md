@@ -80,7 +80,7 @@ callback tests.
 ## Sending Connections
 
 Worker reads `connections.json` from `HAKU_SENDING_DIRECTORY`. The default
-directory has an empty catalog. Set `HAKU_SENDING_DIRECTORY` to an operator-owned
+directory has an empty catalog. Set `HAKU_SENDING_DIRECTORY` to an Administrator-owned
 directory outside the checkout to configure sending. For example, with one
 provider for the Instance and a different provider for one Domain:
 

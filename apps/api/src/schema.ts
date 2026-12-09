@@ -39,13 +39,16 @@ export const domainRoutes = pgView("domain_routes").as((query) =>
     .from(domains),
 );
 
+/** How a Sending Connection reaches recipients: an external SMTP provider or the Haku relay. */
 export const connectionKind = pgEnum("sending_connection_kind", ["external_smtp", "haku_relay"]);
+/** Whether a Sending Connection's stored settings and secret match what Worker loaded. */
 export const verificationStatus = pgEnum("sending_verification_status", [
   "ready",
   "missing_connection",
   "settings_mismatch",
   "secret_mismatch",
 ]);
+/** Where a Test Send is in its run, from queued to a passing or failing result. */
 export const testSendState = pgEnum("test_send_state", [
   "queued",
   "running",
@@ -71,9 +74,10 @@ export const sendingCatalog = pgTable(
 export const sendingActivations = pgTable(
   "sending_activations",
   {
+    // A removed Domain loses its activation, so adding it back requires a new Test Send.
     domain: text("domain")
       .notNull()
-      .references(() => domains.name),
+      .references(() => domains.name, { onDelete: "cascade" }),
     instanceId: uuid("instance_id")
       .notNull()
       .references(() => instances.id),
@@ -189,7 +193,7 @@ export const jobs = pgTable(
       .where(sql`${table.completedAt} IS NULL`),
     index("jobs_instance_claims")
       .on(table.instanceId, table.claimExpiresAt)
-      .where(sql`${table.claimExpiresAt} IS NOT NULL`),
+      .where(sql`${table.claimExpiresAt} IS NOT NULL AND ${table.completedAt} IS NULL`),
     index("jobs_submission_id").on(table.submissionId),
     uniqueIndex("jobs_test_id").on(table.testId),
     check("jobs_one_source", sql`num_nonnulls(${table.submissionId}, ${table.testId}) = 1`),
