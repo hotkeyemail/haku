@@ -25,12 +25,13 @@ use haku_contract::{
     CreateMailAccountRequest, CreateMailAccountResponse, DELIVER_MESSAGE_PATH, JMAP_API_PATH,
     JMAP_DOWNLOAD_PATH, JMAP_EVENT_SOURCE_PATH, JMAP_SESSION_PATH, JMAP_UPLOAD_PATH,
     LIST_MAILBOXES_PATH, READ_MAILBOX_PATH, READ_MESSAGE_PATH, REMOVE_MAIL_ACCOUNT_PATH,
-    ROUTING_CHANGES_PATH, RemoveMailAccountRequest,
+    REQUEST_ID_HEADER, ROUTING_CHANGES_PATH, RemoveMailAccountRequest,
 };
 use haku_storage::{InstanceDatabases, InstanceId, MessageStorage};
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::postgres::PgPoolOptions;
 use subtle::ConstantTimeEq;
+use tracing::Instrument;
 
 use config::Config;
 
@@ -63,8 +64,8 @@ struct Compute {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt().init();
     let config = Config::read()?;
+    config.logging.install()?;
     tokio::fs::create_dir_all(&config.instance_directory)
         .await
         .context("cannot create HAKU_INSTANCE_DIRECTORY")?;
@@ -96,6 +97,22 @@ async fn main() -> Result<()> {
             .context("cannot read the system DNS configuration")?,
         jmap_concurrency: jmap::ConcurrencyLimits::new(&jmap::LIMITS),
     });
+    let application = router(compute, config.control_plane_secret, config.edge_secret);
+
+    let listener = tokio::net::TcpListener::bind(config.bind)
+        .await
+        .context("cannot listen on HAKU_COMPUTE_BIND")?;
+    axum::serve(listener, application)
+        .await
+        .context("Compute HTTP server failed")
+}
+
+/// Builds the HTTP routes: the control plane's, behind its secret, and Edge's, behind Edge's secret.
+fn router(
+    compute: Arc<Compute>,
+    control_plane_secret: SecretString,
+    edge_secret: SecretString,
+) -> Router {
     let control_plane = Router::new()
         .route(
             CREATE_MAIL_ACCOUNT_PATH,
@@ -107,7 +124,7 @@ async fn main() -> Result<()> {
                 .layer(DefaultBodyLimit::max(delivery::CHECK_RECIPIENT_BODY_LIMIT)),
         )
         .route_layer(middleware::from_fn_with_state(
-            config.control_plane_secret,
+            control_plane_secret,
             authenticate_service,
         ));
     let edge = Router::new()
@@ -154,17 +171,13 @@ async fn main() -> Result<()> {
             post(jmap::upload).layer(DefaultBodyLimit::disable()),
         )
         .route_layer(middleware::from_fn_with_state(
-            config.edge_secret,
+            edge_secret,
             authenticate_service,
         ));
-    let application = control_plane.merge(edge).with_state(compute);
-
-    let listener = tokio::net::TcpListener::bind(config.bind)
-        .await
-        .context("cannot listen on HAKU_COMPUTE_BIND")?;
-    axum::serve(listener, application)
-        .await
-        .context("Compute HTTP server failed")
+    control_plane
+        .merge(edge)
+        .layer(middleware::from_fn(request_span))
+        .with_state(compute)
 }
 
 async fn authenticate_service(
@@ -177,6 +190,24 @@ async fn authenticate_service(
     } else {
         StatusCode::UNAUTHORIZED.into_response()
     }
+}
+
+/// Runs a request inside a span that names Edge's request ID, so every event logged for it carries
+/// `request_id`.
+async fn request_span(request: Request, next: Next) -> Response {
+    let request_id = request_id(request.headers());
+    let span = tracing::info_span!("request", request_id = request_id.as_deref());
+    next.run(request).instrument(span).await
+}
+
+/// Reads Edge's request ID. A value that is not a UUID is dropped, so a client cannot write
+/// arbitrary text into the logs.
+fn request_id(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(REQUEST_ID_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<uuid::Uuid>().ok())
+        .map(|id| id.to_string())
 }
 
 fn authorized(headers: &HeaderMap, secret: &SecretString) -> bool {
@@ -290,13 +321,13 @@ fn hash_password(
 
 /// Logs an internal failure that has no underlying error, and returns the status to send.
 fn internal_error(message: &'static str) -> StatusCode {
-    tracing::error!(message);
+    tracing::error!(event = "request.internal_error", message);
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
 /// Logs an internal failure with the error that caused it, and returns the status to send.
 fn internal_error_caused_by(message: &'static str, cause: impl Display) -> StatusCode {
-    tracing::error!(%cause, message);
+    tracing::error!(event = "request.internal_error", %cause, message);
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
@@ -305,7 +336,29 @@ mod tests {
     use argon2::{ARGON2ID_IDENT, Argon2, PasswordHash, PasswordVerifier};
     use secrecy::{ExposeSecret, SecretString};
 
-    use super::{MAIL_PASSWORD_SALT_LENGTH, hash_password};
+    use axum::http::{HeaderMap, HeaderValue};
+    use haku_contract::REQUEST_ID_HEADER;
+
+    use super::{MAIL_PASSWORD_SALT_LENGTH, hash_password, request_id};
+
+    #[test]
+    fn request_id_keeps_a_uuid_and_drops_anything_else() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            REQUEST_ID_HEADER,
+            HeaderValue::from_static("0f8fad5b-d9cb-469f-a165-70867728950e"),
+        );
+        assert_eq!(
+            request_id(&headers).as_deref(),
+            Some("0f8fad5b-d9cb-469f-a165-70867728950e")
+        );
+        headers.insert(
+            REQUEST_ID_HEADER,
+            HeaderValue::from_static("forged event=job.claimed"),
+        );
+        assert_eq!(request_id(&headers), None);
+        assert_eq!(request_id(&HeaderMap::new()), None);
+    }
 
     #[test]
     fn stored_credential_is_salted_argon2id_and_verifies() -> anyhow::Result<()> {

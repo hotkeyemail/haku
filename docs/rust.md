@@ -118,6 +118,8 @@ tracing::info!("stored message {} for {}", message_id, mail_account_id);
 tracing::info!(%message_id, %mail_account_id, "message stored");
 ```
 
+Each operational event also carries a stable dot-delimited `event` field, such as `job.claimed`, so queries match names rather than message text. Services install their subscriber through [`haku-telemetry`](../crates/telemetry/src/logging.rs): JSON lines by default, `HAKU_LOG_FORMAT=text` for local use, and `RUST_LOG` defaulting to `info`. Values that must never be printed are wrapped in the types of the [`haku-telemetry` redaction module](../crates/telemetry/src/redact.rs), which print a placeholder.
+
 Enforced by: Clippy's `print_stdout`, `print_stderr` and `dbg_macro`, and review.
 
 ## Public types are `Debug`, and readable ones are `Display`

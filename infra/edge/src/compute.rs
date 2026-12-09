@@ -16,11 +16,12 @@ use haku_contract::{
     ListSubscribedMailboxesResponse, MAIL_AUTHORIZATION_HEADER, MAIL_FROM_HEADER,
     MOVE_MESSAGES_PATH, MailAccountAccess, MailboxMutationOutcome, MailboxMutationResponse,
     MailboxSearch, READ_MAILBOX_PATH, READ_MESSAGE_PATH, RECEIVED_BY_HEADER, RECEIVED_WITH_HEADER,
-    RECIPIENTS_HEADER, RENAME_MAILBOX_PATH, ROUTING_CHANGE_WAIT, ROUTING_CHANGES_PATH,
-    ReadMailboxRequest, ReadMailboxResponse, ReadMessageRequest, RecipientCheck,
-    RenameMailboxRequest, SEARCH_MAILBOX_PATH, STORE_FLAGS_PATH, SUBSCRIBE_MAILBOX_PATH,
-    SearchMailboxRequest, SearchMailboxResponse, StoreFlagsRequest, StoreFlagsResponse,
-    SubscribeMailboxRequest, TransferMessagesRequest, TransferOutcome, format_recipients,
+    RECIPIENTS_HEADER, RENAME_MAILBOX_PATH, REQUEST_ID_HEADER, ROUTING_CHANGE_WAIT,
+    ROUTING_CHANGES_PATH, ReadMailboxRequest, ReadMailboxResponse, ReadMessageRequest,
+    RecipientCheck, RenameMailboxRequest, SEARCH_MAILBOX_PATH, STORE_FLAGS_PATH,
+    SUBSCRIBE_MAILBOX_PATH, SearchMailboxRequest, SearchMailboxResponse, StoreFlagsRequest,
+    StoreFlagsResponse, SubscribeMailboxRequest, TransferMessagesRequest, TransferOutcome,
+    format_recipients,
 };
 use haku_core::{email_address::EmailAddress, message::Uid};
 use haku_protocol::{
@@ -97,6 +98,7 @@ impl Compute {
             .get(endpoint)
             .timeout(ROUTING_CHANGE_WAIT + CHECK_RECIPIENT_TIMEOUT)
             .header(AUTHORIZATION, self.authorization())
+            .header(REQUEST_ID_HEADER, new_request_id())
             .send()
             .await?
             .error_for_status()?
@@ -111,6 +113,7 @@ impl Compute {
             .post(self.endpoint(CHECK_RECIPIENT_PATH))
             .timeout(CHECK_RECIPIENT_TIMEOUT)
             .header(AUTHORIZATION, self.authorization())
+            .header(REQUEST_ID_HEADER, new_request_id())
             .json(&CheckRecipientRequest {
                 address: address.clone(),
             })
@@ -124,7 +127,7 @@ impl Compute {
         match check {
             Ok(response) => route(&response),
             Err(error) => {
-                tracing::warn!(error = %error.without_url(), "recipient check failed");
+                tracing::warn!(event = "recipient_check.failed", error = %error.without_url(), "recipient check failed");
                 None
             }
         }
@@ -140,6 +143,7 @@ impl Compute {
             .client
             .post(self.endpoint(DELIVER_MESSAGE_PATH))
             .header(AUTHORIZATION, self.authorization())
+            .header(REQUEST_ID_HEADER, new_request_id())
             .header(RECIPIENTS_HEADER, format_recipients(envelope.recipients))
             .header(CLIENT_IP_HEADER, envelope.client_ip.to_string())
             .header(RECEIVED_BY_HEADER, envelope.received_by)
@@ -155,7 +159,7 @@ impl Compute {
             {
                 Ok(_) => true,
                 Err(error) => {
-                    tracing::warn!(error = %error.without_url(), "message delivery failed");
+                    tracing::warn!(event = "message.delivery_failed", error = %error.without_url(), "message delivery failed");
                     false
                 }
             }
@@ -321,7 +325,10 @@ impl Compute {
                 messages,
             })
         } else {
-            tracing::warn!("Compute returned an invalid mailbox");
+            tracing::warn!(
+                event = "compute.invalid_mailbox",
+                "Compute returned an invalid mailbox"
+            );
             MailboxRead::Unavailable
         }
     }
@@ -342,7 +349,7 @@ impl Compute {
         match response.bytes().await {
             Ok(bytes) => Some(bytes.into()),
             Err(error) => {
-                tracing::warn!(error = %error.without_url(), "message read failed");
+                tracing::warn!(event = "message.read_failed", error = %error.without_url(), "message read failed");
                 None
             }
         }
@@ -468,7 +475,10 @@ impl Compute {
             keywords: request.keywords,
         };
         let Ok(header_json) = serde_json::to_vec(&metadata) else {
-            tracing::warn!("cannot encode append metadata");
+            tracing::warn!(
+                event = "append.encode_failed",
+                "cannot encode append metadata"
+            );
             return AppendResult::Unavailable;
         };
         match self.post_append(&header_json, request.message).await {
@@ -482,6 +492,7 @@ impl Compute {
             .client
             .post(self.endpoint(APPEND_MESSAGE_PATH))
             .header(AUTHORIZATION, self.authorization())
+            .header(REQUEST_ID_HEADER, new_request_id())
             .header(APPEND_REQUEST_HEADER, STANDARD.encode(header_json))
             .body(message)
             .send()
@@ -489,6 +500,7 @@ impl Compute {
             .and_then(reqwest::Response::error_for_status)
             .map_err(|error| {
                 tracing::warn!(
+                    event = "compute.call_failed",
                     error = %error.without_url(),
                     path = APPEND_MESSAGE_PATH,
                     "Compute call failed"
@@ -500,6 +512,7 @@ impl Compute {
             .await
             .map_err(|error| {
                 tracing::warn!(
+                    event = "compute.invalid_answer",
                     error = %error.without_url(),
                     path = APPEND_MESSAGE_PATH,
                     "Compute answer is invalid"
@@ -538,7 +551,7 @@ impl Compute {
     ) -> Result<R, ()> {
         let response = self.post(path, request).await?;
         response.json::<R>().await.map_err(|error| {
-            tracing::warn!(error = %error.without_url(), path, "Compute answer is invalid");
+            tracing::warn!(event = "compute.invalid_answer", error = %error.without_url(), path, "Compute answer is invalid");
         })
     }
 
@@ -546,12 +559,13 @@ impl Compute {
         self.client
             .post(self.endpoint(path))
             .header(AUTHORIZATION, self.authorization())
+            .header(REQUEST_ID_HEADER, new_request_id())
             .json(request)
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
             .map_err(|error| {
-                tracing::warn!(error = %error.without_url(), path, "Compute call failed");
+                tracing::warn!(event = "compute.call_failed", error = %error.without_url(), path, "Compute call failed");
             })
     }
 
@@ -576,6 +590,7 @@ impl Compute {
             .client
             .request(method, url)
             .header(AUTHORIZATION, self.authorization())
+            .header(REQUEST_ID_HEADER, new_request_id())
             .body(body);
         if let Some(authorization) = client_headers.get(AUTHORIZATION) {
             request = request.header(MAIL_AUTHORIZATION_HEADER, authorization);
@@ -611,7 +626,10 @@ impl Upload {
     pub(crate) async fn send(&self, part: Vec<u8>) {
         // A closed queue means the request already failed; `finish` reports it.
         if self.parts.send(Ok(part)).await.is_err() {
-            tracing::debug!("message upload already ended");
+            tracing::debug!(
+                event = "upload.already_ended",
+                "message upload already ended"
+            );
         }
     }
 
@@ -619,7 +637,7 @@ impl Upload {
     pub(crate) async fn finish(self) -> bool {
         drop(self.parts);
         self.response.await.unwrap_or_else(|error| {
-            tracing::error!(%error, "message upload task failed");
+            tracing::error!(event = "upload.task_failed", %error, "message upload task failed");
             false
         })
     }
@@ -632,7 +650,10 @@ impl Upload {
             .await
             .is_err()
         {
-            tracing::debug!("message upload already ended");
+            tracing::debug!(
+                event = "upload.already_ended",
+                "message upload already ended"
+            );
         }
         // Cancelling the request ends the body Compute is reading with an error.
         self.response.abort();
@@ -640,11 +661,19 @@ impl Upload {
 }
 
 /// Reads Compute's answer; an accepted address must name its instance.
+/// A fresh ID for one request to Compute, so Compute's logs for it can be found.
+fn new_request_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
 fn route(response: &CheckRecipientResponse) -> Option<Route> {
     match (response.recipient, response.instance_id) {
         (RecipientCheck::Accepted, Some(instance_id)) => Some(Route::Accepted(instance_id)),
         (RecipientCheck::Accepted, None) => {
-            tracing::warn!("recipient check accepted an address without an instance");
+            tracing::warn!(
+                event = "recipient_check.missing_instance",
+                "recipient check accepted an address without an instance"
+            );
             None
         }
         (RecipientCheck::UnknownMailAccount, _) => Some(Route::UnknownMailAccount),
@@ -680,7 +709,10 @@ fn map_transfer_outcome(outcome: TransferOutcome) -> TransferResult {
                     change_counter,
                 }
             } else {
-                tracing::warn!("Compute returned an invalid destination UIDVALIDITY");
+                tracing::warn!(
+                    event = "compute.invalid_uidvalidity",
+                    "Compute returned an invalid destination UIDVALIDITY"
+                );
                 TransferResult::Unavailable
             }
         }
@@ -713,7 +745,10 @@ fn map_append_outcome(outcome: AppendOutcome) -> AppendResult {
                     imap_metadata,
                 }
             } else {
-                tracing::warn!("Compute returned an invalid append UIDVALIDITY");
+                tracing::warn!(
+                    event = "compute.invalid_uidvalidity",
+                    "Compute returned an invalid append UIDVALIDITY"
+                );
                 AppendResult::Unavailable
             }
         }
@@ -753,5 +788,72 @@ fn map_search(criteria: &SearchCriteria) -> MailboxSearch {
             name: name.clone(),
             value: value.clone(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use haku_contract::REQUEST_ID_HEADER;
+    use secrecy::SecretString;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    use super::Compute;
+
+    /// Two calls to a stand-in Compute, which answers each with an error and returns what it received.
+    async fn requests_received_by_compute() -> anyhow::Result<Vec<String>> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?).parse()?;
+        let compute = Compute::new(url, SecretString::from("0".repeat(64)));
+        let server = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().await?;
+                let mut buffer = vec![0; 8192];
+                let read = stream.read(&mut buffer).await?;
+                requests.push(String::from_utf8_lossy(&buffer[..read]).to_ascii_lowercase());
+                stream
+                    .write_all(
+                        b"HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                    )
+                    .await?;
+            }
+            Ok::<_, std::io::Error>(requests)
+        });
+        // The stand-in answers 500, so both calls fail after the request has been sent.
+        assert!(compute.routing_revision(None).await.is_err());
+        assert!(compute.routing_revision(None).await.is_err());
+        Ok(server.await??)
+    }
+
+    /// The value of a header in a raw request, which the test has lowercased.
+    fn header_value<'request>(request: &'request str, name: &str) -> Option<&'request str> {
+        request
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}: ")))
+            .map(str::trim)
+    }
+
+    #[tokio::test]
+    async fn every_call_to_compute_carries_its_own_request_id() -> anyhow::Result<()> {
+        let requests = requests_received_by_compute().await?;
+        let ids: Vec<&str> = requests
+            .iter()
+            .filter_map(|request| header_value(request, REQUEST_ID_HEADER))
+            .collect();
+        assert_eq!(ids.len(), 2, "{requests:?}");
+        assert!(
+            ids.iter().all(|id| id.parse::<uuid::Uuid>().is_ok()),
+            "{ids:?}"
+        );
+        assert_ne!(ids[0], ids[1]);
+        assert!(
+            requests
+                .iter()
+                .all(|request| header_value(request, "authorization").is_some())
+        );
+        Ok(())
     }
 }

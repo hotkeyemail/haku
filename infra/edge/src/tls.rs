@@ -99,7 +99,9 @@ impl Certificates {
 
     fn reload_and_log(&self) {
         match self.reload() {
-            Ok(true) => tracing::info!("reloaded the TLS certificate files"),
+            Ok(true) => {
+                tracing::info!(event = "tls.reloaded", "reloaded the TLS certificate files");
+            }
             Ok(false) => {}
             Err(error) => log_reload_failure(&error),
         }
@@ -134,6 +136,7 @@ impl ResolvesServerCert for Certificates {
 
 fn log_reload_failure(error: &anyhow::Error) {
     tracing::error!(
+        event = "tls.reload_failed",
         error = format!("{error:#}"),
         "cannot reload the TLS certificate files; keeping the loaded ones"
     );

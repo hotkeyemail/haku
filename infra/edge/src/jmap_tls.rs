@@ -41,7 +41,10 @@ impl JmapTlsListener {
     }
     fn spawn_handshake(&self, stream: tokio::net::TcpStream, peer: SocketAddr) {
         let Ok(slot) = Arc::clone(&self.slots).try_acquire_owned() else {
-            tracing::debug!("too many pending JMAP TLS handshakes");
+            tracing::debug!(
+                event = "jmap_tls.handshakes_saturated",
+                "too many pending JMAP TLS handshakes"
+            );
             return;
         };
         let tls = self.tls.clone();
@@ -51,11 +54,18 @@ impl JmapTlsListener {
             match tokio::time::timeout(HANDSHAKE_TIMEOUT, tls.accept(stream)).await {
                 Ok(Ok(stream)) => {
                     if ready.send((stream, peer)).await.is_err() {
-                        tracing::debug!("JMAP listener stopped before handshake completed");
+                        tracing::debug!(
+                            event = "jmap_tls.listener_stopped",
+                            "JMAP listener stopped before handshake completed"
+                        );
                     }
                 }
-                Ok(Err(error)) => tracing::debug!(%error, "JMAP TLS handshake failed"),
-                Err(error) => tracing::debug!(%error, "JMAP TLS handshake timed out"),
+                Ok(Err(error)) => {
+                    tracing::debug!(event = "jmap_tls.handshake_failed", %error, "JMAP TLS handshake failed");
+                }
+                Err(error) => {
+                    tracing::debug!(event = "jmap_tls.handshake_timed_out", %error, "JMAP TLS handshake timed out");
+                }
             }
         });
     }
@@ -72,7 +82,7 @@ impl Listener for JmapTlsListener {
                 result = self.listener.accept() => match result {
                     Ok((stream, peer)) => self.spawn_handshake(stream, peer),
                     Err(error) => {
-                        tracing::warn!(%error, "cannot accept a JMAP connection");
+                        tracing::warn!(event = "jmap.accept_failed", %error, "cannot accept a JMAP connection");
                         tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
                     }
                 }

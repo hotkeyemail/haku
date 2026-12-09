@@ -93,7 +93,7 @@ Constraints:
 | Serialization | serde and JSON for the internal Compute API | Direction |
 | Credential cache fingerprints | HMAC-SHA-256 from RustCrypto in Compute | Direction |
 | Errors | thiserror in libraries, anyhow in services | Direction |
-| Logging and tracing | tracing, tracing-subscriber (`json` and `env-filter`) | Direction |
+| Logging and tracing | tracing, tracing-subscriber (`json` and `env-filter`), set up by `crates/telemetry` | Direction |
 | Databases | sqlx for PostgreSQL and bundled SQLite | Direction |
 | Relay DNS resolution | `hickory-resolver` for MX and address lookups with TTL-respecting caching | Direction |
 | Outbound SMTP | `mail-send` for native SMTP commands, replies, TLS and authentication, shared by Worker's external SMTP adapter and the opt-in Haku relay with Haku's own streaming DATA writer | Direction ([scripted trial](https://github.com/hotkeyemail/haku/issues/60#issuecomment-7526058718)) |

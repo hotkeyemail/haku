@@ -340,7 +340,7 @@ fn body_read_error(body_error: &axum::Error) -> Response {
             "the request exceeds the server's maxSizeRequest limit",
         );
     }
-    tracing::warn!(error = %body_error, "JMAP request body could not be read");
+    tracing::warn!(event = "jmap.body_unreadable", error = %body_error, "JMAP request body could not be read");
     StatusCode::BAD_REQUEST.into_response()
 }
 
@@ -437,7 +437,11 @@ async fn sign_in(compute: &Compute, headers: &HeaderMap) -> Result<SignedIn, Res
             address,
         }),
         Some(_) | None => {
-            tracing::info!(domain = address.domain(), "JMAP sign-in failed");
+            tracing::info!(
+                event = "jmap.sign_in_failed",
+                domain = address.domain(),
+                "JMAP sign-in failed"
+            );
             Err(unauthorized())
         }
     }

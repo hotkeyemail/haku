@@ -102,7 +102,7 @@ impl Watch {
         match self.next_event().await {
             Ok(event) => event,
             Err(_storage_error) => {
-                tracing::warn!(instance_id = %self.signed_in.instance_id, "JMAP state watch failed");
+                tracing::warn!(event = "jmap.state_watch_failed", instance_id = %self.signed_in.instance_id, "JMAP state watch failed");
                 None
             }
         }

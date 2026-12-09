@@ -4,6 +4,7 @@ use std::{env, net::SocketAddr};
 
 use anyhow::{Context, Result, ensure};
 use haku_contract::DEFAULT_MAX_MESSAGE_SIZE;
+use haku_telemetry::logging::Logging;
 use reqwest::Url;
 use secrecy::{ExposeSecret, SecretString};
 
@@ -25,6 +26,7 @@ pub(crate) struct Config {
     pub(crate) edge_secret: SecretString,
     pub(crate) max_message_size: u64,
     pub(crate) certificate_files: CertificateFiles,
+    pub(crate) logging: Logging,
 }
 
 impl Config {
@@ -73,6 +75,10 @@ impl Config {
             chain: setting("HAKU_TLS_CERTIFICATE")?.into(),
             key: setting("HAKU_TLS_KEY")?.into(),
         };
+        let logging = Logging::new(
+            optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
+            optional_setting("RUST_LOG")?.as_deref(),
+        )?;
         Ok(Self {
             smtp_bind,
             imap_bind,
@@ -84,6 +90,7 @@ impl Config {
             edge_secret,
             max_message_size,
             certificate_files,
+            logging,
         })
     }
 }

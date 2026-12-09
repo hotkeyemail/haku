@@ -28,7 +28,7 @@ pub(crate) fn listen(registry: PgPool) -> broadcast::Sender<InstanceId> {
     tokio::spawn(async move {
         loop {
             if let Err(error) = forward(&registry, &sender).await {
-                tracing::warn!(error = %error, "mail change listener disconnected");
+                tracing::warn!(event = "changes.listener_disconnected", error = %error, "mail change listener disconnected");
             }
             sleep(RETRY_DELAY).await;
         }
@@ -49,7 +49,10 @@ async fn forward(
                 // With no waiting clients there is nothing to wake.
                 let _no_waiters = hints.send(InstanceId::from(id));
             }
-            Err(_invalid_id) => tracing::warn!("received an invalid mail change hint"),
+            Err(_invalid_id) => tracing::warn!(
+                event = "changes.invalid_hint",
+                "received an invalid mail change hint"
+            ),
         }
     }
 }
@@ -64,6 +67,6 @@ pub(crate) async fn publish(registry: &PgPool, instance: InstanceId) {
     )
     .await;
     if !matches!(result, Ok(Ok(_))) {
-        tracing::debug!(instance_id = %instance, "mail change hint unavailable");
+        tracing::debug!(event = "changes.hint_unavailable", instance_id = %instance, "mail change hint unavailable");
     }
 }

@@ -178,6 +178,7 @@ async fn store(
         .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     crate::changes::publish(&compute.registry, instance_id).await;
     tracing::info!(
+        event = "message.stored",
         %instance_id,
         message_id = %stored.id,
         thread_id = %stored.thread_id,

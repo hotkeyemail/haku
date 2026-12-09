@@ -615,13 +615,13 @@ impl Reader<'_> {
 
 /// Logs a server failure that has no underlying error, and returns the method error to send.
 fn server_fail(message: &'static str) -> MethodError {
-    tracing::error!(message);
+    tracing::error!(event = "jmap.server_fail", message);
     MethodError::new(MethodErrorKind::ServerFail)
 }
 
 /// Logs a server failure with the error that caused it, and returns the method error to send.
 fn server_fail_caused_by(message: &'static str, cause: impl Display) -> MethodError {
-    tracing::error!(%cause, message);
+    tracing::error!(event = "jmap.server_fail", %cause, message);
     MethodError::new(MethodErrorKind::ServerFail)
 }
 

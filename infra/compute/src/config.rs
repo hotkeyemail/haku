@@ -4,6 +4,7 @@ use std::{env, net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use haku_contract::DEFAULT_MAX_MESSAGE_SIZE;
+use haku_telemetry::logging::Logging;
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::postgres::PgConnectOptions;
 
@@ -15,6 +16,7 @@ pub(crate) struct Config {
     pub(crate) control_plane_secret: SecretString,
     pub(crate) edge_secret: SecretString,
     pub(crate) max_message_size: u64,
+    pub(crate) logging: Logging,
 }
 
 impl Config {
@@ -41,6 +43,10 @@ impl Config {
                 .context("HAKU_MAX_MESSAGE_SIZE must be a number of octets")?,
             None => DEFAULT_MAX_MESSAGE_SIZE,
         };
+        let logging = Logging::new(
+            optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
+            optional_setting("RUST_LOG")?.as_deref(),
+        )?;
         Ok(Self {
             bind,
             registry,
@@ -48,6 +54,7 @@ impl Config {
             control_plane_secret,
             edge_secret,
             max_message_size,
+            logging,
         })
     }
 }

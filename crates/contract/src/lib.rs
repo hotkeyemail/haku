@@ -69,6 +69,10 @@ pub const CLIENT_IP_HEADER: &str = "haku-client-ip";
 /// The header carrying the domain the client gave in `EHLO` or `HELO`.
 pub const HELO_HEADER: &str = "haku-helo";
 
+/// The header carrying the ID Edge gives each request to Compute, which Compute logs so one request
+/// can be followed across both services. The value is a UUID.
+pub const REQUEST_ID_HEADER: &str = "x-haku-request-id";
+
 /// The header carrying the `MAIL FROM` address, empty for the null reverse-path.
 pub const MAIL_FROM_HEADER: &str = "haku-mail-from";
 

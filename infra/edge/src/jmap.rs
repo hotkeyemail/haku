@@ -169,7 +169,7 @@ fn relay(response: Result<reqwest::Response, reqwest::Error>) -> Response {
     let response = match response {
         Ok(response) => response,
         Err(error) => {
-            tracing::warn!(error = %error.without_url(), "JMAP request to Compute failed");
+            tracing::warn!(event = "jmap.compute_request_failed", error = %error.without_url(), "JMAP request to Compute failed");
             return StatusCode::BAD_GATEWAY.into_response();
         }
     };

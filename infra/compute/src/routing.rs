@@ -31,7 +31,7 @@ pub(crate) fn listen(registry: PgPool, initial_revision: Uuid) -> watch::Sender<
     tokio::spawn(async move {
         loop {
             if let Err(error) = forward(&registry, &sender).await {
-                tracing::warn!(%error, "routing change listener disconnected");
+                tracing::warn!(event = "routing.listener_disconnected", %error, "routing change listener disconnected");
             }
             sleep(RECONNECT_DELAY).await;
         }
@@ -57,7 +57,10 @@ pub(crate) async fn account_changed(compute: &Compute) {
         .await
         .is_err()
     {
-        tracing::warn!("routing change notification timed out");
+        tracing::warn!(
+            event = "routing.notification_timed_out",
+            "routing change notification timed out"
+        );
     }
 }
 
@@ -67,7 +70,7 @@ async fn notify_registry(registry: &PgPool) {
         .execute(registry)
         .await
     {
-        tracing::warn!(%error, "could not forward routing change through the registry");
+        tracing::warn!(event = "routing.forward_failed", %error, "could not forward routing change through the registry");
     }
 }
 

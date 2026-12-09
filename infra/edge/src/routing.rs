@@ -41,11 +41,11 @@ pub(crate) async fn signal_routing_changes(compute: Compute) {
 
 async fn receive_routing_change(compute: &Compute, previous: Option<Uuid>) -> Result<Uuid, ()> {
     let current = compute.routing_revision(previous).await.map_err(|error| {
-        tracing::warn!(error = %error.without_url(), "routing subscription failed");
+        tracing::warn!(event = "routing.subscription_failed", error = %error.without_url(), "routing subscription failed");
     })?;
     if previous != Some(current) {
         kill_process(getpid(), Signal::HUP).map_err(|error| {
-            tracing::warn!(%error, "could not signal a routing change");
+            tracing::warn!(event = "routing.signal_failed", %error, "could not signal a routing change");
         })?;
     }
     Ok(current)
@@ -100,7 +100,10 @@ impl Routes {
         }
         let route = self.cache().stale(address.as_str(), Instant::now());
         if route.is_some() {
-            tracing::warn!("routing lookup failed; using a cached route");
+            tracing::warn!(
+                event = "routing.cached_route_used",
+                "routing lookup failed; using a cached route"
+            );
         }
         route
     }

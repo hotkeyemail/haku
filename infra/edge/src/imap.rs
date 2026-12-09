@@ -323,6 +323,7 @@ async fn sign_in(
     match compute.authenticate(credentials).await {
         Ok(Some(mail_account)) => {
             tracing::info!(
+                event = "imap.sign_in",
                 instance_id = %mail_account.instance_id,
                 mail_account_id = %mail_account.mail_account_id,
                 "IMAP sign-in"

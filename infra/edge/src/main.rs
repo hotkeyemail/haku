@@ -26,8 +26,8 @@ use crate::{
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt().init();
     let config = Config::read()?;
+    config.logging.install()?;
     let certificates = Certificates::load(config.certificate_files)
         .context("cannot load HAKU_TLS_CERTIFICATE and HAKU_TLS_KEY")?;
     let tls = certificates.acceptor()?;
@@ -132,14 +132,14 @@ where
         let (stream, peer) = match listener.accept().await {
             Ok(connection) => connection,
             Err(error) => {
-                tracing::warn!(%error, protocol, "cannot accept a connection");
+                tracing::warn!(event = "connection.accept_failed", %error, protocol, "cannot accept a connection");
                 continue;
             }
         };
         let connection = serve(stream, peer);
         tokio::spawn(async move {
             if let Err(error) = connection.await {
-                tracing::debug!(%error, protocol, "connection ended with an error");
+                tracing::debug!(event = "connection.failed", %error, protocol, "connection ended with an error");
             }
         });
     }
@@ -151,7 +151,10 @@ fn refresh_routes_on_hangup(routes: Routes) -> Result<()> {
         .context("cannot listen for SIGHUP")?;
     tokio::spawn(async move {
         while hangups.recv().await.is_some() {
-            tracing::info!("refreshing the routing cache");
+            tracing::info!(
+                event = "routing.cache_refresh",
+                "refreshing the routing cache"
+            );
             routes.refresh();
         }
     });

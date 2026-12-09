@@ -1,0 +1,340 @@
+//! Wrapper types that cannot print the values they hold, and the scrubber for SMTP reply text.
+
+use std::fmt;
+
+/// Printed in place of every redacted value.
+const REDACTED: &str = "[redacted]";
+
+/// Longest reply summary kept, in UTF-8 bytes.
+pub const REPLY_SUMMARY_LIMIT: usize = 160;
+
+/// A value that must never reach a log: a credential, a secret file's contents, a DKIM private
+/// key, an `AUTH` payload, or a Message's headers or body.
+///
+/// `Debug` and `Display` print `[redacted]`, also when the wrapper is a field of a type that
+/// derives `Debug`. Code that needs the value calls [`Redacted::expose`].
+#[derive(Clone)]
+pub struct Redacted<T>(T);
+
+impl<T> Redacted<T> {
+    /// Wraps a value that must not be printed.
+    pub fn new(value: T) -> Self {
+        Self(value)
+    }
+
+    /// Returns the wrapped value. Never pass the result to a log or an error message.
+    pub fn expose(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> fmt::Debug for Redacted<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(REDACTED)
+    }
+}
+
+impl<T> fmt::Display for Redacted<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(REDACTED)
+    }
+}
+
+/// An email address that prints only its domain, as `[redacted]@example.test`.
+#[derive(Clone)]
+pub struct RedactedEmail(String);
+
+impl RedactedEmail {
+    /// Wraps an address that must not be printed in full.
+    pub fn new(address: impl Into<String>) -> Self {
+        Self(address.into())
+    }
+
+    /// Returns the full address, for routing. Never pass the result to a log.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for RedactedEmail {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.printed())
+    }
+}
+
+impl fmt::Display for RedactedEmail {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.printed())
+    }
+}
+
+impl RedactedEmail {
+    /// The placeholder and the domain, or only the placeholder when no domain can be found.
+    fn printed(&self) -> String {
+        match self.0.rsplit_once('@') {
+            Some((local, domain)) if !local.is_empty() && !domain.is_empty() => {
+                let domain: String = domain
+                    .chars()
+                    .filter(|character| !character.is_control())
+                    .collect();
+                format!("{REDACTED}@{domain}")
+            }
+            _ => REDACTED.to_owned(),
+        }
+    }
+}
+
+/// The SMTP stage a reply belongs to, which decides whether its text may be logged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplyStage {
+    /// Reading the greeting after connecting.
+    Connect,
+    /// Negotiating TLS.
+    Tls,
+    /// Authenticating. The reply text is never logged.
+    Auth,
+    /// The `MAIL FROM` command.
+    Mail,
+    /// A `RCPT TO` command.
+    Rcpt,
+    /// The `DATA` command and the message body.
+    Data,
+    /// The reply that ends a transaction.
+    FinalReply,
+}
+
+/// Summarizes an SMTP reply for logs.
+///
+/// Returns `None` for [`ReplyStage::Auth`]. Otherwise email-like tokens become `[redacted]@domain`,
+/// control characters and newlines collapse to single spaces, invisible format characters are
+/// removed, and the text is cut to [`REPLY_SUMMARY_LIMIT`] bytes without splitting a character.
+#[must_use]
+pub fn reply_summary(stage: ReplyStage, reply: &str) -> Option<String> {
+    if stage == ReplyStage::Auth {
+        return None;
+    }
+    let without_addresses = redact_email_tokens(reply);
+    let printable: String = without_addresses
+        .chars()
+        .filter(|&character| !is_invisible(character))
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect();
+    let collapsed = printable.split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(truncate_utf8(&collapsed, REPLY_SUMMARY_LIMIT).to_owned())
+}
+
+/// Characters that may appear in the local part of an address (RFC 5322 `atext`, plus `.`).
+fn is_local_character(character: char) -> bool {
+    character.is_alphanumeric() || "!#$%&'*+-/=?^_`{|}~.".contains(character)
+}
+
+/// Characters that may appear in a domain name.
+fn is_domain_character(character: char) -> bool {
+    character.is_alphanumeric() || character == '-' || character == '.'
+}
+
+/// Zero-width and bidirectional format characters, which can hide or reorder text in a log line.
+fn is_invisible(character: char) -> bool {
+    matches!(
+        character,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}'
+    )
+}
+
+/// Replaces each `local@domain` and `<local@domain>` with `[redacted]@domain`.
+fn redact_email_tokens(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut output = String::with_capacity(text.len());
+    // Everything before `copied` is already in `output`.
+    let mut copied = 0;
+    let mut search_from = 0;
+    while let Some(offset) = chars[search_from..]
+        .iter()
+        .position(|&character| character == '@')
+    {
+        let at = search_from + offset;
+        let local_start = chars[..at]
+            .iter()
+            .rposition(|&character| !is_local_character(character))
+            .map_or(0, |index| index + 1)
+            .max(copied);
+        let mut domain_end = at + 1;
+        while domain_end < chars.len() && is_domain_character(chars[domain_end]) {
+            domain_end += 1;
+        }
+        while domain_end > at + 1 && chars[domain_end - 1] == '.' {
+            domain_end -= 1;
+        }
+        let is_address = local_start < at && domain_end > at + 1 && chars[at + 1].is_alphanumeric();
+        if !is_address {
+            search_from = at + 1;
+            continue;
+        }
+        let bracketed = local_start > copied
+            && chars[local_start - 1] == '<'
+            && chars.get(domain_end) == Some(&'>');
+        let (token_start, token_end) = if bracketed {
+            (local_start - 1, domain_end + 1)
+        } else {
+            (local_start, domain_end)
+        };
+        output.extend(&chars[copied..token_start]);
+        output.push_str(REDACTED);
+        output.push('@');
+        output.extend(&chars[at + 1..domain_end]);
+        copied = token_end;
+        search_from = token_end;
+    }
+    output.extend(&chars[copied..]);
+    output
+}
+
+/// The longest prefix of `text` that fits in `limit` bytes without splitting a character.
+fn truncate_utf8(text: &str, limit: usize) -> &str {
+    let mut end = limit.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{REPLY_SUMMARY_LIMIT, Redacted, RedactedEmail, ReplyStage, reply_summary};
+
+    const SENTINEL: &str = "sentinel-body-7f3a";
+
+    #[derive(Debug)]
+    #[expect(
+        dead_code,
+        reason = "the fields exist to be printed through the containing Debug"
+    )]
+    struct Containing {
+        body: Redacted<Vec<u8>>,
+        password: Redacted<String>,
+        recipient: RedactedEmail,
+    }
+
+    #[test]
+    fn wrapped_value_is_still_available_to_code() {
+        let wrapped = Redacted::new(SENTINEL.to_owned());
+        assert_eq!(wrapped.expose(), SENTINEL);
+    }
+
+    #[test]
+    fn wrapped_value_prints_as_placeholder() {
+        let wrapped = Redacted::new(SENTINEL.as_bytes().to_vec());
+        assert_eq!(format!("{wrapped}"), "[redacted]");
+        assert_eq!(format!("{wrapped:?}"), "[redacted]");
+    }
+
+    #[test]
+    fn containing_debug_output_never_shows_wrapped_values() {
+        let containing = Containing {
+            body: Redacted::new(SENTINEL.as_bytes().to_vec()),
+            password: Redacted::new(SENTINEL.to_owned()),
+            recipient: RedactedEmail::new(format!("{SENTINEL}@recipient.test")),
+        };
+        let printed = format!("{containing:?}");
+        assert!(!printed.contains(SENTINEL), "{printed}");
+        assert!(printed.contains("[redacted]@recipient.test"), "{printed}");
+    }
+
+    #[test]
+    fn email_prints_only_its_domain() {
+        let address = RedactedEmail::new(format!("{SENTINEL}@recipient.test"));
+        assert_eq!(address.to_string(), "[redacted]@recipient.test");
+        assert_eq!(format!("{address:?}"), "[redacted]@recipient.test");
+        assert_eq!(address.expose(), format!("{SENTINEL}@recipient.test"));
+    }
+
+    #[test]
+    fn email_without_a_domain_prints_only_the_placeholder() {
+        let address = RedactedEmail::new(format!("{SENTINEL}@"));
+        assert_eq!(address.to_string(), "[redacted]");
+        assert!(!RedactedEmail::new(SENTINEL).to_string().contains(SENTINEL));
+    }
+
+    #[test]
+    fn permanent_rejection_names_no_recipient_local_part() {
+        let reply = format!("550 5.1.1 <{SENTINEL}@recipient.test>");
+        let summary = reply_summary(ReplyStage::Rcpt, &reply).unwrap_or_default();
+        assert_eq!(summary, "550 5.1.1 [redacted]@recipient.test");
+        assert!(!summary.contains(SENTINEL));
+    }
+
+    #[test]
+    fn no_stage_except_auth_leaks_a_sentinel_address() {
+        let reply = format!("451 4.4.2 {SENTINEL}@recipient.test lost <{SENTINEL}@b.test>");
+        for stage in [
+            ReplyStage::Connect,
+            ReplyStage::Tls,
+            ReplyStage::Mail,
+            ReplyStage::Rcpt,
+            ReplyStage::Data,
+            ReplyStage::FinalReply,
+        ] {
+            let summary = reply_summary(stage, &reply).unwrap_or_default();
+            assert!(!summary.contains(SENTINEL), "{stage:?}: {summary}");
+        }
+    }
+
+    #[test]
+    fn auth_reply_is_never_summarized() {
+        let reply = format!("535 5.7.8 {SENTINEL} rejected");
+        assert_eq!(reply_summary(ReplyStage::Auth, &reply), None);
+    }
+
+    #[test]
+    fn scrubs_bare_and_bracketed_addresses_and_keeps_punctuation() {
+        let summary = reply_summary(ReplyStage::Data, "to a@x.test and <b@y.test>. Thanks");
+        assert_eq!(
+            summary.as_deref(),
+            Some("to [redacted]@x.test and [redacted]@y.test. Thanks")
+        );
+    }
+
+    #[test]
+    fn leaves_ordinary_reply_text_alone() {
+        assert_eq!(
+            reply_summary(ReplyStage::Connect, "421 4.7.0 try again later").as_deref(),
+            Some("421 4.7.0 try again later")
+        );
+    }
+
+    #[test]
+    fn collapses_newlines_and_control_characters_to_one_space() {
+        let summary = reply_summary(ReplyStage::FinalReply, "250 first\r\n250 second\x07\n");
+        assert_eq!(summary.as_deref(), Some("250 first 250 second"));
+    }
+
+    #[test]
+    fn strips_invisible_format_characters() {
+        let summary = reply_summary(ReplyStage::FinalReply, "ok\u{200B}ay\u{202E}!");
+        assert_eq!(summary.as_deref(), Some("okay!"));
+    }
+
+    #[test]
+    fn truncates_on_a_character_boundary() {
+        // Each "é" is two UTF-8 bytes, so the limit falls exactly between characters.
+        let reply = "é".repeat(REPLY_SUMMARY_LIMIT);
+        let summary = reply_summary(ReplyStage::FinalReply, &reply).unwrap_or_default();
+        assert_eq!(summary.len(), REPLY_SUMMARY_LIMIT);
+        assert!(summary.chars().all(|character| character == 'é'));
+    }
+
+    #[test]
+    fn truncation_never_splits_a_multibyte_character() {
+        // A three-byte character straddles the limit, so it must be dropped whole.
+        let reply = format!("{}€", "a".repeat(REPLY_SUMMARY_LIMIT - 1));
+        let summary = reply_summary(ReplyStage::FinalReply, &reply).unwrap_or_default();
+        assert_eq!(summary, "a".repeat(REPLY_SUMMARY_LIMIT - 1));
+    }
+}

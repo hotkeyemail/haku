@@ -28,7 +28,9 @@ Enforced by: review, and tests that check one instance cannot see another's data
 
 Logs, traces, metrics and error messages never contain message bodies, credentials, raw authorization headers or personal data that the event does not need. Log the identifiers instead: the instance, the mail account and the message ID. Logs are structured, with values in named fields rather than formatted into the message text.
 
-Enforced by: types that redact themselves when printed, for credentials and other secrets, and review.
+The wrapper types that redact themselves when printed are in [`crates/telemetry/src/redact.rs`](crates/telemetry/src/redact.rs): `Redacted` for credentials, secrets, message headers and bodies, DKIM keys and `AUTH` payloads, and `RedactedEmail` for addresses. The SMTP reply summary for logs is `reply_summary`, in the same module.
+
+Enforced by: types that redact themselves when printed, for credentials, message content and email addresses, and review.
 
 ## Behavior
 
