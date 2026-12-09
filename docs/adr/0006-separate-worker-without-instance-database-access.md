@@ -1,6 +1,6 @@
 # Worker is a separate service that goes through Compute
 
-Edge, Compute and Worker remain three services. Compute is the only service that opens instance databases: Worker reads message objects directly, but reads and changes mail metadata through Compute's internal API. Job handlers and retry rules live in `crates/jobs`, and `infra/worker` only takes jobs from the queue and runs them. Schema rules, migrations and change notifications therefore stay in one place.
+Edge, Compute and Worker are the three core services. [ADR 0013](0013-external-smtp-and-opt-in-direct-relay.md) adds an opt-in Relay alongside them for self-hosted direct-to-MX delivery. Compute is the only service that opens instance databases: Worker reads message objects directly, but reads and changes mail metadata through Compute's internal API. Job handlers and retry rules live in `crates/jobs`, and `infra/worker` only takes jobs from the queue and runs them. Schema rules, migrations and change notifications therefore stay in one place.
 
 ## Considered Options
 

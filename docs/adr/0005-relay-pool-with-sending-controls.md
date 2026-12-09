@@ -9,7 +9,7 @@ Cloudflare Workers cannot open outbound SMTP connections on port 25, so Worker k
 
 ## Consequences
 
-- Self-hosted installs run the same code with a single pool on the operator's own IPs. The thresholds can be configured and are off by default.
+- [ADR 0013](0013-external-smtp-and-opt-in-direct-relay.md) revises the original plan for self-hosted installs to run a single pool on their own IPs. It defines external SMTP as the default and an opt-in service for direct-to-MX delivery.
 - Relay hosting is restricted to providers that allow outbound port 25 and let Haku set reverse DNS. GCP is excluded, and AWS EC2 needs the port 25 restriction removed on request.
 - A sending pause stops outbound mail only. Receiving and IMAP keep working.
 - Pauses and approaching thresholds must be communicated clearly to instance owners: the console shows the sending status, the measured rates, the reason for any pause and how to resume, and owners are notified by email and through an API event.
