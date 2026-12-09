@@ -1,3 +1,4 @@
+// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 "use client";
 
 import { useSyncExternalStore } from "react";

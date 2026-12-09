@@ -1,3 +1,4 @@
+// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 import { BLUE_NOISE_64_BASE64 } from "@haku/ui/lib/dither/blue-noise";
 
 /**

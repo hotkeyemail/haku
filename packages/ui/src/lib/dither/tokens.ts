@@ -1,3 +1,4 @@
+// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 /**
  * The named colours of the dithercn palette. `ink` is the theme's own
  * `--dither-ink`; the others are `--dither-color-<name>` from the

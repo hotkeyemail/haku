@@ -1,3 +1,4 @@
+// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 import type { DitherMatrix } from "@haku/ui/lib/dither/matrices";
 import { DitherPattern } from "@haku/ui/lib/dither/pattern";
 import { ditherRamp, fillTile } from "@haku/ui/lib/dither/style";

@@ -1,3 +1,4 @@
+// Derived from dithercn (MIT). See THIRD_PARTY_NOTICES.md.
 import type { CSSProperties } from "react";
 
 import { getThresholdMap } from "@haku/ui/lib/dither/matrices";
