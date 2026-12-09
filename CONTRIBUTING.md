@@ -114,6 +114,7 @@ Each document answers one question, and each fact lives in the one document that
 | [Glossary](GLOSSARY.md) | Which words to use |
 | [Architecture](docs/architecture.md) | How Haku is shaped and how it behaves |
 | [Stack](docs/stack.md) | Which technologies, and how settled each choice is |
+| [Design](docs/design.md) | How Haku's interfaces look and read, and how to use `@haku/ui` |
 | [ADRs](docs/adr/) | Why a hard-to-reverse decision was made |
 | [Issues](https://github.com/hotkeyemail/haku/issues) and [milestones](https://github.com/hotkeyemail/haku/milestones) | What comes next, and every decision left for later |
 | [Research](docs/research/) | Dated evidence behind a decision. The documents above override it |
