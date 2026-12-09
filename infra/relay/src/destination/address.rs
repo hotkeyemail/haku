@@ -104,12 +104,16 @@ const NON_GLOBAL_IPV6: &[Prefix6] = &[
 
 /// IPv6 ranges inside a non-global range that the registry marks globally reachable.
 const GLOBAL_IPV6_EXCEPTIONS: &[Prefix6] = &[
-    // PCP and TURN anycast.
+    // PCP, TURN and DNS-SD Service Registration Protocol anycast.
     Prefix6::new(Ipv6Addr::new(0x2001, 1, 0, 0, 0, 0, 0, 1), 128),
     Prefix6::new(Ipv6Addr::new(0x2001, 1, 0, 0, 0, 0, 0, 2), 128),
+    Prefix6::new(Ipv6Addr::new(0x2001, 1, 0, 0, 0, 0, 0, 3), 128),
     // AMT and AS112.
     Prefix6::new(Ipv6Addr::new(0x2001, 3, 0, 0, 0, 0, 0, 0), 32),
     Prefix6::new(Ipv6Addr::new(0x2001, 4, 0x112, 0, 0, 0, 0, 0), 48),
+    // ORCHIDv2 (RFC 7343) and Drone Remote ID entity tags (RFC 9374).
+    Prefix6::new(Ipv6Addr::new(0x2001, 0x20, 0, 0, 0, 0, 0, 0), 28),
+    Prefix6::new(Ipv6Addr::new(0x2001, 0x30, 0, 0, 0, 0, 0, 0), 28),
 ];
 
 /// The IPv4-IPv6 translation prefix (RFC 6052), whose low 32 bits are an IPv4 address.
