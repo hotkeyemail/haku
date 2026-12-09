@@ -106,7 +106,7 @@ const AuthResults = ({ auth }: { auth: NonNullable<MessageViewerMessage["auth"]>
 
 const Attachments = ({ items }: { items: readonly MessageAttachment[] }) => (
   <section aria-label="Attachments" className="flex flex-col gap-2">
-    <Text variant="kicker" render={<h3 />}>
+    <Text variant="kicker" level={3}>
       Attachments
     </Text>
     <ul className="border border-border">
@@ -153,7 +153,7 @@ export const MessageViewer = ({
       className={cn("flex min-w-0 flex-col gap-5", className)}
       {...props}
     >
-      <Text variant="heading" size="lg" render={<h2 />}>
+      <Text variant="heading" level={2} size="lg">
         {message.subject}
       </Text>
 

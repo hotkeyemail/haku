@@ -68,7 +68,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@haku/ui/components/collapsible";
-import { MessageViewer } from "@haku/ui/blocks/message-viewer";
+import { MessageViewer } from "./blocks/message-viewer";
 import {
   Popover,
   PopoverContent,
@@ -93,7 +93,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@haku/ui/components/sheet";
-import { StatTile } from "@haku/ui/blocks/stat-tile";
+import { StatTile } from "./blocks/stat-tile";
 import { Divider } from "@haku/ui/components/divider";
 import { ProgressBar } from "@haku/ui/components/progress-bar";
 import { Checklist, ChecklistItem } from "@haku/ui/components/checklist";
@@ -255,7 +255,7 @@ function Section({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <Text variant="kicker" tone="muted" render={<h2 />}>
+        <Text variant="kicker" level={2} tone="muted">
           {title}
         </Text>
         {hint && (
@@ -296,7 +296,7 @@ function SettingsGroup({
       {divided && <Divider color="var(--foreground)" strength={0.35} decorative />}
       <div className="grid gap-8 md:grid-cols-[14rem_1fr]">
         <div className="flex flex-col gap-1">
-          <Text variant="kicker" render={<h2 />}>
+          <Text variant="kicker" level={2}>
             {title}
           </Text>
           <Text variant="caption" render={<p />}>

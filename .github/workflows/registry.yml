@@ -35,6 +35,7 @@ jobs:
       - run: bun run --filter @haku/ui format:check
       - run: bun run --filter @haku/ui lint
       - run: bun run --filter @haku/ui typecheck
+      - run: bun run --filter @haku/ui test
       - run: rustup toolchain install --no-self-update
       - run: cargo build --locked --bin haku-compute --bin haku-edge
       - name: Provision through Compute, receive through Edge and read over JMAP

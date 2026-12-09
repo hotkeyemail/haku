@@ -27,7 +27,7 @@ export function makeDoc<T extends string>(list: readonly T[]) {
         className="flex scroll-mt-24 md:scroll-mt-14 flex-col gap-6 border-t border-border pt-10"
       >
         <header className="flex flex-col gap-3">
-          <Text variant="kicker" size="sm" render={<h2 />} className="flex gap-3">
+          <Text variant="kicker" level={2} size="sm" className="flex gap-3">
             <Text variant="label" size="sm" className="tabular-nums">
               {numberOf(list, name)}
             </Text>
