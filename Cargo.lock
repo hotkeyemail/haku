@@ -760,6 +760,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "haku-delivery"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "haku-edge"
 version = "0.1.0"
 dependencies = [

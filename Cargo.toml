@@ -6,6 +6,7 @@ members = [
     "crates/storage",
     "crates/contract",
     "crates/auth",
+    "crates/delivery",
     "crates/smtp-proto",
     "crates/telemetry",
     "infra/edge",
