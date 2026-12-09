@@ -66,7 +66,7 @@ fn adapter(
     ExternalSmtp::with_roots(
         endpoint,
         mode,
-        SmtpCredentials::new("smtp-test-user".into(), PASSWORD.into()),
+        SmtpCredentials::new("user".into(), PASSWORD.into()),
         roots,
     )
 }
@@ -1308,11 +1308,46 @@ async fn recipient_reply_summaries_remove_addresses_and_are_bounded_on_utf8_boun
             "550-rejected\t<first@recipient.test>\r\n550 {}\r\n",
             "é".repeat(150)
         );
-        let echoed = format!("550 rejected {PASSWORD}\r\n");
         envelope(
             &mut stream,
             "MAIL FROM:<sender@haku.test> SIZE=51\r\n",
-            &[rejected.as_bytes(), echoed.as_bytes()],
+            &[rejected.as_bytes()],
+        )
+        .await;
+        quit(&mut stream).await;
+    });
+    let outcomes = attempt(
+        &adapter,
+        MESSAGE,
+        false,
+        1,
+        Box::new(unexpected_permission),
+        &CancellationToken::new(),
+    )
+    .await;
+    let summary = permanent(&outcomes[0])
+        .smtp_reply_summary
+        .as_deref()
+        .expect("safe summary");
+    assert!(summary.starts_with("rejected [redacted]@recipient.test é"));
+    assert!(summary.len() == 159 || summary.len() == 160);
+    assert!(!summary.contains(char::is_control));
+    server.await.expect("scripted receiver");
+}
+
+#[tokio::test]
+async fn recipient_reply_summaries_replace_passwords_and_keep_rejection_text() {
+    let (tls, roots) = tls();
+    let listener = listener().await;
+    let adapter = adapter(&listener, TLS_NAME, ExternalTls::Implicit, roots);
+    let server = tokio::spawn(async move {
+        let mut stream = logged_in(listener, tls).await;
+        let echoed =
+            format!("550 password {PASSWORD} rejected for <first@recipient.test>: {PASSWORD}\r\n");
+        envelope(
+            &mut stream,
+            "MAIL FROM:<sender@haku.test> SIZE=51\r\n",
+            &[echoed.as_bytes(), b"550 user mailbox unavailable\r\n"],
         )
         .await;
         quit(&mut stream).await;
@@ -1326,14 +1361,14 @@ async fn recipient_reply_summaries_remove_addresses_and_are_bounded_on_utf8_boun
         &CancellationToken::new(),
     )
     .await;
-    let summary = permanent(&outcomes[0])
-        .smtp_reply_summary
-        .as_deref()
-        .expect("safe summary");
-    assert!(summary.starts_with("rejected [redacted]@recipient.test é"));
-    assert!(summary.len() == 159 || summary.len() == 160);
-    assert!(!summary.contains(char::is_control));
-    assert_eq!(permanent(&outcomes[1]).smtp_reply_summary, None);
+    assert_eq!(
+        permanent(&outcomes[0]).smtp_reply_summary.as_deref(),
+        Some("password [redacted] rejected for [redacted]@recipient.test: [redacted]")
+    );
+    assert_eq!(
+        permanent(&outcomes[1]).smtp_reply_summary.as_deref(),
+        Some("user mailbox unavailable")
+    );
     server.await.expect("scripted receiver");
 }
 

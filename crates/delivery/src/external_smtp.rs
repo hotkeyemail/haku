@@ -208,11 +208,7 @@ impl DeliveryAdapter for ExternalSmtp {
         batch: DeliveryBatch<'a>,
     ) -> Pin<Box<dyn Future<Output = BatchOutcome> + Send + 'a>> {
         Box::pin(async move {
-            let secrets = [
-                self.credentials.username.expose_secret(),
-                self.credentials.password.expose_secret(),
-            ];
-            let diagnostics = Diagnostics::new(&secrets);
+            let diagnostics = Diagnostics::new(Some(self.credentials.password.expose_secret()));
             let session = self.connect(batch.cancellation, &diagnostics);
             BatchOutcome::Recipients(smtp::deliver(batch, &diagnostics, session).await)
         })

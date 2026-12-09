@@ -12,12 +12,14 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use crate::{DeliveryFailure, DeliveryReason, RecipientOutcome};
 
 pub(super) struct Diagnostics<'a> {
-    secrets: &'a [&'a str],
+    password: Option<&'a str>,
 }
 
 impl<'a> Diagnostics<'a> {
-    pub(super) fn new(secrets: &'a [&'a str]) -> Self {
-        Self { secrets }
+    pub(super) fn new(password: Option<&'a str>) -> Self {
+        Self {
+            password: password.filter(|password| !password.is_empty()),
+        }
     }
 
     pub(super) fn rejection(
@@ -93,17 +95,12 @@ impl<'a> Diagnostics<'a> {
     }
 
     fn summary(&self, stage: ReplyStage, reply: &str) -> Option<String> {
-        if self.contains_secret(reply) {
-            return None;
-        }
-        reply_summary(stage, reply)
-            .filter(|summary| !summary.is_empty() && !self.contains_secret(summary))
-    }
-
-    fn contains_secret(&self, text: &str) -> bool {
-        self.secrets
-            .iter()
-            .any(|secret| !secret.is_empty() && text.contains(secret))
+        let redacted = self
+            .password
+            .filter(|password| reply.contains(*password))
+            .map(|password| reply.replace(password, "[redacted]"));
+        reply_summary(stage, redacted.as_deref().unwrap_or(reply))
+            .filter(|summary| !summary.is_empty())
     }
 }
 
