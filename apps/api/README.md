@@ -20,6 +20,10 @@ Start Compute in another terminal. Its PostgreSQL role needs `SELECT` on
 | `HAKU_EDGE_SECRET` | Edge's own random token, generated the same way |
 | `HAKU_WORKER_SECRET` | A separate random token shared with Worker, generated the same way |
 | `HAKU_MAX_MESSAGE_SIZE` | Optional; largest message in octets, 25 MB by default |
+| `HAKU_DKIM_KEY_ENCRYPTION_KEY` | Optional; 64 hexadecimal digits that seal DKIM private keys. DKIM changes are refused without it |
+| `HAKU_DKIM_DNS_SERVER` | Optional; `address:port` of the name server for DKIM record checks instead of the system's |
+| `HAKU_MAX_RETRY_WINDOW_DAYS` | Optional; longest a Message is retried, 5 days by default |
+| `HAKU_DKIM_TRANSIT_MARGIN_DAYS` | Optional; extra days a replaced DKIM record stays published, 7 by default |
 
 ```sh
 cargo run --bin haku-compute

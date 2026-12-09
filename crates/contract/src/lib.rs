@@ -128,6 +128,10 @@ pub fn parse_recipients(value: &str) -> Option<Vec<DeliveryRecipient>> {
 /// Largest message accepted by default, overridden by `HAKU_MAX_MESSAGE_SIZE`.
 pub const DEFAULT_MAX_MESSAGE_SIZE: u64 = 25 * 1024 * 1024;
 
+/// How many days a Message is retried by default, overridden by `HAKU_MAX_RETRY_WINDOW_DAYS`.
+/// Every service that reads the setting shares this default, so their retry windows agree.
+pub const DEFAULT_MAX_RETRY_WINDOW_DAYS: u32 = 5;
+
 /// Asks whether an address belongs to a mail account in a routed domain.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -68,6 +68,8 @@ services:
       HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
       # Optional: needed only for Haku-managed DKIM. Compute starts without it.
       HAKU_DKIM_KEY_ENCRYPTION_KEY: ${HAKU_DKIM_KEY_ENCRYPTION_KEY:-}
+      HAKU_MAX_RETRY_WINDOW_DAYS: ${HAKU_MAX_RETRY_WINDOW_DAYS:-}
+      HAKU_DKIM_TRANSIT_MARGIN_DAYS: ${HAKU_DKIM_TRANSIT_MARGIN_DAYS:-}
     volumes:
       - compute-data:/var/lib/haku/instances
     depends_on:

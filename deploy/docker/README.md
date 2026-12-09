@@ -72,6 +72,12 @@ demotes the previous selector. `discard`, `revoke` and `mark-removed` withdraw
 selectors, and `mode --mode haku|provider` switches the domain's signing mode.
 Each command prints the domain's state after the change.
 
+`status` says `keep_published` for a replaced selector until the longest retry
+window plus a transit margin have passed, and `safe_to_remove` afterwards. Both
+are optional whole numbers of days in `.env`: `HAKU_MAX_RETRY_WINDOW_DAYS`
+(5 by default) and `HAKU_DKIM_TRANSIT_MARGIN_DAYS` (7 by default). Compute does
+not start with any other value. A change applies to selectors replaced after it.
+
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project

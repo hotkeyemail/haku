@@ -28,11 +28,6 @@ use haku_storage::{
     RetentionSeconds, SelectorRecord, SelectorState,
 };
 
-/// How long a demoted or revoked selector's record stays published before it may be removed:
-/// the longest retry window a Worker holds a Message for, plus a transit margin for providers and
-/// intermediate servers that accept it late. Five and seven days are the self-hosted defaults.
-pub(crate) const DKIM_RETENTION: RetentionSeconds = (5 + 7) * SECONDS_PER_DAY;
-
 /// A service for tests of other modules, whose mail paths never reach DKIM. Its resolver is never
 /// queried, because no test in those modules sends a DKIM request.
 #[cfg(test)]
@@ -44,6 +39,7 @@ pub(crate) fn unconfigured() -> DkimService<haku_auth::dkim::HickoryTxtResolver>
             53,
         )))
         .expect("a resolver for a local name server can be built without DNS"),
+        0,
     )
 }
 
@@ -52,10 +48,13 @@ pub(crate) const DKIM_BODY_LIMIT: usize = 4 * 1024;
 
 const SECONDS_PER_DAY: i64 = 86_400;
 
-/// The DNS lookups and key material that DKIM operations need.
+/// The DNS lookups, key material and settings that DKIM operations need.
 pub(crate) struct DkimService<R> {
     key_encryption_key: Option<KeyEncryptionKey>,
     resolver: R,
+    /// How long a demoted selector's record stays published: the longest retry window a Worker
+    /// holds a Message for, plus a transit margin for servers that deliver it late.
+    retention: RetentionSeconds,
 }
 
 /// The moment an operation happens: the Unix time, and the random bytes a generated name needs.
@@ -104,11 +103,17 @@ impl From<DkimError> for DkimFailure {
 }
 
 impl<R: TxtResolver> DkimService<R> {
-    /// Uses the key-encryption key, if one is configured, and the resolver for record checks.
-    pub(crate) fn new(key_encryption_key: Option<KeyEncryptionKey>, resolver: R) -> Self {
+    /// Uses the key-encryption key, if one is configured, the resolver for record checks and
+    /// the retention of demoted selectors' records.
+    pub(crate) fn new(
+        key_encryption_key: Option<KeyEncryptionKey>,
+        resolver: R,
+        retention: RetentionSeconds,
+    ) -> Self {
         Self {
             key_encryption_key,
             resolver,
+            retention,
         }
     }
 
@@ -281,7 +286,7 @@ impl<R: TxtResolver> DkimService<R> {
                 name.as_str(),
                 kek.id(),
                 moment.now,
-                DKIM_RETENTION,
+                self.retention,
             )
             .await?;
         self.status(databases, instance_id, domain, moment.now)
@@ -340,7 +345,7 @@ impl<R: TxtResolver> DkimService<R> {
                 storage_mode(mode),
                 kek.id(),
                 moment.now,
-                DKIM_RETENTION,
+                self.retention,
             )
             .await?;
         self.status(databases, instance_id, domain, moment.now)
@@ -605,7 +610,7 @@ mod tests {
     use haku_contract::{DkimDisposition, DkimRequest, KeyEncryptionKeyReadiness};
     use haku_storage::{InstanceDatabases, InstanceId};
 
-    use super::{DKIM_RETENTION, DkimFailure, DkimService, Moment, utc_date_stamp};
+    use super::{DkimFailure, DkimService, Moment, utc_date_stamp};
     use haku_storage::DkimConflict;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -615,6 +620,8 @@ mod tests {
     const DOMAIN: &str = "example.test";
     const NOW: i64 = 1_796_860_800;
     const RANDOM: [u8; 3] = [0xab, 0x01, 0xff];
+    const DAY: i64 = 86_400;
+    const RETENTION: i64 = 12 * DAY;
 
     /// The character strings of each TXT record at a name.
     type Records = Vec<Vec<Vec<u8>>>;
@@ -684,7 +691,7 @@ mod tests {
             databases: InstanceDatabases::new(directory.path().to_path_buf()),
             _directory: directory,
             instance: InstanceId::from(uuid::Uuid::from_u128(1)),
-            service: DkimService::new(kek, FakeDns::default()),
+            service: DkimService::new(kek, FakeDns::default(), RETENTION),
         })
     }
 
@@ -1076,8 +1083,43 @@ mod tests {
         };
         assert_eq!(retired.state, haku_contract::DkimSelectorState::Retiring);
         assert!(!retired.private_key_present);
-        assert_eq!(retired.remove_dns_after, Some(NOW + DKIM_RETENTION));
+        assert_eq!(retired.remove_dns_after, Some(NOW + RETENTION));
         assert_eq!(retired.disposition, Some(DkimDisposition::KeepPublished));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_configured_window_is_stamped_on_each_demoted_selector() -> TestResult {
+        let mut fixture = fixture(Some(KEK_HEX))?;
+        fixture.service = DkimService::new(
+            Some(KeyEncryptionKey::from_hex(KEK_HEX)?),
+            FakeDns::default(),
+            3 * DAY,
+        );
+        let first = activate_new(&fixture, NOW).await?;
+        let second = activate_new(&fixture, NOW).await?;
+        let switched = fixture
+            .service
+            .perform(
+                &fixture.databases,
+                DkimRequest::SetMode {
+                    instance_id: fixture.instance.into(),
+                    domain: DOMAIN.to_owned(),
+                    mode: haku_contract::DkimDomainMode::ProviderManaged,
+                },
+                moment(NOW + DAY),
+            )
+            .await?;
+        let remove_after = |name: &str| {
+            switched
+                .selectors
+                .iter()
+                .find(|selector| selector.name == name)
+                .and_then(|selector| selector.remove_dns_after)
+        };
+        // One demoted by the cutover, one by the mode switch a day later.
+        assert_eq!(remove_after(&first), Some(NOW + 3 * DAY));
+        assert_eq!(remove_after(&second), Some(NOW + 4 * DAY));
         Ok(())
     }
 
@@ -1101,7 +1143,7 @@ mod tests {
             .perform(
                 &fixture.databases,
                 status_request(fixture.instance),
-                moment(NOW + DKIM_RETENTION - 1),
+                moment(NOW + RETENTION - 1),
             )
             .await?;
         let after = fixture
@@ -1109,7 +1151,7 @@ mod tests {
             .perform(
                 &fixture.databases,
                 status_request(fixture.instance),
-                moment(NOW + DKIM_RETENTION),
+                moment(NOW + RETENTION),
             )
             .await?;
         let disposition = |response: &haku_contract::DkimDomainResponse| {
@@ -1304,6 +1346,7 @@ mod tests {
         let other = DkimService::new(
             Some(KeyEncryptionKey::from_hex(OTHER_KEK_HEX)?),
             FakeDns::default(),
+            RETENTION,
         );
         let refused = other
             .perform(
@@ -1339,6 +1382,7 @@ mod tests {
         let other = DkimService::new(
             Some(KeyEncryptionKey::from_hex(OTHER_KEK_HEX)?),
             FakeDns::default(),
+            RETENTION,
         );
         // A domain without keys of its own is blocked by the other domain's keys, so its status
         // must not say that a change would work.

@@ -91,7 +91,11 @@ async fn main() -> Result<()> {
     .context("cannot configure the DKIM DNS resolver")?;
     let compute = Arc::new(Compute {
         credential_cache: jmap::CredentialCache::new(&credential_cache_key),
-        dkim: dkim::DkimService::new(config.key_encryption_key, dkim_resolver),
+        dkim: dkim::DkimService::new(
+            config.key_encryption_key,
+            dkim_resolver,
+            config.dkim_retention,
+        ),
         routing_revision: routing::listen(
             registry.clone(),
             uuid::Uuid::from_bytes(routing_revision),
