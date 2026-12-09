@@ -27,7 +27,7 @@ Technical, between Render and PlanetScale, closest to OpenStatus. Unkey is the r
 ```sh
 cd packages/ui
 bunx shadcn add <component>   # then restyle it in place
-bun run dev                   # playground: ?page=components or ?page=console
+bun run dev                   # playground: ?page=components, ?page=blocks or ?page=console
 ```
 
 Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn's variables.
@@ -47,7 +47,7 @@ Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn'
 | `Spinner` | Braille spinner for work in progress. Holds still under reduced motion. |
 | `PageHeader` | Top of every console page: breadcrumb, title, one-line description, actions on the right. |
 | `Sidebar` | The console shell: instance dropdown, search, page links with a `›` caret on the current page and `SidebarMenuBadge` counts, and the signed-in user. |
-| `Skeleton`, `ProgressBar`, `Sparkline`, `Divider` | Dithered components from dithercn, flat in `components/` like every other one. `ProgressBar` is the only progress bar, at one fixed height (no `size` prop): determinate, segmented, stacked or indeterminate (the same dithered sweep as `Skeleton` across the track). Subtle and monochrome-first; colour them with the semantic tokens, such as `color="var(--success)"`. `Skeleton` replaces shadcn's plain one. |
+| `Skeleton`, `ProgressBar`, `Sparkline`, `Divider` | Dithered components from dithercn (`Sparkline` is rebuilt on the `chart` primitive and Recharts: a solid 1px line over a dither-pattern fill, `interactive` adds a quiet tooltip), flat in `components/` like every other one. `ProgressBar` is the only progress bar, at one fixed height (no `size` prop): determinate, segmented, stacked or indeterminate (the same dithered sweep as `Skeleton` across the track). Subtle and monochrome-first; colour them with the semantic tokens, such as `color="var(--success)"`. `Skeleton` replaces shadcn's plain one. |
 | `Ledger` | The default list: text rows on a shared grid, `›` caret and a background on the selected row, no coloured edge, actions shown on hover. Use `Table` only for dense data. |
 | `Checklist` | A read-only list of steps: `+` for done (struck through, muted), `-` for to do. No brackets and no hover, so it never reads as an input. For progress, put a `ProgressBar` next to it. |
 | `Empty` | Empty states, with `EmptyArt` for ASCII art: `variant` is `mail` (nothing received or no accounts), `search` (no results), `error` (could not load) or `domains` (setup not started). |
@@ -64,9 +64,23 @@ Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn'
 | `Steps` | A numbered progression, `01 › 02 › 03`, horizontal or vertical (with descriptions). Done steps show `[✓]`, the current one is filled and has `aria-current="step"`, upcoming ones are muted. It shows progress; it does not navigate. |
 | `RadioGroup` | One choice of a few, in ASCII: `( )` and `(•)`, with the same hover, focus and fixed-cell behaviour as `Checkbox` and no hover preview. |
 | `SegmentedControl` | Exactly one choice from a few (24h, 7d, 30d), on a Base UI radio group (arrow keys move and choose, `role="radiogroup"`). The chosen option is written in brackets, `[24h]  7d  30d`, the rest muted; brackets are always laid out so nothing shifts. No fill, no borders. In `segmented-control`. There is no toggle group: for several on/off choices use `Checkbox` or `Switch`. |
+| `Chart` | The shadcn chart primitive (`chart`, Recharts): `ChartContainer`, `ChartTooltip(Content)`, `ChartLegend(Content)`, restyled to Haku. Square corners, CommitMono 10px muted ticks, hairline dashed grid in `--border`, no rounded bars. Series colours come from `ChartConfig` as `--color-<key>` CSS variables, so they follow the theme. The tooltip matches `Tooltip` (square, `--input` border, `--popover`) with plain rows, a small square swatch, mono values and an optional total (`showTotal`). The legend is sentence-case mono with square swatches. |
+| `BarChart` | Mail over time as bars of dither cells (`bar-chart`), built on `Chart`. One series, or several stacked bottom-up in theme tokens (`var(--success)`, `var(--warning)`, `var(--destructive)`). Each series fills with an SVG `<pattern>` of 2px cells (ordered 4x4 tile) coloured by its `--color-<key>` variable, so patterns follow light and dark with no script; each segment has a solid one-cell cap. `fill` picks `gradient` (dense), `dotted`, `hatched` or `solid`. Hover a bar for the tooltip; the Recharts accessibility layer makes the chart focusable with arrow keys, and the figure carries a summary label. Bars grow on mount, never under reduced motion. |
+| `Popover` | A small panel next to its trigger for a form or a few controls, such as a list filter. Base UI Popover; opens with the same fade and scale as `Select`, none under reduced motion. Not a menu (use `DropdownMenu`) and not blocking (use `Dialog`). |
+| `Collapsible` | Hides detail most people skip, such as advanced settings or raw headers. The trigger leads with the `›` caret, which turns to point down while open (no `[+]`/`[-]`, so it matches the sidebar and ledger). The panel's height eases open; none under reduced motion. |
+| `ScrollArea` | Long content in a box of fixed height, with a thin square scrollbar in theme tokens (a border-coloured thumb on a bordered track). The viewport reserves a gutter the width of the scrollbar on an axis that overflows, so content never sits under it. `CodeBlock` uses it, so long lines scroll sideways instead of being clipped. The viewport is a tab stop when it overflows, so arrow keys scroll; give it an `aria-label`. Used around long ledgers and source. |
 | `Kbd` | Key hints next to the lists and in menus. |
 
 Keyboard use stays ordinary: ⌘K, arrow keys, Enter and Esc. The console never shows the state of Haku's own services; they stay transparent to the user.
+
+## Blocks
+
+A component is one primitive: a button, a field, a ledger. A block is a piece of product UI composed from components, with a shape of its own: it takes data, not just children, and it would be rebuilt by hand in several places if it were not shared. Blocks live in `src/blocks/`, import from `@haku/ui/blocks/*` (shadcn's `blocks` alias in `components.json`) and are documented on `?page=blocks`. A block may use components and other blocks; a component never imports a block.
+
+| Block | Use |
+| --- | --- |
+| `StatTile` | A headline figure on an overview, built on `Card`: sentence-case label (or `kicker`), `Text` `stat` value, a signed delta (`+12%`) coloured good or bad (`deltaGood` flips it for bounces), an optional `Sparkline`, small print and `children` (such as a `ProgressBar`). `loading` shows skeletons of the same size. Use it instead of hand-built stat cards. |
+| `MessageViewer` | The mail reader, composed from other components: subject, a key/value block of the headers (From, To, Cc, Date, Message-ID), SPF, DKIM and DMARC as `StatusGlyph` marks, a `Collapsible` of raw headers, then `Tabs` for Text, HTML and Raw (in a `ScrollArea` with a `CodeBlock`), and the attachments. HTML mail is untrusted: it renders in an `iframe` with `sandbox=""` (no scripts, forms, popups or same-origin) and a Content-Security-Policy that blocks every request except `data:` images, so tracking pixels never load. |
 
 ## Not yet decided
 

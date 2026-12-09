@@ -48,6 +48,7 @@ Once a workspace exists, its manifest is the source of truth for versions. This 
 | Typeface | CommitMono, self-hosted through `@fontsource/commit-mono` | Candidate |
 | Icons | Remix Icon (`@remixicon/react`) | Candidate; its licence is open on the [roadmap](roadmap.md#console-design) |
 | Syntax highlighting | Shiki 4.6.1 (JavaScript regex engine, a few grammars), behind `CodeBlock` in `@haku/ui` | Candidate |
+| Charts | Recharts 3.8.0 (exact), behind the shadcn `chart` primitive and `BarChart` in `@haku/ui` | Candidate; the shadcn chart component is built on it. It adds a sizeable bundle (D3 helpers, about 100 KB gzipped), so load chart screens lazily |
 | Third-party component registry | Kibo UI, through the shadcn CLI | Candidate |
 | Command menu | cmdk, through shadcn `command` | Candidate |
 | Dithered components | dithercn, through the shadcn CLI (`@dithercn`) | Candidate; its licence is open on the [roadmap](roadmap.md#console-design) |

@@ -4,6 +4,7 @@ import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { RiCheckLine, RiFileCopyLine } from "@remixicon/react";
 import { Button } from "@haku/ui/components/button";
+import { ScrollArea } from "@haku/ui/components/scroll-area";
 import { cn } from "@haku/ui/lib/utils";
 
 /** The languages the block can colour. Others render as plain text. */
@@ -81,7 +82,7 @@ export function CodeBlock({
   const copy = () => void copyText(source);
 
   const body = cn(
-    "overflow-x-auto bg-transparent px-4 py-3 text-xs leading-relaxed",
+    "bg-transparent px-4 py-3 text-xs leading-relaxed",
     "[&_pre]:bg-transparent! [&_pre]:font-[inherit] [&_code]:font-[inherit]",
     "[&_span]:text-(--shiki-light) dark:[&_span]:text-(--shiki-dark)",
     lineNumbers &&
@@ -108,13 +109,15 @@ export function CodeBlock({
           </Button>
         </figcaption>
       )}
-      {html ? (
-        <div className={body} dangerouslySetInnerHTML={{ __html: html }} />
-      ) : (
-        <pre className={body}>
-          <code>{source}</code>
-        </pre>
-      )}
+      <ScrollArea orientation="horizontal" aria-label={filename ?? `${language} code`}>
+        {html ? (
+          <div className={body} dangerouslySetInnerHTML={{ __html: html }} />
+        ) : (
+          <pre className={body}>
+            <code>{source}</code>
+          </pre>
+        )}
+      </ScrollArea>
     </figure>
   );
 }
