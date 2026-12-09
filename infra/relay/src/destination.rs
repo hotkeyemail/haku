@@ -425,6 +425,35 @@ impl<R, S> fmt::Debug for Policy<R, S> {
     }
 }
 
+/// What one host's A and AAAA lookups found between them.
+#[derive(Default)]
+struct HostAddresses {
+    addresses: Vec<IpAddr>,
+    /// Whether either lookup failed temporarily, so the host may have addresses not listed.
+    unavailable: bool,
+}
+
+impl HostAddresses {
+    fn add<A: Into<IpAddr>>(&mut self, host: &DnsName, answer: Result<Answer<A>, Unavailable>) {
+        match answer {
+            Ok(Answer::Records(records)) => {
+                self.addresses.extend(records.into_iter().map(Into::into));
+            }
+            Ok(Answer::NoRecords | Answer::NameNotFound) => {}
+            Err(Unavailable) => {
+                // The other family's addresses are still usable, so the failure does not
+                // end the request unless nothing else can be used.
+                tracing::debug!(
+                    event = "destination.address_lookup_unavailable",
+                    %host,
+                    "address lookup failed temporarily"
+                );
+                self.unavailable = true;
+            }
+        }
+    }
+}
+
 /// The addresses one MX host or static route yielded, with the name and port to connect with.
 struct Group {
     server_name: String,
@@ -461,39 +490,48 @@ impl<R: Resolver, S: Source> Policy<R, S> {
         let mut groups = Vec::with_capacity(hosts.len());
         let mut unavailable = false;
         for host in hosts {
-            match self.dns.addresses(&host).await {
-                Ok(Answer::Records(addresses)) => groups.push(Group {
-                    server_name: host.as_str().to_owned(),
-                    port: SMTP_PORT,
-                    addresses,
-                }),
-                Ok(Answer::NoRecords | Answer::NameNotFound) => {}
-                Err(Unavailable) => unavailable = true,
-            }
+            let found = self.host_addresses(&host).await;
+            unavailable |= found.unavailable;
+            groups.push(Group {
+                server_name: host.as_str().to_owned(),
+                port: SMTP_PORT,
+                addresses: found.addresses,
+            });
         }
         self.select(&groups, true, unavailable)
+    }
+
+    /// Looks up both address families of `host`. Each lookup counts on its own, so a failure
+    /// in one family keeps the addresses of the other.
+    async fn host_addresses(&self, host: &DnsName) -> HostAddresses {
+        let (ipv4, ipv6) =
+            tokio::join!(self.dns.ipv4_addresses(host), self.dns.ipv6_addresses(host));
+        let mut found = HostAddresses::default();
+        found.add(host, ipv4);
+        found.add(host, ipv6);
+        found
     }
 
     async fn static_route_candidates(
         &self,
         route: &StaticRoute,
     ) -> Result<Vec<Candidate>, Failure> {
-        let (server_name, addresses) = match &route.host {
-            RouteHost::Address(address) => (address.to_string(), vec![*address]),
-            RouteHost::Name(name) => match self.dns.addresses(name).await {
-                Ok(Answer::Records(addresses)) => (name.as_str().to_owned(), addresses),
-                Ok(Answer::NoRecords | Answer::NameNotFound) => {
-                    (name.as_str().to_owned(), Vec::new())
-                }
-                Err(Unavailable) => return Err(Failure::DnsUnavailable),
-            },
+        let (server_name, found) = match &route.host {
+            RouteHost::Address(address) => {
+                let literal = HostAddresses {
+                    addresses: vec![*address],
+                    unavailable: false,
+                };
+                (address.to_string(), literal)
+            }
+            RouteHost::Name(name) => (name.as_str().to_owned(), self.host_addresses(name).await),
         };
         let group = Group {
             server_name,
             port: route.port,
-            addresses,
+            addresses: found.addresses,
         };
-        self.select(&[group], false, false)
+        self.select(&[group], false, found.unavailable)
     }
 
     /// Returns the MX hosts to try, in order, or the implicit MX (the domain itself).

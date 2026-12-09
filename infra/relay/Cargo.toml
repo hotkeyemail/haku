@@ -11,10 +11,8 @@ publish.workspace = true
 getrandom.workspace = true
 hickory-resolver.workspace = true
 thiserror.workspace = true
-tracing.workspace = true
-
-[dev-dependencies]
 tokio.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

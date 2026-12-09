@@ -1,12 +1,14 @@
 //! The DNS lookups the destination policy needs, behind an interface a test can replace,
 //! and the production resolver built on `hickory-resolver`.
 
-use std::{future::Future, net::IpAddr, net::SocketAddr};
+use std::{
+    future::Future,
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+};
 
 use hickory_resolver::{
     ResolverBuilder, TokioResolver,
     config::{ConnectionConfig, NameServerConfig, ResolverConfig},
-    lookup::Lookup,
     net::{DnsError, NetError, NoRecords, runtime::TokioRuntimeProvider},
     proto::{
         op::ResponseCode,
@@ -60,7 +62,8 @@ pub struct MxRecord {
 
 /// Looks up the records the destination policy needs.
 ///
-/// Each method performs one network query per call. The policy calls each once per request.
+/// Each method performs one network query per call. In a request, the policy calls
+/// [`Resolver::mx_records`] at most once and each address method once per host.
 pub trait Resolver: Send + Sync {
     /// Looks up the MX records of `domain`.
     ///
@@ -72,15 +75,25 @@ pub trait Resolver: Send + Sync {
         domain: &DnsName,
     ) -> impl Future<Output = Result<Answer<MxRecord>, Unavailable>> + Send;
 
-    /// Looks up the IPv4 and IPv6 addresses of `host`.
+    /// Looks up the IPv4 addresses (A records) of `host`.
     ///
     /// # Errors
     ///
-    /// Returns [`Unavailable`] when either the A or the AAAA lookup timed out or the server failed.
-    fn addresses(
+    /// Returns [`Unavailable`] when the lookup timed out or the server failed.
+    fn ipv4_addresses(
         &self,
         host: &DnsName,
-    ) -> impl Future<Output = Result<Answer<IpAddr>, Unavailable>> + Send;
+    ) -> impl Future<Output = Result<Answer<Ipv4Addr>, Unavailable>> + Send;
+
+    /// Looks up the IPv6 addresses (AAAA records) of `host`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unavailable`] when the lookup timed out or the server failed.
+    fn ipv6_addresses(
+        &self,
+        host: &DnsName,
+    ) -> impl Future<Output = Result<Answer<Ipv6Addr>, Unavailable>> + Send;
 }
 
 /// The production resolver: `hickory-resolver` with a TTL-respecting cache.
@@ -139,35 +152,35 @@ impl HickoryResolver {
         })
     }
 
-    /// Queries the absolute name, so the system's search domains are never appended to it.
-    async fn lookup(&self, name: &DnsName, record_type: RecordType) -> Result<Lookup, NetError> {
+    /// Queries the absolute name, so the system's search domains are never appended to it,
+    /// and reads each answer record with `read`.
+    async fn records<T>(
+        &self,
+        name: &DnsName,
+        record_type: RecordType,
+        read: fn(&Record) -> Option<T>,
+    ) -> Result<Answer<T>, Unavailable> {
         let absolute = format!("{name}.");
-        self.inner.lookup(absolute.as_str(), record_type).await
+        match self.inner.lookup(absolute.as_str(), record_type).await {
+            Ok(lookup) => Ok(Answer::from_list(
+                lookup.answers().iter().filter_map(read).collect(),
+            )),
+            Err(error) => classify(&error),
+        }
     }
 }
 
 impl Resolver for HickoryResolver {
     async fn mx_records(&self, domain: &DnsName) -> Result<Answer<MxRecord>, Unavailable> {
-        match self.lookup(domain, RecordType::MX).await {
-            Ok(lookup) => Ok(Answer::from_list(
-                lookup.answers().iter().filter_map(mx_record).collect(),
-            )),
-            Err(error) => classify(&error),
-        }
+        self.records(domain, RecordType::MX, mx_record).await
     }
 
-    async fn addresses(&self, host: &DnsName) -> Result<Answer<IpAddr>, Unavailable> {
-        let mut addresses = Vec::new();
-        for record_type in [RecordType::A, RecordType::AAAA] {
-            match self.lookup(host, record_type).await {
-                Ok(lookup) => addresses.extend(lookup.answers().iter().filter_map(address_record)),
-                // NXDOMAIN and NODATA mean this record type has no addresses.
-                Err(error) => {
-                    classify::<IpAddr>(&error)?;
-                }
-            }
-        }
-        Ok(Answer::from_list(addresses))
+    async fn ipv4_addresses(&self, host: &DnsName) -> Result<Answer<Ipv4Addr>, Unavailable> {
+        self.records(host, RecordType::A, ipv4_record).await
+    }
+
+    async fn ipv6_addresses(&self, host: &DnsName) -> Result<Answer<Ipv6Addr>, Unavailable> {
+        self.records(host, RecordType::AAAA, ipv6_record).await
     }
 }
 
@@ -181,12 +194,16 @@ impl<T> Answer<T> {
     }
 }
 
-fn address_record(record: &Record) -> Option<IpAddr> {
+fn ipv4_record(record: &Record) -> Option<Ipv4Addr> {
     if let RData::A(address) = &record.data {
-        return Some(IpAddr::V4(address.0));
+        return Some(address.0);
     }
+    None
+}
+
+fn ipv6_record(record: &Record) -> Option<Ipv6Addr> {
     if let RData::AAAA(address) = &record.data {
-        return Some(IpAddr::V6(address.0));
+        return Some(address.0);
     }
     None
 }

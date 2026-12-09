@@ -4,13 +4,14 @@
 use std::{
     collections::{HashMap, HashSet},
     error::Error,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::Arc,
 };
 
 use haku_relay::destination::{
-    DnsName,
+    DnsName, Policy, Settings,
     dns::{Answer, HickoryResolver, MxExchange, MxRecord, Resolver, Unavailable},
+    random::System,
 };
 use hickory_resolver::proto::{
     op::{Message, MessageType, ResponseCode},
@@ -29,6 +30,7 @@ struct Zone {
     records: HashMap<(String, RecordType), Vec<RData>>,
     names: HashSet<String>,
     servfail: HashSet<String>,
+    servfail_types: HashSet<(String, RecordType)>,
     silent: HashSet<String>,
 }
 
@@ -74,7 +76,11 @@ fn answer(query: &[u8], zone: &Zone) -> Option<Vec<u8>> {
         query.metadata.op_code,
     );
     reply.add_query(question.clone());
-    if zone.servfail.contains(&name) {
+    if zone.servfail.contains(&name)
+        || zone
+            .servfail_types
+            .contains(&(name.clone(), question.query_type()))
+    {
         reply.metadata.response_code = ResponseCode::ServFail;
     } else if let Some(data) = zone.records.get(&(name.clone(), question.query_type())) {
         for rdata in data {
@@ -164,7 +170,7 @@ async fn nxdomain_on_mx_is_name_not_found_and_nodata_is_no_records() -> TestResu
 }
 
 #[tokio::test]
-async fn addresses_combine_ipv4_and_ipv6_records() -> TestResult {
+async fn each_family_lookup_returns_its_own_records() -> TestResult {
     // Catches: one address family silently dropped, which would hide every IPv6 candidate.
     let mut zone = Zone::default();
     zone.add("host.test", RData::A(A(Ipv4Addr::new(9, 9, 9, 9))));
@@ -174,27 +180,32 @@ async fn addresses_combine_ipv4_and_ipv6_records() -> TestResult {
     );
     let resolver = resolver_for(zone).await?;
 
-    let answer = resolver.addresses(&name("host.test")?).await?;
-
-    let Answer::Records(addresses) = answer else {
-        return Err("expected address records".into());
-    };
-    assert!(addresses.contains(&IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9))));
-    assert!(addresses.contains(&"2620:fe::fe".parse::<IpAddr>()?));
-    assert_eq!(addresses.len(), 2);
+    assert_eq!(
+        resolver.ipv4_addresses(&name("host.test")?).await?,
+        Answer::Records(vec![Ipv4Addr::new(9, 9, 9, 9)])
+    );
+    assert_eq!(
+        resolver.ipv6_addresses(&name("host.test")?).await?,
+        Answer::Records(vec!["2620:fe::fe".parse::<Ipv6Addr>()?])
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn a_name_with_no_addresses_is_no_records_not_unavailable() -> TestResult {
+async fn a_missing_name_or_family_is_an_answer_not_unavailable() -> TestResult {
     // Catches: a missing host failing the whole destination as a DNS outage.
     let mut zone = Zone::default();
     zone.add("v4only.test", RData::A(A(Ipv4Addr::new(9, 9, 9, 9))));
     let resolver = resolver_for(zone).await?;
 
-    let answer = resolver.addresses(&name("missing.test")?).await?;
-
-    assert_eq!(answer, Answer::NoRecords);
+    assert_eq!(
+        resolver.ipv4_addresses(&name("missing.test")?).await?,
+        Answer::NameNotFound
+    );
+    assert_eq!(
+        resolver.ipv6_addresses(&name("v4only.test")?).await?,
+        Answer::NoRecords
+    );
     Ok(())
 }
 
@@ -226,5 +237,42 @@ async fn a_silent_server_is_unavailable_within_the_timeout() -> TestResult {
         resolver.mx_records(&name("silent.test")?).await,
         Err(Unavailable)
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_server_failure_for_one_record_type_keeps_the_other_familys_address() -> TestResult {
+    // Catches: a broken AAAA (or A) answer at the destination's name server blocking mail to
+    // a host that is reachable over the other family.
+    let cases = [
+        (RecordType::A, "[2620:fe::fe]:25"),
+        (RecordType::AAAA, "9.9.9.9:25"),
+    ];
+    for (broken, expected) in cases {
+        let mut zone = Zone::default();
+        zone.add(
+            "mx.test",
+            RData::MX(MX::new(10, wire_name("host.mx.test.")?)),
+        );
+        zone.add("host.mx.test", RData::A(A(Ipv4Addr::new(9, 9, 9, 9))));
+        zone.add(
+            "host.mx.test",
+            RData::AAAA(AAAA("2620:fe::fe".parse::<Ipv6Addr>()?)),
+        );
+        zone.servfail_types
+            .insert(("host.mx.test".to_owned(), broken));
+        let policy = Policy::new(resolver_for(zone).await?, System, Settings::default());
+
+        let candidates = policy
+            .candidates(&name("mx.test")?)
+            .await
+            .map_err(|failure| format!("{broken}: {failure}"))?;
+
+        let addresses: Vec<String> = candidates
+            .iter()
+            .map(|candidate| candidate.address().to_string())
+            .collect();
+        assert_eq!(addresses, [expected], "{broken}");
+    }
     Ok(())
 }

@@ -1,10 +1,10 @@
 //! Destination policy behavior, through its public interface with a scripted DNS resolver.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     error::Error,
     future::Future,
-    net::IpAddr,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     num::NonZeroUsize,
     sync::{Arc, Mutex, PoisonError},
 };
@@ -25,8 +25,16 @@ struct ScriptedDns(Arc<Script>);
 struct Script {
     mx: Mutex<HashMap<String, Result<Answer<MxRecord>, Unavailable>>>,
     addresses: Mutex<HashMap<String, Result<Answer<IpAddr>, Unavailable>>>,
+    failed_lookups: Mutex<HashSet<(String, Family)>>,
     mx_queries: Mutex<Vec<String>>,
     address_queries: Mutex<Vec<String>>,
+}
+
+/// One of the two address lookups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Family {
+    V4,
+    V6,
 }
 
 impl ScriptedDns {
@@ -36,6 +44,40 @@ impl ScriptedDns {
 
     fn set_addresses(&self, host: &str, answer: Result<Answer<IpAddr>, Unavailable>) {
         lock(&self.0.addresses).insert(host.to_owned(), answer);
+    }
+
+    /// Makes one family's lookup of `host` fail, whatever addresses the host was given.
+    fn fail_lookup(&self, host: &str, family: Family) {
+        lock(&self.0.failed_lookups).insert((host.to_owned(), family));
+    }
+
+    /// Answers one family's lookup from the host's scripted addresses.
+    fn answer_family<A>(
+        &self,
+        host: &DnsName,
+        family: Family,
+        pick: fn(IpAddr) -> Option<A>,
+    ) -> Result<Answer<A>, Unavailable> {
+        lock(&self.0.address_queries).push(host.to_string());
+        if lock(&self.0.failed_lookups).contains(&(host.to_string(), family)) {
+            return Err(Unavailable);
+        }
+        let answer = lock(&self.0.addresses)
+            .get(host.as_str())
+            .cloned()
+            .unwrap_or(Ok(Answer::NoRecords))?;
+        Ok(match answer {
+            Answer::Records(addresses) => {
+                let records: Vec<A> = addresses.into_iter().filter_map(pick).collect();
+                if records.is_empty() {
+                    Answer::NoRecords
+                } else {
+                    Answer::Records(records)
+                }
+            }
+            Answer::NoRecords => Answer::NoRecords,
+            Answer::NameNotFound => Answer::NameNotFound,
+        })
     }
 
     fn mx_queries(&self) -> Vec<String> {
@@ -64,16 +106,28 @@ impl Resolver for ScriptedDns {
         std::future::ready(answer)
     }
 
-    fn addresses(
+    fn ipv4_addresses(
         &self,
         host: &DnsName,
-    ) -> impl Future<Output = Result<Answer<IpAddr>, Unavailable>> + Send {
-        lock(&self.0.address_queries).push(host.to_string());
-        let answer = lock(&self.0.addresses)
-            .get(host.as_str())
-            .cloned()
-            .unwrap_or(Ok(Answer::NoRecords));
-        std::future::ready(answer)
+    ) -> impl Future<Output = Result<Answer<Ipv4Addr>, Unavailable>> + Send {
+        std::future::ready(
+            self.answer_family(host, Family::V4, |address| match address {
+                IpAddr::V4(address) => Some(address),
+                IpAddr::V6(_) => None,
+            }),
+        )
+    }
+
+    fn ipv6_addresses(
+        &self,
+        host: &DnsName,
+    ) -> impl Future<Output = Result<Answer<Ipv6Addr>, Unavailable>> + Send {
+        std::future::ready(
+            self.answer_family(host, Family::V6, |address| match address {
+                IpAddr::V4(_) => None,
+                IpAddr::V6(address) => Some(address),
+            }),
+        )
     }
 }
 
@@ -754,6 +808,97 @@ async fn a_lookup_failure_on_one_host_does_not_hide_the_others() -> TestResult {
     let candidates = resolve(&dns, Settings::default(), "example.test").await?;
 
     assert_eq!(server_names(&candidates), ["up.test"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_familys_failed_lookup_keeps_the_other_family_in_every_setting() -> TestResult {
+    // Catches: a failed A or AAAA lookup discarding the addresses the other lookup found,
+    // and a setting that needs the failed family reporting a permanent failure.
+    use AddressFamilies::{Both, Ipv4, Ipv6};
+    use Failure::DnsUnavailable;
+    let v4 = "9.9.9.9:25";
+    let v6 = "[2620:fe::fe]:25";
+    let cases = [
+        (Family::V4, Both, Ok(v6)),
+        (Family::V4, Ipv6, Ok(v6)),
+        (Family::V4, Ipv4, Err(DnsUnavailable)),
+        (Family::V6, Both, Ok(v4)),
+        (Family::V6, Ipv4, Ok(v4)),
+        (Family::V6, Ipv6, Err(DnsUnavailable)),
+    ];
+    for (failed, families, expected) in cases {
+        let dns = ScriptedDns::default();
+        dns.set_mx("example.test", Ok(Answer::Records(vec![mx(10, "mx.test")])));
+        dns.set_addresses(
+            "mx.test",
+            Ok(Answer::Records(ips(&["9.9.9.9", "2620:fe::fe"]))),
+        );
+        dns.fail_lookup("mx.test", failed);
+        let policy = Policy::new(dns, Always(0), settings(5, 10, families)?);
+
+        let result = policy.candidates(&name("example.test")?).await;
+
+        assert_eq!(
+            result.map(|candidates| socket_addresses(&candidates)),
+            expected.map(|address| vec![address.to_owned()]),
+            "{failed:?} failed with {families:?}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_family_lookup_makes_an_unusable_destination_temporary() -> TestResult {
+    // Catches: "no address", "not public" or "wrong family" reported permanently when the
+    // lookup that failed could have returned a usable address.
+    for (failed, found) in [
+        (Family::V4, &[][..]),
+        (Family::V4, &["fd00::1"][..]),
+        (Family::V6, &[][..]),
+        (Family::V6, &["10.0.0.1"][..]),
+    ] {
+        for families in [
+            AddressFamilies::Both,
+            AddressFamilies::Ipv4,
+            AddressFamilies::Ipv6,
+        ] {
+            let dns = ScriptedDns::default();
+            dns.set_mx("example.test", Ok(Answer::Records(vec![mx(10, "mx.test")])));
+            dns.set_addresses("mx.test", Ok(Answer::Records(ips(found))));
+            dns.fail_lookup("mx.test", failed);
+
+            let failure = outcome(&dns, settings(5, 10, families)?, "example.test").await?;
+
+            assert_eq!(
+                failure,
+                Failure::DnsUnavailable,
+                "{failed:?} failed, {found:?} found, {families:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_static_route_host_keeps_the_family_whose_lookup_worked() -> TestResult {
+    // Catches: static routes still failing outright when only one family's lookup fails.
+    let dns = ScriptedDns::default();
+    dns.set_addresses("receiver.test", Ok(Answer::Records(ips(&["10.0.0.5"]))));
+    dns.fail_lookup("receiver.test", Family::V6);
+    let routes: StaticRoutes = "example.test=receiver.test:25"
+        .parse()
+        .map_err(|error| format!("{error}"))?;
+    let settings = Settings::new(
+        NonZeroUsize::MIN,
+        NonZeroUsize::MIN,
+        AddressFamilies::Both,
+        routes,
+    );
+
+    let candidates = resolve(&dns, settings, "example.test").await?;
+
+    assert_eq!(socket_addresses(&candidates), ["10.0.0.5:25"]);
     Ok(())
 }
 
