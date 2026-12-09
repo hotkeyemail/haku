@@ -6,7 +6,7 @@
 
 ## Purpose
 
-This document is the register of the technologies Haku uses, how settled each choice is, and the constraints on it. It answers one question: may I use this, and can it change? How the system is shaped is in the [architecture](architecture.md), and open decisions are in the [roadmap](roadmap.md).
+This document is the register of the technologies Haku uses, how settled each choice is, and the constraints on it. It answers one question: may I use this, and can it change? How the system is shaped is in the [architecture](architecture.md), and open decisions are [issues](https://github.com/hotkeyemail/haku/issues).
 
 - **Decided** means recorded in an ADR, and changed only by a new ADR.
 - **Direction** means an established preference that has not needed an ADR.
@@ -30,7 +30,7 @@ Once a workspace exists, its manifest is the source of truth for versions. This 
 | Managed execution | Cloudflare Workers | Candidate |
 | Native execution | Tokio, containers | Direction |
 | Self-hosting | Docker Compose | Direction |
-| Outbound relay | A relay pool Haku runs | Decided ([ADR 0005](adr/0005-relay-pool-with-sending-controls.md)) |
+| Outbound delivery | Authenticated external SMTP first and opt-in direct-to-MX relay for self-hosted Haku; managed relay pool with sending controls for Haku Cloud | Decided ([ADR 0005](adr/0005-relay-pool-with-sending-controls.md), [ADR 0013](adr/0013-external-smtp-and-opt-in-direct-relay.md)) |
 | License | AGPL-3.0-only; Apache-2.0 for `packages/sdk` | Decided ([ADR 0003](adr/0003-agpl-with-apache-sdk.md)) |
 
 ## Control plane
@@ -70,7 +70,7 @@ Constraints:
 | MIME parsing | `mail-parser` | Direction |
 | Mail composition | `mail-builder`, once Haku composes messages | Candidate |
 | Unicode normalization | `unicode-normalization` | Direction; NFC for JMAP header text |
-| SPF, DKIM, DMARC, ARC and iprev | `mail-auth`, in `crates/auth` | Direction |
+| SPF, DKIM, DMARC, ARC and iprev | `mail-auth` (`aws-lc-rs`, `arc`) in `crates/auth`, paired directly with `aws-lc-rs` for RSA key generation and RFC 5280 SPKI export and `rustls-pki-types` for PEM/DER decoding | Direction ([native DKIM trial](https://github.com/hotkeyemail/haku/issues/64#issuecomment-7542463803)) |
 | Unix signals | rustix for Edge to raise SIGHUP in its own process | Direction |
 | Native async runtime | Tokio | Direction |
 | Native HTTP services | Axum | Direction |
@@ -80,9 +80,9 @@ Constraints:
 | Serialization | serde and JSON for the internal Compute API | Direction |
 | Credential cache fingerprints | HMAC-SHA-256 from RustCrypto in Compute | Direction |
 | Errors | thiserror in libraries, anyhow in services | Direction |
-| Logging and tracing | tracing, tracing-subscriber | Direction |
+| Logging and tracing | tracing, tracing-subscriber (`json` and `env-filter`) | Direction |
 | Databases | sqlx for PostgreSQL and bundled SQLite | Direction |
-| Outbound SMTP | Undecided ([roadmap](roadmap.md#milestone-2-sending)) | Candidate |
+| Outbound SMTP | `mail-send` for native SMTP commands, replies, TLS and authentication, shared by Worker's external SMTP adapter and the opt-in Haku relay with Haku's own streaming DATA writer | Direction ([scripted trial](https://github.com/hotkeyemail/haku/issues/60#issuecomment-7526058718)) |
 | Cloudflare execution | workers-rs | Candidate |
 
 The protocol choices come from the [library research](research/mail-protocol-libraries.md) and the [JMAP research](research/jmap.md).
@@ -93,13 +93,15 @@ Constraints:
 - `crates/core` and `crates/protocol` take no dependency on Tokio, native networking, TLS or database drivers, and CI builds them for `wasm32-unknown-unknown` ([ADR 0004](adr/0004-portable-mail-engine-core.md)). WebAssembly support is checked by compiling only, not yet by running.
 - Every dependency has a license compatible with AGPL-3.0 ([ADR 0003](adr/0003-agpl-with-apache-sdk.md)).
 - Haku uses mature parsers and protocol libraries where they meet its needs, and writes the session and mailbox behavior around them.
+- The outbound decision uses the tested `mail-send` 0.7.0 release. Keep it inside the shared native SMTP implementation. Haku controls the DATA terminator so Worker can record a possible handoff before the SMTP server can accept the Message ([delivery adapters](architecture.md#delivery-adapters)).
+- Native DKIM signing on Compute uses `mail-auth` 0.17.0 with `default-features = false, features = ["aws-lc-rs", "arc"]`, `aws-lc-rs` 1.19.0 for RSA key generation and RFC 5280 SPKI export (never raw PKCS#1 in DNS `p=`), and `rustls-pki-types` 1.16.0 for PEM/DER decoding. Keep `mail-auth`'s `generate` and `rust-crypto` features disabled on native Compute so `rsa 0.9` ([RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071)) stays out of the dependency tree.
 
 ## Operations
 
 | Concern | Technology | Status |
 | --- | --- | --- |
 | Mail credentials | Argon2id password hashing | Direction |
-| Transport security | TLS, with certificate files the operator provides | Direction |
+| Transport security | TLS, with certificate files the Administrator provides | Direction |
 | Secrets | The deployment's secret store; none in the repository | Direction |
 | Observability | OpenTelemetry, structured logs, Prometheus-compatible metrics where useful | Candidate |
 | Backups | Consistent instance snapshots and message manifests | Candidate |

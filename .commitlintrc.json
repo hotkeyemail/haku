@@ -11,7 +11,7 @@
       "always",
       [
         "core", "protocol", "storage", "delivery", "jobs", "contract", "auth",
-        "edge", "compute", "worker",
+        "edge", "compute", "worker", "relay",
         "api", "console", "cli", "sdk", "ui", "www",
         "deploy", "adr", "research"
       ]

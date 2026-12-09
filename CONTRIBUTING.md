@@ -33,7 +33,7 @@ Signed-off-by: Name <email>
 ```
 
 - **Type** is one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.
-- **Scope** is optional. When used, it is one of the workspace names (`core`, `protocol`, `storage`, `delivery`, `jobs`, `contract`, `auth`, `edge`, `compute`, `worker`, `api`, `console`, `cli`, `sdk`, `ui`, `www`, `deploy`) or `adr` or `research` for those docs. A change that spans several areas has no scope.
+- **Scope** is optional. When used, it is one of the workspace names (`core`, `protocol`, `storage`, `delivery`, `jobs`, `contract`, `auth`, `edge`, `compute`, `worker`, `relay`, `api`, `console`, `cli`, `sdk`, `ui`, `www`, `deploy`) or `adr` or `research` for those docs. A change that spans several areas has no scope.
 - **Subject** is in the imperative mood ("add", not "added"), starts in lowercase, has no full stop, and keeps the whole first line within 72 characters.
 - **Body** explains why the change is made, not what the diff already shows. It can be left out for a trivial change.
 - **Breaking changes** add `!` after the type or scope and a `BREAKING CHANGE:` footer saying what breaks and what to do instead. A change is breaking when it breaks the public API, the SDK, the CLI, a protocol behavior clients rely on, or data already stored.
