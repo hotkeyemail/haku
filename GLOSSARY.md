@@ -96,6 +96,14 @@ _Avoid_: Queue runner, background service
 **Relay**:
 The opt-in service in **Self-hosted Haku** that receives prepared mail from **Worker** and makes the SMTP connection to the destination mail server.
 
+**Destination Policy**:
+The rules **Relay** applies to a destination domain's MX and address records to choose the public addresses it may connect to, or to report why none is usable.
+_Avoid_: Routing rules, MX logic
+
+**Static Route**:
+An **Administrator**'s configured host and port for one destination domain, which **Relay** uses instead of MX lookup and the public-address check.
+_Avoid_: Override, route table
+
 **Instance Database**:
 The SQLite-compatible database that holds one **Instance**'s **Mail Accounts**, **Mailboxes**, **Message** metadata and change history.
 _Avoid_: Mail metadata store, tenant database

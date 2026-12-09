@@ -1,0 +1,20 @@
+[package]
+name = "haku-relay"
+version = "0.1.0"
+description = "Opt-in direct-to-MX relay for Haku"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+getrandom.workspace = true
+hickory-resolver.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -11,6 +11,7 @@ members = [
     "infra/edge",
     "infra/compute",
     "infra/worker",
+    "infra/relay",
 ]
 
 [workspace.package]
@@ -32,6 +33,7 @@ haku-contract = { path = "crates/contract" }
 haku-protocol = { path = "crates/protocol" }
 haku-storage = { path = "crates/storage" }
 haku-telemetry = { path = "crates/telemetry" }
+hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
 # The IMAP libraries are pinned exactly: their behavior is Haku's protocol behavior.
 hmac = "0.13"
 http-body-util = "0.1"

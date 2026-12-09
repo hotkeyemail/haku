@@ -803,6 +803,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "haku-relay"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "hickory-resolver",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "haku-storage"
 version = "0.1.0"
 dependencies = [
