@@ -1,6 +1,5 @@
 // The @haku/ui blocks page: composed pieces built from components, one documented section each.
-import { cn } from "@haku/ui/lib/utils";
-import { textVariants } from "@haku/ui/components/text";
+import { Text } from "@haku/ui/components/text";
 import { ProgressBar } from "@haku/ui/components/progress-bar";
 import { MessageViewer } from "./blocks/message-viewer";
 import { StatTile } from "./blocks/stat-tile";
@@ -18,11 +17,11 @@ const imp = (names: string, file: string) => `import { ${names} } from "./blocks
 
 export function BlocksGallery() {
   return (
-    <div
-      className={cn(
-        textVariants({ size: "sm" }),
-        "mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 sm:px-10 sm:py-10",
-      )}
+    <Text
+      render={
+        <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 sm:px-10 sm:py-10" />
+      }
+      size="sm"
     >
       <Doc
         name="Message viewer"
@@ -76,6 +75,6 @@ export function BlocksGallery() {
           <StatTile label="Loading" value="0" loading />
         </Example>
       </Doc>
-    </div>
+    </Text>
   );
 }

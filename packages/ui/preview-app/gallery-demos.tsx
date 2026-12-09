@@ -1,5 +1,5 @@
 // Stateful examples for the components page, kept apart so the gallery stays a list of sections.
-import { textVariants } from "@haku/ui/components/text";
+import { Text } from "@haku/ui/components/text";
 import { useState } from "react";
 import { Field, FieldLabel } from "@haku/ui/components/field";
 import {
@@ -22,7 +22,6 @@ import {
   PaginationSummary,
   paginationRange,
 } from "@haku/ui/components/pagination";
-import { Text } from "@haku/ui/components/text";
 import { domainNames, messages } from "./demo-data";
 
 /** A page of mail with page numbers under it. */
@@ -32,7 +31,7 @@ export function PagedLedgerDemo({ pageSize = 25 }: { pageSize?: number }) {
   const rows = messages.slice((page - 1) * pageSize, page * pageSize);
   return (
     <div className="flex w-full flex-col gap-4">
-      <Ledger columns="14rem 1fr 4rem" minWidth="38rem" className={textVariants({ size: "xs" })}>
+      <Text render={<Ledger columns="14rem 1fr 4rem" minWidth="38rem" />} size="xs">
         <LedgerHeader>
           <span>From</span>
           <span>Subject</span>
@@ -42,10 +41,12 @@ export function PagedLedgerDemo({ pageSize = 25 }: { pageSize?: number }) {
           <LedgerRow key={m.id}>
             <LedgerCell>{m.from}</LedgerCell>
             <LedgerCell>{m.subject}</LedgerCell>
-            <LedgerCell className={textVariants({ tone: "muted" })}>{m.at}</LedgerCell>
+            <Text render={<LedgerCell />} size="xs" tone="muted">
+              {m.at}
+            </Text>
           </LedgerRow>
         ))}
-      </Ledger>
+      </Text>
       <Text variant="caption">Showing five rows of the page, to keep the example short.</Text>
       <Pagination>
         <PaginationSummary
