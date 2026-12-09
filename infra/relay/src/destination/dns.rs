@@ -25,6 +25,17 @@ pub const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Maximum DNS responses the resolver cache keeps. Matches Compute's cache size in `haku-auth`.
 pub const CACHE_SIZE: u64 = 8_192;
 
+/// The resolver configuration could not be read or used.
+#[derive(Debug, thiserror::Error)]
+#[error("cannot configure the DNS resolver")]
+pub struct ResolverError(#[source] Box<dyn std::error::Error + Send + Sync>);
+
+impl ResolverError {
+    fn new(source: NetError) -> Self {
+        Self(Box::new(source))
+    }
+}
+
 /// A DNS lookup that timed out or failed on the server side, so its answer is unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("DNS lookup failed temporarily")]
@@ -116,8 +127,8 @@ impl HickoryResolver {
     /// # Errors
     ///
     /// Returns an error if the system configuration cannot be read or the resolver cannot be built.
-    pub fn from_system() -> Result<Self, NetError> {
-        Self::build(TokioResolver::builder_tokio()?)
+    pub fn from_system() -> Result<Self, ResolverError> {
+        Self::build(TokioResolver::builder_tokio().map_err(ResolverError::new)?)
     }
 
     /// Builds a resolver that queries these name servers over UDP only.
@@ -125,7 +136,7 @@ impl HickoryResolver {
     /// # Errors
     ///
     /// Returns an error if the resolver cannot be built.
-    pub fn with_name_servers(name_servers: &[SocketAddr]) -> Result<Self, NetError> {
+    pub fn with_name_servers(name_servers: &[SocketAddr]) -> Result<Self, ResolverError> {
         let servers = name_servers
             .iter()
             .map(|address| {
@@ -141,7 +152,7 @@ impl HickoryResolver {
     }
 
     /// Applies the settings Compute uses, so both services resolve mail names the same way.
-    fn build(mut builder: ResolverBuilder<TokioRuntimeProvider>) -> Result<Self, NetError> {
+    fn build(mut builder: ResolverBuilder<TokioRuntimeProvider>) -> Result<Self, ResolverError> {
         let options = builder.options_mut();
         options.timeout = TIMEOUT;
         options.attempts = 1;
@@ -149,7 +160,7 @@ impl HickoryResolver {
         options.positive_min_ttl = None;
         options.negative_min_ttl = None;
         Ok(Self {
-            inner: builder.build()?,
+            inner: builder.build().map_err(ResolverError::new)?,
         })
     }
 

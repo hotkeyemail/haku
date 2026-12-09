@@ -10,7 +10,7 @@ use std::{
 
 use haku_relay::destination::{
     DnsName, Policy, Settings,
-    dns::{Answer, HickoryResolver, MxExchange, MxRecord, Resolver, Unavailable},
+    dns::{Answer, HickoryResolver, MxExchange, MxRecord, Resolver, ResolverError, Unavailable},
     random::System,
 };
 use hickory_resolver::proto::{
@@ -106,7 +106,10 @@ fn wire_name(text: &str) -> Result<Name, Box<dyn Error>> {
 
 async fn resolver_for(zone: Zone) -> Result<HickoryResolver, Box<dyn Error>> {
     let address = name_server(zone).await?;
-    Ok(HickoryResolver::with_name_servers(&[address])?)
+    // Naming the error type keeps hickory's own out of the adapter's public signature.
+    let built: Result<HickoryResolver, ResolverError> =
+        HickoryResolver::with_name_servers(&[address]);
+    Ok(built?)
 }
 
 #[tokio::test]
