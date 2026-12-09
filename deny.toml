@@ -20,6 +20,12 @@ allow = [
     "Zlib",
 ]
 
+# mail-send's platform verifier only uses these trust roots on wasm32.
+# Delivery is native-only, so Haku does not distribute this certificate data.
+[[licenses.exceptions]]
+name = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [bans]
 multiple-versions = "deny"
 # Remove when tracing-attributes uses syn 3.

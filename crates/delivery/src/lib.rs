@@ -1,113 +1,146 @@
 //! Native outbound mail delivery.
 
-use std::future::Future;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use std::{fmt, future::Future, pin::Pin};
 
-/// Errors while streaming a prepared Message into SMTP DATA.
-#[derive(Debug, thiserror::Error)]
-pub enum DataError {
-    /// Reading the Message or writing to the SMTP connection failed.
-    #[error("DATA stream failed")]
-    Io(#[from] std::io::Error),
-    /// A prepared Message must end in CRLF before it is handed off.
-    #[error("prepared Message does not end in CRLF")]
-    MissingFinalCrlf,
-    /// The stream did not contain the declared number of bytes.
-    #[error("prepared Message length does not match declaration")]
-    LengthMismatch,
-    /// The caller did not grant permission to hand off the Message.
-    #[error("handoff permission denied")]
-    PermissionDenied,
+use haku_core::email_address::EmailAddress;
+use haku_telemetry::redact::ReplyStage;
+use tokio::io::AsyncRead;
+use tokio_util::sync::CancellationToken;
+
+mod data;
+pub mod external_smtp;
+mod reply;
+mod smtp;
+
+pub use data::{DataError, write_data, write_data_exact};
+
+/// A network implementation that hands off a batch of outbound mail.
+pub trait DeliveryAdapter: Send + Sync {
+    /// Delivers one batch and reports the result in request order.
+    fn deliver<'a>(
+        &'a self,
+        batch: DeliveryBatch<'a>,
+    ) -> Pin<Box<dyn Future<Output = BatchOutcome> + Send + 'a>>;
 }
 
-/// Streams a prepared Message, then writes the SMTP terminator if permitted.
+/// Authorizes handoff for the given recipient indices in the batch.
 ///
-/// The caller must drop the connection on any error. The terminator may have
-/// partially reached the receiver when a write fails after permission.
-///
-/// # Errors
-///
-/// Returns an error on I/O failure, a missing final CRLF, or denied permission.
-pub async fn write_data<R, W, F, P>(
-    reader: &mut R,
-    writer: &mut W,
-    permission: F,
-) -> Result<(), DataError>
-where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
-    F: FnOnce() -> P,
-    P: Future<Output = bool>,
-{
-    write_data_inner(reader, writer, None, permission).await
+/// The callback returns true after the caller has durably recorded the possible
+/// handoff while it still has authority. It is called at most once.
+pub type HandoffPermission<'a> =
+    Box<dyn FnOnce(Vec<usize>) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> + Send + 'a>;
+
+/// One prepared Message and the envelope for this attempt.
+pub struct DeliveryBatch<'a> {
+    /// The envelope sender, or a null reverse-path.
+    pub envelope_sender: Option<&'a EmailAddress>,
+    /// Recipients in request order.
+    pub recipients: &'a [EmailAddress],
+    /// The unmodified prepared Message, starting at its first byte.
+    pub message: &'a mut (dyn AsyncRead + Unpin + Send),
+    /// The exact length of the prepared Message, including its final CRLF.
+    pub message_length: u64,
+    /// Whether the prepared body requires the 8BITMIME extension.
+    pub has_8bit_body: bool,
+    /// The caller's authorization for the subset that might receive the Message.
+    pub handoff_permission: HandoffPermission<'a>,
+    /// Stops the attempt before handoff. After handoff the reply can still be collected.
+    pub cancellation: &'a CancellationToken,
 }
 
-/// Writes DATA only if the stream matches its declared length.
-///
-/// # Errors
-///
-/// Returns an error if the stream length is incorrect or writing DATA fails.
-pub async fn write_data_exact<R, W, F, P>(
-    reader: &mut R,
-    writer: &mut W,
-    length: u64,
-    permission: F,
-) -> Result<(), DataError>
-where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
-    F: FnOnce() -> P,
-    P: Future<Output = bool>,
-{
-    write_data_inner(reader, writer, Some(length), permission).await
+impl fmt::Debug for DeliveryBatch<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DeliveryBatch")
+            .field("recipient_count", &self.recipients.len())
+            .field("message_length", &self.message_length)
+            .field("has_8bit_body", &self.has_8bit_body)
+            .finish_non_exhaustive()
+    }
 }
 
-async fn write_data_inner<R, W, F, P>(
-    reader: &mut R,
-    writer: &mut W,
-    length: Option<u64>,
-    permission: F,
-) -> Result<(), DataError>
-where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
-    F: FnOnce() -> P,
-    P: Future<Output = bool>,
-{
-    let mut buffer = [0_u8; 8192];
-    let mut line_start = true;
-    let mut previous = [0_u8; 2];
-    let mut count = 0_u64;
-    loop {
-        let n = reader.read(&mut buffer).await?;
-        if n == 0 {
-            break;
+/// The result of delivering a batch.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BatchOutcome {
+    /// Exactly one outcome per input recipient, in request order.
+    Recipients(Vec<RecipientOutcome>),
+    /// The Relay was at capacity and guaranteed it started no SMTP attempt.
+    RelaySaturated,
+}
+
+/// The result for one recipient in a delivery attempt.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RecipientOutcome {
+    /// The remote server confirmed acceptance of the Message.
+    Accepted,
+    /// The remote server did not confirm acceptance and the attempt can be retried.
+    Temporary(DeliveryFailure),
+    /// The attempt received a permanent rejection.
+    Permanent(DeliveryFailure),
+    /// The Message may have been accepted but no valid result was received.
+    Unconfirmed(DeliveryFailure),
+}
+
+/// A bounded diagnostic for an unsuccessful attempt.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeliveryFailure {
+    /// The SMTP stage where the failure occurred.
+    pub stage: ReplyStage,
+    /// A bounded reason for the failure.
+    pub reason: DeliveryReason,
+    /// The SMTP reply code, if the server provided one.
+    pub smtp_code: Option<u16>,
+    /// The enhanced status code components, if the server provided them.
+    pub enhanced_status: Option<[u8; 3]>,
+    /// The redacted, bounded reply summary. Always absent for AUTH.
+    pub smtp_reply_summary: Option<String>,
+}
+
+/// A safe classification of an unsuccessful attempt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeliveryReason {
+    /// The server rejected the command or Message.
+    Rejected,
+    /// The server response was incomplete or invalid.
+    InvalidReply,
+    /// The exchange or the Message stream failed.
+    Io,
+    /// The step exceeded its deadline.
+    Timeout,
+    /// The required STARTTLS extension was absent.
+    StartTlsUnavailable,
+    /// The server certificate does not cover the configured TLS name.
+    CertificateNameMismatch,
+    /// The server did not present a trusted, valid certificate.
+    CertificateInvalid,
+    /// TLS negotiation failed for another reason.
+    TlsFailed,
+    /// Authentication failed.
+    AuthenticationFailed,
+    /// No supported authentication mechanism was advertised.
+    AuthenticationUnavailable,
+    /// The Message exceeds the server's advertised SIZE limit in bytes.
+    SizeLimit(u64),
+    /// The server did not advertise 8BITMIME for an 8-bit body.
+    EightBitMimeUnavailable,
+    /// The prepared Message was shorter or longer than declared.
+    MessageLengthMismatch,
+    /// The prepared Message did not end in CRLF.
+    MessageMissingFinalCrlf,
+    /// The caller did not grant handoff permission.
+    HandoffDenied,
+    /// The caller cancelled before handoff.
+    Cancelled,
+}
+
+impl DeliveryFailure {
+    pub(crate) fn new(stage: ReplyStage, reason: DeliveryReason) -> Self {
+        Self {
+            stage,
+            reason,
+            smtp_code: None,
+            enhanced_status: None,
+            smtp_reply_summary: None,
         }
-        count = count.saturating_add(n as u64);
-        if length.is_some_and(|expected| count > expected) {
-            return Err(DataError::LengthMismatch);
-        }
-        let mut stuffed = Vec::with_capacity(n + 1);
-        for &byte in &buffer[..n] {
-            if line_start && byte == b'.' {
-                stuffed.push(b'.');
-            }
-            stuffed.push(byte);
-            line_start = byte == b'\n' && previous[1] == b'\r';
-            previous = [previous[1], byte];
-        }
-        writer.write_all(&stuffed).await?;
     }
-    if length.is_some_and(|expected| count != expected) {
-        return Err(DataError::LengthMismatch);
-    }
-    if count < 2 || previous != *b"\r\n" {
-        return Err(DataError::MissingFinalCrlf);
-    }
-    if !permission().await {
-        return Err(DataError::PermissionDenied);
-    }
-    writer.write_all(b".\r\n").await?;
-    writer.flush().await?;
-    Ok(())
 }

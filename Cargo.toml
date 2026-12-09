@@ -41,6 +41,7 @@ http-body-util = "0.1"
 imap-codec = { version = "=2.0.0-alpha.10", features = ["starttls"] }
 imap-types = { version = "=2.0.0-alpha.8", features = ["starttls"] }
 mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs", "arc"] }
+mail-send = { version = "=0.7.0", default-features = false, features = ["aws_lc_rs", "tls12"] }
 mail-parser = { version = "1", default-features = false, features = ["full_encoding"] }
 memchr = "2"
 rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
@@ -58,10 +59,15 @@ tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio-util = "0.7"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 unicode-normalization = "0.1"
 uuid = "1"
+
+# Share the SMTP parser already used by the portable inbound protocol.
+[patch.crates-io]
+smtp-proto = { path = "crates/smtp-proto" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

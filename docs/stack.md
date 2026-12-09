@@ -96,7 +96,7 @@ Constraints:
 | Logging and tracing | tracing, tracing-subscriber (`json` and `env-filter`), set up by `crates/telemetry` | Direction |
 | Databases | sqlx for PostgreSQL and bundled SQLite | Direction |
 | Relay DNS resolution | `hickory-resolver` (`system-config` and `tokio`) for MX and address lookups, configured with the same timeout, cache size and minimum TTLs as Compute's DNS in `haku-auth`, so answers are cached for their records' TTLs | Direction |
-| Outbound SMTP | `mail-send` for native SMTP commands, replies, TLS and authentication, shared by Worker's external SMTP adapter and the opt-in Haku relay with Haku's own streaming DATA writer | Direction ([scripted trial](https://github.com/hotkeyemail/haku/issues/60#issuecomment-7526058718)) |
+| Outbound SMTP | `mail-send` 0.7.0 in `crates/delivery`, with AWS-LC and TLS 1.2 support and default features disabled. Haku owns the streaming DATA writer. Worker and Relay share the native client. | Direction ([scripted trial](https://github.com/hotkeyemail/haku/issues/60#issuecomment-7526058718)) |
 | Cloudflare execution | workers-rs | Candidate |
 
 The protocol choices come from the [library research](research/mail-protocol-libraries.md) and the [JMAP research](research/jmap.md).

@@ -55,6 +55,12 @@ A single email held by a **Mail Account**, which keeps one identity while it is 
 **Submission**:
 An accepted request by a **Mail Account** to send an email to one or more envelope recipients.
 
+**Delivery Adapter**:
+The native interface **Worker** calls to hand off a prepared **Message** batch and obtain an outcome for each recipient.
+
+**Handoff Permission**:
+**Worker**'s authorization to release the bytes that can complete delivery after it durably records the recipients that might receive the **Message**.
+
 **Sending Connection**:
 A named way for **Worker** to hand off outbound mail, either through an external SMTP provider or through **Relay**, declared in deployment configuration.
 _Avoid_: Smart host, transport, provider config
