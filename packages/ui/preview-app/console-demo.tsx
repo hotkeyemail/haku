@@ -23,7 +23,40 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@haku/ui/components/breadcrumb";
-import { CodeBlock } from "@haku/ui/components/code-block";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogConfirmField,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@haku/ui/components/alert-dialog";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@haku/ui/components/combobox";
+import { CopyField } from "@haku/ui/components/copy-field";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+  PaginationSummary,
+  paginationRange,
+} from "@haku/ui/components/pagination";
+import { RadioGroup, RadioGroupItem } from "@haku/ui/components/radio-group";
+import { SegmentedControl } from "@haku/ui/components/segmented-control";
+import { Step, Steps } from "@haku/ui/components/steps";
 import { Button } from "@haku/ui/components/button";
 import { Card } from "@haku/ui/components/card";
 import { Divider } from "@haku/ui/components/divider";
@@ -100,14 +133,18 @@ import { Switch } from "@haku/ui/components/switch";
 import { Text } from "@haku/ui/components/text";
 import {
   accounts,
-  activity,
+  allActivity,
+  domainNames,
   domains,
   MAILBOX,
-  received14,
+  ranges,
   settings,
   setupSteps,
   stateWord,
+  type RangeKey,
 } from "./demo-data";
+
+const ACCOUNT_PAGE_SIZE = 8;
 
 type View = "overview" | "domains" | "accounts" | "settings";
 const instances = ["main", "support"] as const;
@@ -179,6 +216,56 @@ function useLoading(key: string) {
   return loading;
 }
 
+function SettingsGroup({
+  title,
+  hint,
+  divided = false,
+  children,
+}: {
+  title: string;
+  hint: string;
+  divided?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-10">
+      {divided && <Divider color="var(--foreground)" strength={0.35} decorative />}
+      <div className="grid grid-cols-[14rem_1fr] gap-8">
+        <div className="flex flex-col gap-1">
+          <Text variant="kicker" render={<h2 />}>
+            {title}
+          </Text>
+          <Text variant="caption" render={<p />}>
+            {hint}
+          </Text>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function SettingRow({ setting: s }: { setting: (typeof settings)[number] }) {
+  return (
+    <div className="flex items-center justify-between gap-6 border-b border-border px-5 py-4 last:border-b-0">
+      <div className="flex flex-col gap-1">
+        <span className={s.disabled ? "text-muted-foreground" : ""}>{s.label}</span>
+        <span className={`text-xs ${s.disabled ? "text-warning" : "text-muted-foreground"}`}>
+          {s.hint}
+        </span>
+      </div>
+      <Switch aria-label={s.label} defaultChecked={s.on} disabled={s.disabled ?? false} />
+    </div>
+  );
+}
+
+/** Where a domain is in its setup: 1 publish the records, 2 verify them, 3 ready. */
+function domainStep(records: { state: string }[]) {
+  if (records.every((r) => r.state === "ok")) return 3;
+  if (records.some((r) => r.state === "pending")) return 2;
+  return 1;
+}
+
 function Hints({ keys }: { keys: [string, string][] }) {
   return (
     <div className="flex gap-5 text-xs text-muted-foreground">
@@ -198,14 +285,28 @@ export function ConsoleDemo() {
   const [menu, setMenu] = useState(false);
   const [adding, setAdding] = useState(false);
   const [instance, setInstance] = useState<Instance>("main");
+  const [range, setRange] = useState<RangeKey>("24h");
+  const [accountPage, setAccountPage] = useState(1);
+  const [deleteInstance, setDeleteInstance] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [newDomain, setNewDomain] = useState<string | null>(null);
   const loading = useLoading(instance);
 
   const go = (v: View) => {
     setView(v);
     setDom(null);
     setSel(0);
+    setAccountPage(1);
   };
   const domain = dom === null ? null : domains[dom];
+  const pageCount = Math.ceil(accounts.length / ACCOUNT_PAGE_SIZE);
+  const pageAccounts = accounts.slice(
+    (accountPage - 1) * ACCOUNT_PAGE_SIZE,
+    accountPage * ACCOUNT_PAGE_SIZE,
+  );
+  const stat = ranges[range];
+
   const done = setupSteps.filter((s) => s.done).length;
 
   useEffect(() => {
@@ -218,12 +319,12 @@ export function ConsoleDemo() {
       const typing = (e.target as HTMLElement).closest(
         "input, textarea, select, [contenteditable]",
       );
-      if (typing || menu || adding) return;
+      if (typing || menu || adding || creating || deleting) return;
       const len =
         view === "domains" && dom === null
           ? domains.length
           : view === "accounts"
-            ? accounts.length
+            ? pageAccounts.length
             : 0;
       const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
       if (d && len) {
@@ -243,7 +344,7 @@ export function ConsoleDemo() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, dom, sel, menu, adding]);
+  }, [view, dom, sel, menu, adding, creating, deleting, pageAccounts.length]);
 
   return (
     <SidebarProvider className="min-h-[calc(100dvh-2.5rem)] text-sm">
@@ -330,6 +431,18 @@ export function ConsoleDemo() {
                       How instance {instance} is doing, and what still needs your attention.
                     </PageHeaderDescription>
                   </div>
+                  <PageHeaderActions>
+                    <SegmentedControl
+                      aria-label="Time range"
+                      value={range}
+                      onValueChange={(v) => setRange(v as RangeKey)}
+                      options={[
+                        { value: "24h", label: "24h" },
+                        { value: "7d", label: "7d" },
+                        { value: "30d", label: "30d" },
+                      ]}
+                    />
+                  </PageHeaderActions>
                 </PageHeaderRow>
               </PageHeader>
 
@@ -364,19 +477,20 @@ export function ConsoleDemo() {
                 ) : (
                   <>
                     <Card className="gap-2 px-5 py-5">
-                      <Text variant="caption">Received today</Text>
-                      <Text variant="stat">1,284</Text>
+                      <Text variant="caption">{stat.title}</Text>
+                      <Text variant="stat">{stat.total}</Text>
                       <Sparkline
-                        data={received14}
-                        label="Mail received per day, last 14 days"
+                        key={range}
+                        data={stat.data}
+                        label={stat.label}
                         color="var(--foreground)"
                         height={32}
                       />
-                      <Text variant="caption">+12% on yesterday</Text>
+                      <Text variant="caption">{stat.delta}</Text>
                     </Card>
                     <Card className="gap-2 px-5 py-5">
                       <Text variant="caption">Mail accounts</Text>
-                      <Text variant="stat">3</Text>
+                      <Text variant="stat">{accounts.length}</Text>
                       <Text variant="caption" tone="warning">
                         1 never signed in
                       </Text>
@@ -434,7 +548,7 @@ export function ConsoleDemo() {
                 <Section title="Activity" hint="The last few things that happened">
                   <Card className="gap-0 py-0">
                     {loading
-                      ? activity.map((a) => (
+                      ? allActivity.slice(0, 5).map((a) => (
                           <div
                             key={a.at + a.text}
                             className="border-b border-border px-5 py-3 last:border-b-0"
@@ -442,7 +556,7 @@ export function ConsoleDemo() {
                             <Skeleton shape="text" lines={1} />
                           </div>
                         ))
-                      : activity.map((a) => (
+                      : allActivity.slice(0, 5).map((a) => (
                           <div
                             key={a.at + a.text}
                             className="grid grid-cols-[3rem_3ch_1fr] items-center gap-3 border-b border-border px-5 py-3 last:border-b-0"
@@ -544,6 +658,12 @@ export function ConsoleDemo() {
                   </PageHeaderActions>
                 </PageHeaderRow>
               </PageHeader>
+              <Steps current={domainStep(domain.records)} aria-label="Domain setup">
+                <Step label="Add the domain" />
+                <Step label="Publish DNS records" />
+                <Step label="Verify" />
+                <Step label="Ready for mail" />
+              </Steps>
               <div className="flex flex-col gap-4">
                 {domain.records.map((r) => (
                   <Card
@@ -557,20 +677,9 @@ export function ConsoleDemo() {
                         checked {r.checked}
                       </span>
                     </div>
-                    <div className="flex items-start gap-4 px-5 py-4">
-                      <CodeBlock
-                        bare
-                        language="text"
-                        className="min-w-0 flex-1 border-dashed"
-                        code={`name   ${r.name}\nvalue  ${r.value}\nttl    3600`}
-                      />
-                      <Button
-                        variant="outline"
-                        onClick={() => toast.success(`Copied ${r.type} value`)}
-                      >
-                        <RiFileCopyLine data-icon="inline-start" />
-                        Copy
-                      </Button>
+                    <div className="grid gap-4 px-5 py-4 sm:grid-cols-[1fr_2fr]">
+                      <CopyField label="Name" value={r.name} />
+                      <CopyField label="Value" value={r.value} />
                     </div>
                     {r.state === "failing" && (
                       <Text
@@ -602,7 +711,7 @@ export function ConsoleDemo() {
                     </PageHeaderDescription>
                   </div>
                   <PageHeaderActions>
-                    <Button>
+                    <Button onClick={() => setCreating(true)}>
                       <RiAddLine data-icon="inline-start" />
                       Create mail account
                     </Button>
@@ -616,7 +725,7 @@ export function ConsoleDemo() {
                   <span>Last sign-in</span>
                   <span />
                 </LedgerHeader>
-                {accounts.map((a, i) => (
+                {pageAccounts.map((a, i) => (
                   <LedgerRow key={a.address} selected={i === sel} onMouseEnter={() => setSel(i)}>
                     <LedgerCell>{a.address}</LedgerCell>
                     <LedgerCell className="text-muted-foreground">{a.size}</LedgerCell>
@@ -634,13 +743,64 @@ export function ConsoleDemo() {
                       >
                         <RiFileCopyLine />
                       </Button>
-                      <Button variant="destructive" size="icon-sm" aria-label="Delete">
+                      <Button
+                        variant="destructive"
+                        size="icon-sm"
+                        aria-label={`Delete ${a.address}`}
+                        onClick={() => setDeleting(a.address)}
+                      >
                         <RiDeleteBinLine />
                       </Button>
                     </LedgerActions>
                   </LedgerRow>
                 ))}
               </Ledger>
+              <Pagination>
+                <PaginationSummary
+                  page={accountPage}
+                  pageSize={ACCOUNT_PAGE_SIZE}
+                  total={accounts.length}
+                  noun="mail accounts"
+                />
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
+                      disabled={accountPage === 1}
+                      onClick={() => {
+                        setAccountPage(accountPage - 1);
+                        setSel(0);
+                      }}
+                    />
+                  </PaginationItem>
+                  {paginationRange(accountPage, pageCount).map((p, i) => (
+                    <PaginationItem key={p === "ellipsis" ? `gap-${i}` : p}>
+                      {p === "ellipsis" ? (
+                        <PaginationEllipsis />
+                      ) : (
+                        <PaginationLink
+                          isActive={p === accountPage}
+                          aria-label={`Page ${p}`}
+                          onClick={() => {
+                            setAccountPage(p);
+                            setSel(0);
+                          }}
+                        >
+                          {p}
+                        </PaginationLink>
+                      )}
+                    </PaginationItem>
+                  ))}
+                  <PaginationItem>
+                    <PaginationNext
+                      disabled={accountPage === pageCount}
+                      onClick={() => {
+                        setAccountPage(accountPage + 1);
+                        setSel(0);
+                      }}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
               <Section title="Instance support">
                 <Empty className="flex-row gap-10 border border-dashed border-border p-8 text-left">
                   <EmptyArt>{MAILBOX}</EmptyArt>
@@ -652,7 +812,9 @@ export function ConsoleDemo() {
                       </EmptyDescription>
                     </EmptyHeader>
                     <EmptyContent className="items-start">
-                      <Button variant="outline">Create mail account</Button>
+                      <Button variant="outline" onClick={() => setCreating(true)}>
+                        Create mail account
+                      </Button>
                     </EmptyContent>
                   </div>
                 </Empty>
@@ -673,50 +835,49 @@ export function ConsoleDemo() {
                   </div>
                 </PageHeaderRow>
               </PageHeader>
-              {[
-                { title: "Mail", hint: "Delivery and reporting." },
-                { title: "Sign-in", hint: "Ways people sign in to the console." },
-              ].map((g, i) => (
-                <div key={g.title} className="flex flex-col gap-10">
-                  {i > 0 && <Divider color="var(--foreground)" strength={0.35} decorative />}
-                  <div className="grid grid-cols-[14rem_1fr] gap-8">
+              <SettingsGroup title="Mail" hint="Delivery and reporting.">
+                <Card className="gap-0 py-0">
+                  {settings
+                    .filter((s) => s.group === "Mail")
+                    .map((s) => (
+                      <SettingRow key={s.label} setting={s} />
+                    ))}
+                </Card>
+              </SettingsGroup>
+              <SettingsGroup title="Sign-in" hint="Ways people sign in to the console." divided>
+                <Card className="gap-0 py-0">
+                  {settings
+                    .filter((s) => s.group === "Sign-in")
+                    .map((s) => (
+                      <SettingRow key={s.label} setting={s} />
+                    ))}
+                </Card>
+              </SettingsGroup>
+              <SettingsGroup
+                title="Connection"
+                hint="What mail clients and scripts use to reach this instance."
+                divided
+              >
+                <Card className="gap-5 px-5 py-5">
+                  <CopyField label="SMTP host" value={`smtp.${instance}.haku.example`} />
+                  <CopyField label="API key" secret value="hk_live_4f9c2a71e8b34d05a6c1e7b9" />
+                </Card>
+              </SettingsGroup>
+              <SettingsGroup title="Danger zone" hint="Actions that cannot be undone." divided>
+                <Card className="gap-0 border-destructive/50 py-0">
+                  <div className="flex items-center justify-between gap-6 px-5 py-4">
                     <div className="flex flex-col gap-1">
-                      <Text variant="kicker" render={<h2 />}>
-                        {g.title}
-                      </Text>
-                      <Text variant="caption" render={<p />}>
-                        {g.hint}
-                      </Text>
+                      <span>Delete instance</span>
+                      <span className="text-xs text-muted-foreground">
+                        Removes its domains, mail accounts and all mail.
+                      </span>
                     </div>
-                    <Card className="gap-0 py-0">
-                      {settings
-                        .filter((s) => s.group === g.title)
-                        .map((s) => (
-                          <div
-                            key={s.label}
-                            className="flex items-center justify-between gap-6 border-b border-border px-5 py-4 last:border-b-0"
-                          >
-                            <div className="flex flex-col gap-1">
-                              <span className={s.disabled ? "text-muted-foreground" : ""}>
-                                {s.label}
-                              </span>
-                              <span
-                                className={`text-xs ${s.disabled ? "text-warning" : "text-muted-foreground"}`}
-                              >
-                                {s.hint}
-                              </span>
-                            </div>
-                            <Switch
-                              aria-label={s.label}
-                              defaultChecked={s.on}
-                              disabled={s.disabled ?? false}
-                            />
-                          </div>
-                        ))}
-                    </Card>
+                    <Button variant="destructive" onClick={() => setDeleteInstance(true)}>
+                      Delete instance
+                    </Button>
                   </div>
-                </div>
-              ))}
+                </Card>
+              </SettingsGroup>
             </>
           )}
         </div>
@@ -802,6 +963,106 @@ export function ConsoleDemo() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={creating} onOpenChange={setCreating}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create a mail account</DialogTitle>
+            <DialogDescription>
+              The address is the part before the @, then a domain.
+            </DialogDescription>
+          </DialogHeader>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="new-local">Address</FieldLabel>
+              <Input id="new-local" placeholder="hello" autoComplete="off" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-account-domain">Domain</FieldLabel>
+              <Combobox
+                items={domainNames}
+                value={newDomain}
+                onValueChange={setNewDomain}
+                autoHighlight
+              >
+                <ComboboxInput id="new-account-domain" placeholder="Search domains" showClear />
+                <ComboboxContent>
+                  <ComboboxEmpty>No domain matches.</ComboboxEmpty>
+                  <ComboboxList>
+                    {(item: string) => (
+                      <ComboboxItem key={item} value={item}>
+                        {item}
+                      </ComboboxItem>
+                    )}
+                  </ComboboxList>
+                </ComboboxContent>
+              </Combobox>
+            </Field>
+            <Field>
+              <FieldLabel id="new-access-label">First sign-in</FieldLabel>
+              <RadioGroup defaultValue="invite" aria-labelledby="new-access-label">
+                <Field orientation="horizontal">
+                  <RadioGroupItem value="invite" id="access-invite" />
+                  <FieldLabel htmlFor="access-invite">Send an invite by email</FieldLabel>
+                </Field>
+                <Field orientation="horizontal">
+                  <RadioGroupItem value="password" id="access-password" />
+                  <FieldLabel htmlFor="access-password">Set a password now</FieldLabel>
+                </Field>
+              </RadioGroup>
+            </Field>
+          </FieldGroup>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreating(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={newDomain === null}
+              onClick={() => {
+                setCreating(false);
+                toast.success(`Mail account created on ${newDomain}`);
+              }}
+            >
+              Create mail account
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deleting}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The mailbox and every message in it are removed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => toast.success(`Deleted ${deleting}`)}>
+              Delete mail account
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deleteInstance} onOpenChange={setDeleteInstance}>
+        <AlertDialogContent confirmText={instance}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the instance {instance}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This deletes its domains, mail accounts and all mail. It cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogConfirmField />
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => toast.success(`Instance ${instance} deleted`)}>
+              Delete instance
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SidebarProvider>
   );
 }

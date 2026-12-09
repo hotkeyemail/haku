@@ -125,10 +125,28 @@ import { Text } from "@haku/ui/components/text";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haku/ui/components/tooltip";
 import { CodeBlock } from "@haku/ui/components/code-block";
 import { Status, StatusIndicator, StatusLabel } from "@haku/ui/components/status";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogConfirmField,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@haku/ui/components/alert-dialog";
+import { CopyField } from "@haku/ui/components/copy-field";
+import { RadioGroup, RadioGroupItem } from "@haku/ui/components/radio-group";
+import { SegmentedControl } from "@haku/ui/components/segmented-control";
+import { Step, Steps } from "@haku/ui/components/steps";
+import { ComboboxDemo, PagedLedgerDemo } from "./gallery-demos";
 import { accounts, domains, received14, stateWord } from "./demo-data";
 
 export const sections = [
   "Alert",
+  "Alert dialog",
   "Badge",
   "Breadcrumb",
   "Button",
@@ -137,6 +155,7 @@ export const sections = [
   "Checklist",
   "Code block",
   "Command",
+  "Copy field",
   "Dialog",
   "Divider",
   "Dropdown menu",
@@ -145,13 +164,17 @@ export const sections = [
   "Kbd",
   "Ledger",
   "Page header",
+  "Pagination",
   "Progress bar",
+  "Radio group",
+  "Segmented control",
   "Separator",
   "Sidebar",
   "Skeleton",
   "Sparkline",
   "Spinner",
   "Status",
+  "Steps",
   "Switch",
   "Table",
   "Tabs",
@@ -303,6 +326,63 @@ export function ComponentsGallery() {
               </ul>
             </AlertDescription>
           </Alert>
+        </Example>
+      </Doc>
+
+      <Doc
+        name="Alert dialog"
+        use="Ask before something destructive or irreversible. It interrupts the user and cannot be dismissed by clicking outside; use Dialog for forms and anything else. For the worst cases, make the user type the name of the resource."
+        imports={[
+          imp(
+            "AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction",
+            "alert-dialog",
+          ),
+          imp("AlertDialogConfirmField", "alert-dialog"),
+        ]}
+      >
+        <Example label="Confirm">
+          <AlertDialog>
+            <AlertDialogTrigger render={<Button variant="destructive" />}>
+              <RiDeleteBinLine data-icon="inline-start" />
+              Revoke key
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Revoke this API key?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Anything using the key stops working at once. You can create a new key later.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={() => toast.success("Key revoked")}>
+                  Revoke key
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </Example>
+        <Example label="Type to confirm: the action stays disabled until the name matches">
+          <AlertDialog>
+            <AlertDialogTrigger render={<Button variant="destructive" />}>
+              Delete instance
+            </AlertDialogTrigger>
+            <AlertDialogContent confirmText="acme-main">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete the instance acme-main?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This deletes its domains, mail accounts and all mail. It cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogConfirmField />
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={() => toast.success("Instance deleted")}>
+                  Delete instance
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </Example>
       </Doc>
 
@@ -530,6 +610,22 @@ export function ComponentsGallery() {
       </Doc>
 
       <Doc
+        name="Copy field"
+        use="Show a value the user will paste somewhere else: a DNS record value, an SMTP host, an API key. Mark a key as secret to hide it until revealed; copying works either way."
+        imports={[imp("CopyField", "copy-field")]}
+      >
+        <Example label="With a label, and secret" className="grid grid-cols-2 gap-6">
+          <CopyField label="SMTP host" value="smtp.haku.example" />
+          <CopyField label="API key" secret value="hk_live_4f9c2a71e8b34d05a6c1" />
+          <CopyField
+            aria-label="SPF record"
+            value="v=spf1 include:haku.example ~all"
+            className="col-span-2"
+          />
+        </Example>
+      </Doc>
+
+      <Doc
         name="Dialog"
         use="Ask for a decision or a short form without leaving the page."
         imports={[
@@ -680,6 +776,10 @@ export function ComponentsGallery() {
           imp("Textarea", "textarea"),
           imp("Select, SelectTrigger, SelectValue, SelectContent, SelectItem", "select"),
           imp("InputGroup, InputGroupAddon, InputGroupInput", "input-group"),
+          imp(
+            "Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty",
+            "combobox",
+          ),
         ]}
       >
         <Example label="Default, invalid, select and textarea" className="block">
@@ -713,6 +813,9 @@ export function ComponentsGallery() {
               <Textarea id="g-note" placeholder="Why this account exists" />
             </Field>
           </FieldGroup>
+        </Example>
+        <Example label="Combobox: pick from a long list by typing (for a short list use Select)">
+          <ComboboxDemo />
         </Example>
         <Example label="Input group" className="block">
           <InputGroup className="max-w-md">
@@ -811,6 +914,22 @@ export function ComponentsGallery() {
       </Doc>
 
       <Doc
+        name="Pagination"
+        use="Move through a Ledger that has more rows than fit: page numbers when people jump around. Always show how many rows there are."
+        imports={[
+          imp(
+            "Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationPrevious, PaginationNext, PaginationEllipsis",
+            "pagination",
+          ),
+          imp("PaginationSummary, paginationRange", "pagination"),
+        ]}
+      >
+        <Example label="Pages: 312 messages, 25 a page" className="flex">
+          <PagedLedgerDemo />
+        </Example>
+      </Doc>
+
+      <Doc
         name="Progress bar"
         use="Show how far a task has got, or how full something is, as a bar of dither cells. Use it for storage and setup; without a value a dithered band sweeps across the track, like Skeleton."
         imports={[imp("ProgressBar", "progress-bar")]}
@@ -849,6 +968,59 @@ export function ComponentsGallery() {
         </Example>
         <Example label="Indeterminate" className="flex flex-col gap-6">
           <ProgressBar label="Checking DNS" color="var(--foreground)" />
+        </Example>
+      </Doc>
+
+      <Doc
+        name="Radio group"
+        use="Choose exactly one of a few options that all deserve to be visible. For two options that are on or off, use Switch; for a longer list, Select."
+        imports={[imp("RadioGroup, RadioGroupItem", "radio-group")]}
+      >
+        <Example label="With labels, and a disabled option" className="flex flex-col gap-6">
+          <RadioGroup defaultValue="invite" aria-label="How the account gets its password">
+            <Field orientation="horizontal">
+              <RadioGroupItem value="invite" id="radio-invite" />
+              <FieldLabel htmlFor="radio-invite">Send an invite by email</FieldLabel>
+            </Field>
+            <Field orientation="horizontal">
+              <RadioGroupItem value="password" id="radio-password" />
+              <FieldLabel htmlFor="radio-password">Set a password now</FieldLabel>
+            </Field>
+            <Field orientation="horizontal" data-disabled="true">
+              <RadioGroupItem value="sso" id="radio-sso" disabled />
+              <FieldLabel htmlFor="radio-sso">Sign in with GitHub (not configured)</FieldLabel>
+            </Field>
+          </RadioGroup>
+        </Example>
+      </Doc>
+
+      <Doc
+        name="Segmented control"
+        use="Pick one value from two to five short choices that change what is shown, such as a time range. It applies at once."
+        imports={[imp("SegmentedControl", "segmented-control")]}
+      >
+        <Example
+          label="Time range, and a disabled option"
+          className="flex flex-wrap items-center gap-8"
+        >
+          <SegmentedControl
+            aria-label="Time range"
+            defaultValue="7d"
+            options={[
+              { value: "24h", label: "24h" },
+              { value: "7d", label: "7d" },
+              { value: "30d", label: "30d" },
+            ]}
+          />
+          <SegmentedControl
+            aria-label="Sort by"
+            defaultValue="new"
+            options={[
+              { value: "new", label: "Newest" },
+              { value: "old", label: "Oldest" },
+              { value: "big", label: "Largest", disabled: true },
+            ]}
+          />
         </Example>
       </Doc>
 
@@ -1006,6 +1178,29 @@ export function ComponentsGallery() {
               {stateWord[s]}
             </StatusMark>
           ))}
+        </Example>
+      </Doc>
+
+      <Doc
+        name="Steps"
+        use="Show where the user is in a flow with a fixed order, such as setting up a domain. It shows progress and does not navigate; the page owns what happens on each step."
+        imports={[imp("Steps, Step", "steps")]}
+      >
+        <Example label="Horizontal" className="flex flex-col gap-6">
+          <Steps current={1} aria-label="Domain setup">
+            <Step label="Add the domain" />
+            <Step label="Publish DNS records" />
+            <Step label="Verify" />
+            <Step label="Send a test message" />
+          </Steps>
+        </Example>
+        <Example label="Vertical, with descriptions">
+          <Steps current={2} orientation="vertical" aria-label="Domain setup">
+            <Step label="Add the domain" description="example.com" />
+            <Step label="Publish DNS records" description="Four records at your DNS provider." />
+            <Step label="Verify" description="Haku checks every five minutes." />
+            <Step label="Send a test message" />
+          </Steps>
         </Example>
       </Doc>
 
