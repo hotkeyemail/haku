@@ -114,8 +114,8 @@ pub fn reply_summary(stage: ReplyStage, reply: &str) -> Option<String> {
     if stage == ReplyStage::Auth {
         return None;
     }
-    let without_addresses = redact_email_tokens(reply);
-    let printable: String = without_addresses
+    // Hidden characters go first, so they can't split an address and slip it past redaction.
+    let printable: String = reply
         .chars()
         .filter(|&character| !is_invisible(character))
         .map(|character| {
@@ -126,7 +126,11 @@ pub fn reply_summary(stage: ReplyStage, reply: &str) -> Option<String> {
             }
         })
         .collect();
-    let collapsed = printable.split_whitespace().collect::<Vec<_>>().join(" ");
+    let without_addresses = redact_email_tokens(&printable);
+    let collapsed = without_addresses
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     Some(truncate_utf8(&collapsed, REPLY_SUMMARY_LIMIT).to_owned())
 }
 
@@ -160,19 +164,26 @@ fn redact_email_tokens(text: &str) -> String {
         .position(|&character| character == '@')
     {
         let at = search_from + offset;
-        let local_start = chars[..at]
-            .iter()
-            .rposition(|&character| !is_local_character(character))
-            .map_or(0, |index| index + 1)
-            .max(copied);
-        let mut domain_end = at + 1;
-        while domain_end < chars.len() && is_domain_character(chars[domain_end]) {
-            domain_end += 1;
-        }
-        while domain_end > at + 1 && chars[domain_end - 1] == '.' {
-            domain_end -= 1;
-        }
-        let is_address = local_start < at && domain_end > at + 1 && chars[at + 1].is_alphanumeric();
+        let local_start = quoted_local_start(&chars, copied, at).unwrap_or_else(|| {
+            chars[..at]
+                .iter()
+                .rposition(|&character| !is_local_character(character))
+                .map_or(0, |index| index + 1)
+                .max(copied)
+        });
+        let domain_end = address_literal_end(&chars, at).unwrap_or_else(|| {
+            let mut end = at + 1;
+            while end < chars.len() && is_domain_character(chars[end]) {
+                end += 1;
+            }
+            while end > at + 1 && chars[end - 1] == '.' {
+                end -= 1;
+            }
+            end
+        });
+        let is_address = local_start < at
+            && domain_end > at + 1
+            && (chars[at + 1].is_alphanumeric() || chars[at + 1] == '[');
         if !is_address {
             search_from = at + 1;
             continue;
@@ -194,6 +205,28 @@ fn redact_email_tokens(text: &str) -> String {
     }
     output.extend(&chars[copied..]);
     output
+}
+
+/// Where a quoted local part (`"some user"@domain`, RFC 5321) ending just before `at` starts.
+fn quoted_local_start(chars: &[char], copied: usize, at: usize) -> Option<usize> {
+    let closing = at
+        .checked_sub(1)
+        .filter(|&index| index > copied && chars[index] == '"')?;
+    chars[copied..closing]
+        .iter()
+        .rposition(|&character| character == '"')
+        .map(|index| copied + index)
+}
+
+/// Where an address literal (`local@[192.0.2.1]`, RFC 5321) starting just after `at` ends.
+fn address_literal_end(chars: &[char], at: usize) -> Option<usize> {
+    if chars.get(at + 1) != Some(&'[') {
+        return None;
+    }
+    chars[at + 1..]
+        .iter()
+        .position(|&character| character == ']')
+        .map(|index| at + 1 + index + 1)
 }
 
 /// The longest prefix of `text` that fits in `limit` bytes without splitting a character.
@@ -284,6 +317,33 @@ mod tests {
             let summary = reply_summary(stage, &reply).unwrap_or_default();
             assert!(!summary.contains(SENTINEL), "{stage:?}: {summary}");
         }
+    }
+
+    #[test]
+    fn invisible_characters_cannot_split_an_address_past_redaction() {
+        for reply in [
+            format!("550 5.1.1 <{SENTINEL}\u{200B}@recipient.test>"),
+            format!("550 5.1.1 {SENTINEL}@\u{200B}recipient.test"),
+            "550 5.1.1 sen\u{200B}tinel-body-7f3a@recipient.test".to_owned(),
+        ] {
+            let summary = reply_summary(ReplyStage::Rcpt, &reply).unwrap_or_default();
+            assert!(!summary.contains(SENTINEL), "{summary}");
+            assert!(!summary.contains("tinel-body"), "{summary}");
+        }
+    }
+
+    #[test]
+    fn quoted_local_parts_and_address_literals_are_redacted() {
+        let quoted = format!("550 5.1.1 <\"{SENTINEL} user\"@recipient.test> unknown");
+        assert_eq!(
+            reply_summary(ReplyStage::Rcpt, &quoted).as_deref(),
+            Some("550 5.1.1 [redacted]@recipient.test unknown")
+        );
+        let literal = format!("550 5.1.1 <{SENTINEL}@[192.0.2.1]> unknown");
+        assert_eq!(
+            reply_summary(ReplyStage::Rcpt, &literal).as_deref(),
+            Some("550 5.1.1 [redacted]@[192.0.2.1] unknown")
+        );
     }
 
     #[test]

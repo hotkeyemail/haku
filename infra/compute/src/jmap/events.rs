@@ -14,6 +14,7 @@ use tokio::{
     sync::broadcast,
     time::{Instant, sleep_until},
 };
+use tracing::Instrument;
 
 use super::{SignedIn, sign_in};
 use crate::{Compute, changes::WAIT_TIMEOUT, internal_error_caused_by};
@@ -90,9 +91,14 @@ pub(crate) async fn event_source(
         last_event: now,
         finished: false,
     };
-    let stream = futures_util::stream::unfold(watch, |mut watch| async move {
-        let event = watch.next().await?;
-        Some((Ok::<_, Infallible>(event), watch))
+    // The stream outlives this handler, so it carries the request's span itself.
+    let span = tracing::Span::current();
+    let stream = futures_util::stream::unfold(watch, move |mut watch| {
+        async move {
+            let event = watch.next().await?;
+            Some((Ok::<_, Infallible>(event), watch))
+        }
+        .instrument(span.clone())
     });
     Ok(Sse::new(stream).into_response())
 }

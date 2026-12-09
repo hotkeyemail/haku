@@ -660,12 +660,12 @@ impl Upload {
     }
 }
 
-/// Reads Compute's answer; an accepted address must name its instance.
 /// A fresh ID for one request to Compute, so Compute's logs for it can be found.
 fn new_request_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+/// Reads Compute's answer; an accepted address must name its instance.
 fn route(response: &CheckRecipientResponse) -> Option<Route> {
     match (response.recipient, response.instance_id) {
         (RecipientCheck::Accepted, Some(instance_id)) => Some(Route::Accepted(instance_id)),
