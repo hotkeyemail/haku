@@ -127,6 +127,24 @@ The console reads and changes data on the server through TanStack Query, never w
 
 Enforced by: the `fetch` restriction above, and review.
 
+## User interfaces
+
+These rules apply to every Haku interface: the console, the marketing site and any future app. The visual language and the "Mistakes to avoid" are in the [design guide](design.md).
+
+- **Use `Text` for every visible string.** `variant` picks the role and `level` (1 to 6) is required for `heading` and `kicker`. To change the element, pass `render`, as on every Base UI component. There is no `as` prop.
+- **Inside a component, compose `textVariants`,** never raw `text-*` classes. Only the `Text` module writes size and colour classes.
+- **Join class names with `cn`.**
+- **Build on Base UI** for behaviour and accessibility, and restyle in place.
+- **Use theme values only.** The lint rejects arbitrary values, raw palette colours, `rounded-*`, `shadow-*`, spacing off the scale and unknown classes.
+- **Suppress a rule only on one line, with the reason:**
+
+```tsx
+// oxlint-disable-next-line better-tailwindcss/no-restricted-classes -- width is set by the embed provider
+<iframe className="w-[640px]" />
+```
+
+Enforced by: oxlint (`better-tailwindcss/no-unknown-classes`, `better-tailwindcss/no-restricted-classes`, `jsx-a11y`), the type check for `level`, and review.
+
 ---
 
 **haku.** · Open source. Isolated by design. On demand.
