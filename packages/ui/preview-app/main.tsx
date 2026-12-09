@@ -1,5 +1,7 @@
 // The @haku/ui playground: every component on its own (?page=components) and together in the
 // console shell (?page=console). The design prototypes live on docs/ui-prototype-instrument-panel.
+import { cn } from "@haku/ui/lib/utils";
+import { textVariants } from "@haku/ui/components/text";
 import "./preview.css";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -68,13 +70,21 @@ function App() {
   return (
     <TooltipProvider>
       <Toaster theme={dark ? "dark" : "light"} position="bottom-left" />
-      <div className="sticky top-0 z-40 flex h-10 items-center gap-1 border-b border-border bg-background px-4 text-xs">
+      <div
+        className={cn(
+          textVariants({ size: "xs" }),
+          "sticky top-0 z-40 flex h-10 items-center gap-1 border-b border-border bg-background px-4",
+        )}
+      >
         {PAGES.map((p) => (
           <button
             key={p}
             onClick={() => setPage(p)}
             aria-current={page === p ? "page" : undefined}
-            className="px-3 py-1 text-muted-foreground capitalize hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground dark:aria-[current=page]:bg-muted/60"
+            className={cn(
+              textVariants({ tone: "muted" }),
+              "px-3 py-1 capitalize hover:fg-foreground aria-[current=page]:bg-muted aria-[current=page]:fg-foreground dark:aria-[current=page]:bg-muted/60",
+            )}
           >
             {p}
           </button>
@@ -82,7 +92,7 @@ function App() {
         <button
           aria-label="Toggle theme"
           onClick={() => setDark(!dark)}
-          className="ml-auto p-1 text-muted-foreground hover:text-foreground"
+          className={cn(textVariants({ tone: "muted" }), "ml-auto p-1 hover:fg-foreground")}
         >
           <RiContrast2Line className="size-4" />
         </button>
@@ -91,10 +101,18 @@ function App() {
       {page === "console" ? (
         <ConsoleDemo />
       ) : (
-        <div className="grid min-h-[calc(100dvh-2.5rem)] grid-cols-1 bg-background md:grid-cols-[14.5rem_1fr] text-foreground">
+        <div
+          className={cn(
+            textVariants({ tone: "foreground" }),
+            "grid min-h-stage grid-cols-1 bg-background md:grid-cols-nav",
+          )}
+        >
           <aside
             aria-label="Sections"
-            className="sticky top-10 z-30 flex gap-0.5 overflow-x-auto border-b border-border bg-background p-2 text-xs md:h-[calc(100dvh-2.5rem)] md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
+            className={cn(
+              textVariants({ size: "xs" }),
+              "sticky top-10 z-30 flex gap-0.5 overflow-x-auto border-b border-border bg-background p-2 md:h-stage md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:p-3",
+            )}
           >
             {list.map((s, n) => (
               <a
@@ -112,10 +130,13 @@ function App() {
                   setActive(slug(s));
                 }}
                 aria-current={active === slug(s) ? "location" : undefined}
-                className="flex shrink-0 gap-3 px-2 py-1.5 whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=location]:text-foreground"
+                className={cn(
+                  textVariants({ tone: "muted" }),
+                  "flex shrink-0 gap-3 px-2 py-1.5 whitespace-nowrap hover:fg-foreground aria-[current=location]:fg-foreground",
+                )}
               >
                 <span className="w-2 shrink-0">{active === slug(s) ? "›" : ""}</span>
-                <span className="text-muted-foreground tabular-nums">
+                <span className={cn(textVariants({ tone: "muted" }), "tabular-nums")}>
                   {String(n + 1).padStart(2, "0")}
                 </span>
                 {s}

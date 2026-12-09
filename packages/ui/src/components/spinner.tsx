@@ -4,7 +4,7 @@ import { cn } from "cn";
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 /** Braille spinner. Holds still on one frame when the user prefers reduced motion. */
-function Spinner({ className, ...props }: React.ComponentProps<"span">) {
+function Spinner({ className, ...props }: React.ComponentProps<"output">) {
   const [frame, setFrame] = useState(0);
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -12,15 +12,14 @@ function Spinner({ className, ...props }: React.ComponentProps<"span">) {
     return () => clearInterval(id);
   }, []);
   return (
-    <span
+    <output
       data-slot="spinner"
-      role="status"
       aria-label="Loading"
-      className={cn("inline-block w-[1ch] text-center leading-none", className)}
+      className={cn("inline-block w-ch text-center leading-none", className)}
       {...props}
     >
       {FRAMES[frame]}
-    </span>
+    </output>
   );
 }
 

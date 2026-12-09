@@ -4,6 +4,7 @@ import * as React from "react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { RiArrowDownSLine, RiCheckLine, RiCloseLine } from "@remixicon/react";
 import { cn } from "cn";
+import { textVariants } from "./text";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@haku/ui/components/input-group";
 
@@ -29,8 +30,10 @@ function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
   return <ComboboxPrimitive.Value data-slot="combobox-value" {...props} />;
 }
 
-const iconButton =
-  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-none text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4";
+const iconButton = cn(
+  textVariants({ tone: "muted" }),
+  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center outline-none hover:fg-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 svg-inert svg-4",
+);
 
 function ComboboxTrigger({ className, children, ...props }: ComboboxPrimitive.Trigger.Props) {
   return (
@@ -107,7 +110,10 @@ function ComboboxContent({
           data-slot="combobox-content"
           className={cn(
             // The same fade and scale as Select.
-            "group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-36 origin-(--transform-origin) overflow-hidden rounded-none border border-input bg-popover text-popover-foreground transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 motion-reduce:transition-none",
+            cn(
+              textVariants({ tone: "foreground" }),
+              "group/combobox-content relative max-h-available w-anchor max-w-available min-w-36 origin-popup overflow-hidden border border-input bg-popover transition duration-150 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 motion-reduce:transition-none",
+            ),
             className,
           )}
           {...props}
@@ -122,7 +128,7 @@ function ComboboxList({ className, ...props }: ComboboxPrimitive.List.Props) {
     <ComboboxPrimitive.List
       data-slot="combobox-list"
       className={cn(
-        "max-h-[min(18rem,calc(var(--available-height)-0.5rem))] scroll-py-1 overflow-y-auto overscroll-contain data-empty:p-0",
+        "max-h-list scroll-py-1 overflow-y-auto overscroll-contain data-empty:p-0",
         className,
       )}
       {...props}
@@ -136,14 +142,18 @@ function ComboboxItem({ className, children, ...props }: ComboboxPrimitive.Item.
     <ComboboxPrimitive.Item
       data-slot="combobox-item"
       className={cn(
-        "group/combobox-item relative flex w-full cursor-default items-center gap-2 rounded-none py-2 pr-8 pl-7 text-xs outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        textVariants({ size: "xs" }),
+        "group/combobox-item relative flex w-full cursor-default items-center gap-2 py-2 pr-8 pl-6 outline-hidden select-none data-highlighted:bg-accent data-highlighted:fg-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 svg-inert svg-4",
         className,
       )}
       {...props}
     >
       <span
         aria-hidden
-        className="absolute left-3 hidden text-muted-foreground group-data-highlighted/combobox-item:inline"
+        className={cn(
+          textVariants({ tone: "muted" }),
+          "absolute left-3 hidden group-data-highlighted/combobox-item:inline",
+        )}
       >
         ›
       </span>
@@ -168,7 +178,8 @@ function ComboboxLabel({ className, ...props }: ComboboxPrimitive.GroupLabel.Pro
     <ComboboxPrimitive.GroupLabel
       data-slot="combobox-label"
       className={cn(
-        "px-3 py-2 text-[0.7rem] tracking-widest text-muted-foreground uppercase",
+        textVariants({ size: "xs", tone: "muted" }),
+        "px-3 py-2 tracking-widest uppercase",
         className,
       )}
       {...props}
@@ -186,7 +197,8 @@ function ComboboxEmpty({ className, ...props }: ComboboxPrimitive.Empty.Props) {
     <ComboboxPrimitive.Empty
       data-slot="combobox-empty"
       className={cn(
-        "hidden w-full px-3 py-3 text-xs text-muted-foreground group-data-empty/combobox-content:block",
+        textVariants({ size: "xs", tone: "muted" }),
+        "hidden w-full px-3 py-3 group-data-empty/combobox-content:block",
         className,
       )}
       {...props}

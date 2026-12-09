@@ -1,3 +1,4 @@
+import { textVariants } from "@haku/ui/components/text";
 import { cn } from "cn";
 import {
   StatusGlyph,
@@ -26,7 +27,8 @@ function StatusMark({
       data-slot="status-mark"
       data-state={state}
       className={cn(
-        "inline-flex items-center gap-2 text-xs",
+        textVariants({ size: "xs" }),
+        "inline-flex items-center gap-2",
         STATUS_GLYPH_COLORS[kind[state]],
         className,
       )}

@@ -22,7 +22,7 @@ function PageHeaderRow({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function PageHeaderTitle({ className, ...props }: React.ComponentProps<"h1">) {
+function PageHeaderTitle({ className, children, ...props }: React.ComponentProps<"h1">) {
   return (
     <h1
       data-slot="page-header-title"
@@ -32,7 +32,9 @@ function PageHeaderTitle({ className, ...props }: React.ComponentProps<"h1">) {
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </h1>
   );
 }
 

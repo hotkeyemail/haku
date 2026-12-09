@@ -3,6 +3,7 @@ import { cva } from "class-variance-authority";
 import { cn } from "cn";
 
 import { StatusGlyph } from "@haku/ui/components/status-glyph";
+import { textVariants } from "@haku/ui/components/text";
 
 type StepState = "done" | "current" | "upcoming";
 type Orientation = "horizontal" | "vertical";
@@ -46,7 +47,7 @@ function Steps({
       <ol
         data-slot="steps"
         data-orientation={orientation}
-        className={cn(stepsVariants({ orientation }), "text-xs", className)}
+        className={cn(stepsVariants({ orientation }), textVariants({ size: "xs" }), className)}
         {...props}
       >
         {items.map((child, index) => (
@@ -59,7 +60,7 @@ function Steps({
           >
             {child}
             {orientation === "horizontal" && index < items.length - 1 && (
-              <li aria-hidden role="presentation" className="text-muted-foreground">
+              <li aria-hidden role="presentation" className={textVariants({ tone: "muted" })}>
                 ›
               </li>
             )}
@@ -97,9 +98,11 @@ function Step({
       data-state={state}
       aria-current={state === "current" ? "step" : undefined}
       className={cn(
-        "group/step relative flex gap-2.5",
+        "group/step relative flex gap-3",
         vertical ? "items-start pb-6 last:pb-0" : "items-center",
-        state === "upcoming" ? "text-muted-foreground" : "text-foreground",
+        state === "upcoming"
+          ? textVariants({ tone: "muted" })
+          : textVariants({ tone: "foreground" }),
         className,
       )}
       {...props}
@@ -107,20 +110,21 @@ function Step({
       {vertical && (
         <span
           aria-hidden
-          className="absolute top-6 bottom-1 left-[1.5ch] w-px bg-border group-last/step:hidden group-data-[state=done]/step:bg-success/60"
+          className="absolute top-6 bottom-1 left-ch-rail w-px group-last/step:hidden"
         />
       )}
       <span
         aria-hidden
-        className="inline-flex h-5 w-[3ch] shrink-0 items-center justify-center tabular-nums"
+        className="inline-flex h-5 w-ch-3 shrink-0 items-center justify-center tabular-nums"
       >
         {state === "done" ? (
           <StatusGlyph kind="success" />
         ) : (
           <span
             className={cn(
-              "px-[0.5ch]",
-              state === "current" && "bg-primary font-medium text-primary-foreground",
+              "px-ch-half",
+              state === "current" &&
+                cn(textVariants({ tone: "inverse" }), "bg-primary font-medium"),
             )}
           >
             {String(index + 1).padStart(2, "0")}
@@ -133,7 +137,9 @@ function Step({
           <span className="sr-only"> ({stateText[state]})</span>
         </span>
         {vertical && description && (
-          <span className="text-xs leading-snug text-muted-foreground">{description}</span>
+          <span className={cn(textVariants({ size: "xs", tone: "muted" }), "leading-snug")}>
+            {description}
+          </span>
         )}
       </span>
     </li>

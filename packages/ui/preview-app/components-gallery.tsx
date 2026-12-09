@@ -1,4 +1,6 @@
 // The @haku/ui components page: one documented section per component, and the place to prototype new ones.
+import { cn } from "@haku/ui/lib/utils";
+import { textVariants } from "@haku/ui/components/text";
 import { useState } from "react";
 import {
   RiAddLine,
@@ -227,7 +229,12 @@ export function ComponentsGallery() {
   const [sel, setSel] = useState(0);
 
   return (
-    <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 text-sm sm:px-10 sm:py-10">
+    <div
+      className={cn(
+        textVariants({ size: "sm" }),
+        "mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 sm:px-10 sm:py-10",
+      )}
+    >
       <Doc
         name="Alert"
         use="Tell the user about a problem or a fact that affects what they are doing, with an action when there is one."
@@ -262,7 +269,7 @@ export function ComponentsGallery() {
           </Alert>
         </Example>
         <Example label="With an action" className="flex flex-col gap-3">
-          <Alert variant="destructive" className="py-4 pr-28!">
+          <Alert variant="destructive" className="py-4 pr-16!">
             <AlertTitle>example.com is missing its DMARC record</AlertTitle>
             <AlertDescription>
               Mail from this domain may land in spam until you add it.
@@ -273,7 +280,7 @@ export function ComponentsGallery() {
               </Button>
             </AlertAction>
           </Alert>
-          <Alert variant="warning" className="py-4 pr-28!">
+          <Alert variant="warning" className="py-4 pr-16!">
             <AlertTitle>Your plan is nearly full</AlertTitle>
             <AlertAction className="top-1/2 right-4 -translate-y-1/2">
               <Button variant="outline" size="sm">
@@ -496,7 +503,7 @@ export function ComponentsGallery() {
               <Text variant="stat">1,284</Text>
             </CardContent>
           </Card>
-          <Card className="gap-2 px-5 py-5">
+          <Card className="gap-2 px-4 py-4">
             <Text variant="caption">Storage</Text>
             <Text variant="stat">1.4 GB</Text>
             <ProgressBar
@@ -520,14 +527,17 @@ export function ComponentsGallery() {
           label="Checked, unchecked and disabled"
           className="flex flex-wrap items-center gap-8"
         >
-          <label className="flex items-center gap-3">
-            <Checkbox defaultChecked /> Send DMARC reports
+          <label htmlFor="cb-dmarc" className="flex items-center gap-3">
+            <Checkbox id="cb-dmarc" defaultChecked /> Send DMARC reports
           </label>
-          <label className="flex items-center gap-3">
-            <Checkbox /> Catch-all
+          <label htmlFor="cb-catch" className="flex items-center gap-3">
+            <Checkbox id="cb-catch" /> Catch-all
           </label>
-          <label className="flex items-center gap-3 text-muted-foreground">
-            <Checkbox disabled /> Disabled
+          <label
+            htmlFor="cb-off"
+            className={cn(textVariants({ tone: "muted" }), "flex items-center gap-3")}
+          >
+            <Checkbox id="cb-off" disabled /> Disabled
           </label>
         </Example>
       </Doc>
@@ -589,7 +599,12 @@ export function ComponentsGallery() {
           <Collapsible>
             <CollapsibleTrigger>Advanced settings</CollapsibleTrigger>
             <CollapsibleContent>
-              <div className="mt-3 flex flex-col gap-1 border border-border px-4 py-3 text-xs">
+              <div
+                className={cn(
+                  textVariants({ size: "xs" }),
+                  "mt-3 flex flex-col gap-1 border border-border px-4 py-3",
+                )}
+              >
                 <span>Retention: 365 days</span>
                 <span>Maximum message size: 25 MB</span>
               </div>
@@ -838,7 +853,7 @@ export function ComponentsGallery() {
             <Field>
               <FieldLabel htmlFor="g-bad">Address</FieldLabel>
               <Input id="g-bad" aria-invalid defaultValue="hello@" />
-              <FieldDescription className="text-destructive">
+              <FieldDescription className={textVariants({ tone: "destructive" })}>
                 Add the domain after @.
               </FieldDescription>
             </Field>
@@ -909,9 +924,11 @@ export function ComponentsGallery() {
                 <LedgerCell>
                   <StatusMark state={d.state}>{stateWord[d.state]}</StatusMark>
                 </LedgerCell>
-                <LedgerCell className="text-muted-foreground">{d.records.length}</LedgerCell>
+                <LedgerCell className={textVariants({ tone: "muted" })}>
+                  {d.records.length}
+                </LedgerCell>
                 <LedgerActions>
-                  <RiMore2Line className="size-4 text-muted-foreground" />
+                  <RiMore2Line className={cn(textVariants({ tone: "muted" }), "size-4")} />
                 </LedgerActions>
               </LedgerRow>
             ))}
@@ -1079,7 +1096,11 @@ export function ComponentsGallery() {
       >
         <Example label="A long ledger" className="block">
           <ScrollArea aria-label="Mail" className="h-56 border border-border">
-            <Ledger columns="14rem 1fr 4rem" minWidth="38rem" className="border-0 text-xs">
+            <Ledger
+              columns="14rem 1fr 4rem"
+              minWidth="38rem"
+              className={cn(textVariants({ size: "xs" }), "border-0")}
+            >
               <LedgerHeader>
                 <span>From</span>
                 <span>Subject</span>
@@ -1089,7 +1110,7 @@ export function ComponentsGallery() {
                 <LedgerRow key={m.id}>
                   <LedgerCell>{m.from}</LedgerCell>
                   <LedgerCell>{m.subject}</LedgerCell>
-                  <LedgerCell className="text-muted-foreground">{m.at}</LedgerCell>
+                  <LedgerCell className={textVariants({ tone: "muted" })}>{m.at}</LedgerCell>
                 </LedgerRow>
               ))}
             </Ledger>
@@ -1101,7 +1122,7 @@ export function ComponentsGallery() {
             orientation="both"
             className="h-32 border border-border"
           >
-            <pre className="w-[90ch] px-4 py-3 text-xs">
+            <pre className={cn(textVariants({ size: "xs" }), "w-code px-4 py-3")}>
               {Array.from(
                 { length: 20 },
                 (_, i) => `${String(i + 1).padStart(2, "0")}  ${"mail ".repeat(24)}`,
@@ -1269,7 +1290,7 @@ export function ComponentsGallery() {
       >
         <Example label="Alone and with text">
           <Spinner />
-          <span className="flex items-center gap-2 text-warning">
+          <span className={cn(textVariants({ tone: "warning" }), "flex items-center gap-2")}>
             <Spinner /> Checking DKIM…
           </span>
         </Example>
@@ -1354,8 +1375,8 @@ export function ComponentsGallery() {
                 {accounts.map((a) => (
                   <TableRow key={a.address}>
                     <TableCell>{a.address}</TableCell>
-                    <TableCell className="text-muted-foreground">{a.size}</TableCell>
-                    <TableCell className="text-muted-foreground">{a.last}</TableCell>
+                    <TableCell className={textVariants({ tone: "muted" })}>{a.size}</TableCell>
+                    <TableCell className={textVariants({ tone: "muted" })}>{a.last}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -1376,13 +1397,13 @@ export function ComponentsGallery() {
               <TabsTrigger value="accounts">Accounts</TabsTrigger>
               <TabsTrigger value="log">Log</TabsTrigger>
             </TabsList>
-            <TabsContent value="records" className="pt-4 text-muted-foreground">
+            <TabsContent value="records" className={cn(textVariants({ tone: "muted" }), "pt-4")}>
               Four records.
             </TabsContent>
-            <TabsContent value="accounts" className="pt-4 text-muted-foreground">
+            <TabsContent value="accounts" className={cn(textVariants({ tone: "muted" }), "pt-4")}>
               Three accounts.
             </TabsContent>
-            <TabsContent value="log" className="pt-4 text-muted-foreground">
+            <TabsContent value="log" className={cn(textVariants({ tone: "muted" }), "pt-4")}>
               Nothing yet.
             </TabsContent>
           </Tabs>

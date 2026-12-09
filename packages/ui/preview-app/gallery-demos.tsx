@@ -1,4 +1,5 @@
 // Stateful examples for the components page, kept apart so the gallery stays a list of sections.
+import { textVariants } from "@haku/ui/components/text";
 import { useState } from "react";
 import { Field, FieldLabel } from "@haku/ui/components/field";
 import {
@@ -31,7 +32,7 @@ export function PagedLedgerDemo({ pageSize = 25 }: { pageSize?: number }) {
   const rows = messages.slice((page - 1) * pageSize, page * pageSize);
   return (
     <div className="flex w-full flex-col gap-4">
-      <Ledger columns="14rem 1fr 4rem" minWidth="38rem" className="text-xs">
+      <Ledger columns="14rem 1fr 4rem" minWidth="38rem" className={textVariants({ size: "xs" })}>
         <LedgerHeader>
           <span>From</span>
           <span>Subject</span>
@@ -41,7 +42,7 @@ export function PagedLedgerDemo({ pageSize = 25 }: { pageSize?: number }) {
           <LedgerRow key={m.id}>
             <LedgerCell>{m.from}</LedgerCell>
             <LedgerCell>{m.subject}</LedgerCell>
-            <LedgerCell className="text-muted-foreground">{m.at}</LedgerCell>
+            <LedgerCell className={textVariants({ tone: "muted" })}>{m.at}</LedgerCell>
           </LedgerRow>
         ))}
       </Ledger>

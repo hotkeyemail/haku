@@ -4,7 +4,7 @@ import { RiArrowLeftSLine, RiArrowRightSLine } from "@remixicon/react";
 import { cn } from "cn";
 
 import { Button } from "@haku/ui/components/button";
-import { Text } from "@haku/ui/components/text";
+import { Text, textVariants } from "@haku/ui/components/text";
 
 /**
  * The page numbers to show, in a fixed number of slots so the list never grows or shrinks while
@@ -65,18 +65,19 @@ function PaginationLink({
       data-active={isActive || undefined}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "inline-flex h-7 w-8 sm:w-11 cursor-pointer items-center justify-center rounded-none text-xs tabular-nums text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 data-active:cursor-default data-active:text-foreground motion-reduce:transition-none",
+        textVariants({ size: "xs", tone: "muted" }),
+        "inline-flex h-7 w-8 sm:w-11 cursor-pointer items-center justify-center tabular-nums transition-colors outline-none select-none hover:fg-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 data-active:cursor-default data-active:fg-foreground motion-reduce:transition-none",
         className,
       )}
       {...props}
     >
       {isActive ? (
         <>
-          <span aria-hidden className="text-muted-foreground">
+          <span aria-hidden className={textVariants({ tone: "muted" })}>
             [
           </span>
           {children}
-          <span aria-hidden className="text-muted-foreground">
+          <span aria-hidden className={textVariants({ tone: "muted" })}>
             ]
           </span>
         </>
@@ -132,7 +133,8 @@ function PaginationEllipsis({ className, ...props }: React.ComponentProps<"span"
     <span
       data-slot="pagination-ellipsis"
       className={cn(
-        "inline-flex h-7 w-8 sm:w-11 items-center justify-center text-xs text-muted-foreground",
+        textVariants({ size: "xs", tone: "muted" }),
+        "inline-flex h-7 w-8 sm:w-11 items-center justify-center",
         className,
       )}
       {...props}

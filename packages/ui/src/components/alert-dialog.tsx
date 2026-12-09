@@ -82,7 +82,8 @@ function AlertDialogContent({
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-none border border-input bg-popover p-5 text-xs/relaxed text-popover-foreground duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          textVariants({ size: "xs", tone: "foreground" }),
+          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-dialog -translate-x-1/2 -translate-y-1/2 gap-4 border border-input bg-popover p-4 leading-relaxed duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
         {...props}
@@ -129,7 +130,7 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
       data-slot="alert-dialog-description"
       className={cn(
         textVariants({ variant: "muted", size: "xs" }),
-        "leading-relaxed *:[strong]:font-medium *:[strong]:text-foreground",
+        "leading-relaxed *:[strong]:font-medium *:[strong]:fg-foreground",
         className,
       )}
       {...props}
@@ -158,8 +159,11 @@ function AlertDialogConfirmField({
       <Label htmlFor={id}>
         {label ?? (
           <span>
-            Type <span className="bg-muted px-1.5 py-0.5 text-foreground">{confirmText}</span> to
-            confirm
+            Type{" "}
+            <span className={cn(textVariants({ tone: "foreground" }), "bg-muted px-1.5 py-0.5")}>
+              {confirmText}
+            </span>{" "}
+            to confirm
           </span>
         )}
       </Label>

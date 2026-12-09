@@ -6,6 +6,7 @@ import { RiCheckLine, RiFileCopyLine } from "@remixicon/react";
 import { Button } from "@haku/ui/components/button";
 import { ScrollArea } from "@haku/ui/components/scroll-area";
 import { cn } from "@haku/ui/lib/utils";
+import { textVariants } from "@haku/ui/components/text";
 
 /** The languages the block can colour. Others render as plain text. */
 export type CodeBlockLanguage = "bash" | "css" | "html" | "json" | "text" | "tsx" | "typescript";
@@ -82,21 +83,28 @@ export function CodeBlock({
   const copy = () => void copyText(source);
 
   const body = cn(
-    "bg-transparent px-4 py-3 text-xs leading-relaxed",
-    "[&_pre]:bg-transparent! [&_pre]:font-[inherit] [&_code]:font-[inherit]",
-    "[&_span]:text-(--shiki-light) dark:[&_span]:text-(--shiki-dark)",
-    lineNumbers &&
-      "[&_code]:[counter-reset:line] [&_.line]:before:mr-4 [&_.line]:before:inline-block [&_.line]:before:w-4 [&_.line]:before:text-right [&_.line]:before:text-muted-foreground [&_.line]:before:select-none [&_.line]:before:content-[counter(line)] [&_.line]:before:[counter-increment:line]",
+    textVariants({ size: "xs" }),
+    "bg-transparent px-4 py-3 leading-relaxed shiki",
+    lineNumbers && "code-lines",
   );
 
   return (
     <figure
       data-slot="code-block"
-      className={cn("flex flex-col border border-border text-foreground", className)}
+      className={cn(
+        textVariants({ tone: "foreground" }),
+        "flex flex-col border border-border",
+        className,
+      )}
       {...props}
     >
       {!bare && (
-        <figcaption className="flex h-9 items-center gap-3 border-b border-border pr-1.5 pl-4 text-xs text-muted-foreground">
+        <figcaption
+          className={cn(
+            textVariants({ size: "xs", tone: "muted" }),
+            "flex h-9 items-center gap-3 border-b border-border pr-1.5 pl-4",
+          )}
+        >
           <span className="truncate">{filename ?? language}</span>
           <Button
             variant="outline"

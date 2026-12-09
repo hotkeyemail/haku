@@ -15,11 +15,11 @@ function Bar({ orientation }: { orientation: "vertical" | "horizontal" }) {
     <ScrollAreaPrimitive.Scrollbar
       orientation={orientation}
       data-slot="scroll-area-scrollbar"
-      className="flex touch-none rounded-none border-border bg-transparent p-px select-none data-[orientation=horizontal]:h-2.5 data-[orientation=horizontal]:flex-col data-[orientation=horizontal]:border-t data-[orientation=vertical]:w-2.5 data-[orientation=vertical]:border-l"
+      className="flex touch-none border-border bg-transparent p-px select-none data-[orientation=horizontal]:h-2.5 data-[orientation=horizontal]:flex-col data-[orientation=horizontal]:border-t data-[orientation=vertical]:w-2.5 data-[orientation=vertical]:border-l"
     >
       <ScrollAreaPrimitive.Thumb
         data-slot="scroll-area-thumb"
-        className="relative flex-1 rounded-none bg-border hover:bg-muted-foreground/60 active:bg-muted-foreground"
+        className="relative flex-1 bg-border hover:bg-muted-foreground/60 active:bg-muted-foreground"
       />
     </ScrollAreaPrimitive.Scrollbar>
   );
@@ -46,7 +46,7 @@ function ScrollArea({
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
         aria-label={ariaLabel}
-        className="size-full min-h-0 flex-1 rounded-none outline-none data-has-overflow-x:pb-2.5 data-has-overflow-y:pr-2.5 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="size-full min-h-0 flex-1 outline-none data-has-overflow-x:pb-3 data-has-overflow-y:pr-3 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         {children}
       </ScrollAreaPrimitive.Viewport>

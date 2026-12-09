@@ -1,3 +1,4 @@
+import { textVariants } from "@haku/ui/components/text";
 import { cn } from "cn";
 
 function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
@@ -5,7 +6,8 @@ function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
     <kbd
       data-slot="kbd"
       className={cn(
-        "pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 rounded-none border border-input px-1 text-[0.7rem] text-muted-foreground normal-case tracking-normal select-none in-data-[slot=tooltip-content]:bg-background/20 in-data-[slot=tooltip-content]:text-background dark:in-data-[slot=tooltip-content]:bg-background/10 [&_svg:not([class*='size-'])]:size-3",
+        textVariants({ size: "xs", tone: "muted" }),
+        "pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 border border-input px-1 normal-case tracking-normal select-none in-data-[slot=tooltip-content]:bg-background/20 in-data-[slot=tooltip-content]:fg-background dark:in-data-[slot=tooltip-content]:bg-background/10 svg-3",
         className,
       )}
       {...props}

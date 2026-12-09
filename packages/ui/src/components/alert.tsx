@@ -2,18 +2,24 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 import { StatusGlyph, type StatusGlyphKind } from "@haku/ui/components/status-glyph";
+import { textVariants } from "@haku/ui/components/text";
 
 const alertVariants = cva(
-  "group/alert relative grid w-full gap-0.5 rounded-none border px-3 py-2.5 text-left text-xs has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 grid-cols-[auto_1fr] gap-x-3",
+  [
+    textVariants({ size: "xs" }),
+    "group/alert relative grid w-full gap-0.5 border px-3 py-3 text-left has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-16 cols-auto-fill gap-x-3",
+  ],
   {
     variants: {
       variant: {
-        default: "bg-card text-card-foreground",
-        info: "border-info/40 bg-card text-card-foreground",
-        success: "border-success/40 bg-card text-card-foreground",
-        warning: "border-warning/40 bg-card text-card-foreground",
-        destructive:
-          "border-destructive/40 bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90",
+        default: cn(textVariants({ tone: "foreground" }), "bg-card"),
+        info: cn(textVariants({ tone: "foreground" }), "border-info/40 bg-card"),
+        success: cn(textVariants({ tone: "foreground" }), "border-success/40 bg-card"),
+        warning: cn(textVariants({ tone: "foreground" }), "border-warning/40 bg-card"),
+        destructive: cn(
+          textVariants({ tone: "destructive" }),
+          "border-destructive/40 bg-card *:data-[slot=alert-description]:fg-destructive",
+        ),
       },
     },
     defaultVariants: {
@@ -60,7 +66,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="alert-title"
       className={cn(
-        "col-start-2 font-medium [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground",
+        "col-start-2 font-medium [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:fg-foreground",
         className,
       )}
       {...props}
@@ -73,7 +79,8 @@ function AlertDescription({ className, ...props }: React.ComponentProps<"div">) 
     <div
       data-slot="alert-description"
       className={cn(
-        "col-start-2 text-xs/relaxed text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-2",
+        textVariants({ size: "xs", tone: "muted" }),
+        "col-start-2 leading-relaxed text-balance md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:fg-foreground [&_p:not(:last-child)]:mb-2",
         className,
       )}
       {...props}
@@ -85,10 +92,7 @@ function AlertAction({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="alert-action"
-      className={cn(
-        "absolute top-[calc(--spacing(1.25))] right-[calc(--spacing(1.25))]",
-        className,
-      )}
+      className={cn("absolute top-1.5 right-1.5", className)}
       {...props}
     />
   );

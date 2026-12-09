@@ -1,4 +1,6 @@
 // The @haku/ui blocks page: composed pieces built from components, one documented section each.
+import { cn } from "@haku/ui/lib/utils";
+import { textVariants } from "@haku/ui/components/text";
 import { ProgressBar } from "@haku/ui/components/progress-bar";
 import { MessageViewer } from "./blocks/message-viewer";
 import { StatTile } from "./blocks/stat-tile";
@@ -16,7 +18,12 @@ const imp = (names: string, file: string) => `import { ${names} } from "./blocks
 
 export function BlocksGallery() {
   return (
-    <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 text-sm sm:px-10 sm:py-10">
+    <div
+      className={cn(
+        textVariants({ size: "sm" }),
+        "mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-16 px-4 py-6 sm:px-10 sm:py-10",
+      )}
+    >
       <Doc
         name="Message viewer"
         use="Read one message: the headers, who authenticated it, the body as text, HTML or raw source, and its attachments. HTML mail is untrusted, so it renders in a sandboxed frame with no scripts and no remote content."
