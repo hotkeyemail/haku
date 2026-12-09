@@ -31,5 +31,5 @@ skip = [
     { name = "getrandom", version = "0.2", reason = "mail-auth requires getrandom 0.2 only when built for wasm32" },
 ]
 deny = [
-    { name = "anyhow", wrappers = ["haku-edge", "haku-compute"] },
+    { name = "anyhow", wrappers = ["haku-edge", "haku-compute", "haku-worker"] },
 ]

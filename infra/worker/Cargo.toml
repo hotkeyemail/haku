@@ -1,0 +1,27 @@
+[package]
+name = "haku-worker"
+version = "0.1.0"
+description = "Worker service for outgoing mail"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+haku-telemetry.workspace = true
+reqwest.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true, features = ["json", "postgres", "tls-rustls-aws-lc-rs-native-roots", "uuid"] }
+tokio.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["serde", "v4"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["process"] }
+
+[lints]
+workspace = true

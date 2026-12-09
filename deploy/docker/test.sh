@@ -7,11 +7,13 @@ cd "$(dirname "$0")/../.."
 project=${COMPOSE_PROJECT_NAME:-haku-compose-test}
 export COMPOSE_PROJECT_NAME=$project
 export HAKU_POSTGRES_PASSWORD HAKU_COMPUTE_REGISTRY_PASSWORD HAKU_CONTROL_PLANE_SECRET \
-  HAKU_EDGE_SECRET HAKU_SEED_MAIL_PASSWORD
+  HAKU_EDGE_SECRET HAKU_SEED_MAIL_PASSWORD HAKU_WORKER_SECRET HAKU_WORKER_REGISTRY_PASSWORD
 HAKU_POSTGRES_PASSWORD=$(openssl rand -hex 32)
 HAKU_COMPUTE_REGISTRY_PASSWORD=$(openssl rand -hex 32)
 HAKU_CONTROL_PLANE_SECRET=$(openssl rand -hex 32)
 HAKU_EDGE_SECRET=$(openssl rand -hex 32)
+HAKU_WORKER_SECRET=$(openssl rand -hex 32)
+HAKU_WORKER_REGISTRY_PASSWORD=$(openssl rand -hex 32)
 HAKU_SEED_MAIL_PASSWORD=$(openssl rand -hex 32)
 export HAKU_EDGE_HOSTNAME=mx.example.test
 export HAKU_SEED_INSTANCE_ID=ddd38c02-be36-4a2e-a537-b104ddebeea0
@@ -24,7 +26,9 @@ export HAKU_JMAP_PORT=${HAKU_JMAP_PORT:-8080}
 export HAKU_EDGE_JMAP_ORIGIN=https://127.0.0.1:$HAKU_JMAP_PORT
 HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
-trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem"; rmdir "$HAKU_TLS_DIRECTORY"' EXIT
+HAKU_SENDING_DIRECTORY=$(mktemp -d)
+export HAKU_SENDING_DIRECTORY
+trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem" "$HAKU_SENDING_DIRECTORY/connections.json"; rmdir "$HAKU_TLS_DIRECTORY" "$HAKU_SENDING_DIRECTORY"' EXIT
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
   -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test,IP:127.0.0.1 \
   -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
@@ -34,11 +38,33 @@ chmod 755 "$HAKU_TLS_DIRECTORY"
 chmod 644 "$HAKU_TLS_DIRECTORY/key.pem"
 export SSL_CERT_FILE="$HAKU_TLS_DIRECTORY/chain.pem"
 export NODE_EXTRA_CA_CERTS="$HAKU_TLS_DIRECTORY/chain.pem"
-docker compose up --build --detach
+cat > "$HAKU_SENDING_DIRECTORY/connections.json" <<EOF
+{
+  "connections": {"relay": {"kind": "haku_relay"}},
+  "assignments": {"$HAKU_SEED_INSTANCE_ID": {"default": "relay"}}
+}
+EOF
+chmod 755 "$HAKU_SENDING_DIRECTORY"
+docker compose build migrate compute edge worker
+docker compose up --detach seed
 # The seed runs once Compute is up; wait for it to finish.
-docker compose wait seed >/dev/null
 seed=$(docker compose ps --all --quiet seed)
-test "$(docker inspect --format '{{.State.ExitCode}}' "$seed")" = 0
+test "$(docker wait "$seed")" = 0
+
+sending_status() {
+  docker compose run --rm --no-deps migrate bun src/sending.ts status
+}
+
+test "$(sending_status)" = 'example.test  active: none  desired: unknown (worker not reporting)'
+docker compose up --detach worker
+for attempt in {1..30}; do
+  if test "$(docker compose exec -T postgres psql --username=haku --dbname=haku \
+    --no-psqlrc --tuples-only --no-align --command='SELECT count(*) FROM sending_catalog')" = 1; then
+    break
+  fi
+  sleep 1
+done
+test "$(sending_status)" = 'example.test  active: none  desired: relay (pending_test)'
 
 python3 - <<'PYTHON'
 import base64

@@ -52,6 +52,8 @@ jobs:
           export HAKU_SEED_MAIL_ADDRESS=seed-mail@EXAMPLE.test
           export HAKU_CONTROL_PLANE_SECRET
           HAKU_CONTROL_PLANE_SECRET=$(openssl rand -hex 32)
+          export HAKU_WORKER_SECRET
+          HAKU_WORKER_SECRET=$(openssl rand -hex 32)
           export HAKU_EDGE_SECRET
           HAKU_EDGE_SECRET=$(openssl rand -hex 32)
           export HAKU_EDGE_SMTP_BIND=127.0.0.1:2525

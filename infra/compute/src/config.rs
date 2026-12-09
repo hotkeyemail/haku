@@ -15,6 +15,7 @@ pub(crate) struct Config {
     pub(crate) instance_directory: PathBuf,
     pub(crate) control_plane_secret: SecretString,
     pub(crate) edge_secret: SecretString,
+    _worker_secret: SecretString,
     pub(crate) max_message_size: u64,
     pub(crate) logging: Logging,
 }
@@ -37,6 +38,12 @@ impl Config {
             edge_secret.expose_secret() != control_plane_secret.expose_secret(),
             "HAKU_EDGE_SECRET must differ from HAKU_CONTROL_PLANE_SECRET"
         );
+        let worker_secret = service_secret("HAKU_WORKER_SECRET")?;
+        ensure!(
+            worker_secret.expose_secret() != control_plane_secret.expose_secret()
+                && worker_secret.expose_secret() != edge_secret.expose_secret(),
+            "HAKU_WORKER_SECRET must differ from the control-plane and Edge secrets"
+        );
         let max_message_size = match optional_setting("HAKU_MAX_MESSAGE_SIZE")? {
             Some(size) => size
                 .parse()
@@ -53,6 +60,7 @@ impl Config {
             instance_directory,
             control_plane_secret,
             edge_secret,
+            _worker_secret: worker_secret,
             max_message_size,
             logging,
         })

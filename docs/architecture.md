@@ -175,6 +175,8 @@ A leftover flag is harmless. An operation that creates a Job fails if it cannot 
 
 Jobs hold references only, never message contents. Handlers must be safe to repeat where possible, and Job formats stay backward compatible.
 
+The Platform Registry stores Outbox flags in `instance_outbox_flags`. A cleared flag keeps its last version and has a null `flagged_at`. PostgreSQL allocates fresh flag versions from `outbox_flag_version`. `jobs` keeps Message Object references, scheduling and claim fields with versioned recipient and delivery state, while `completed_jobs` keeps Job ID tombstones with their originating Outbox versions.
+
 ### Job claims and delivery recovery
 
 Each new claim increments the Job's claim generation. A write by a Worker must match the generation of the claim it holds. For writes that require a live claim, PostgreSQL locks the Job row before checking expiry with `clock_timestamp()`. The claim transaction enforces the configured limit on live claims per Instance by serializing claim allocation for that Instance. Transactions are short. SMTP, relay and Compute calls run outside them.
@@ -259,6 +261,8 @@ Manual rotation and mode changes run through Compute's internal HTTP API, author
 ### Sending configuration and test sends
 
 Deployment configuration declares named **Sending Connections**: `external_smtp` with host, port, `implicit_tls` or `starttls`, username and a password secret file reference, or `haku_relay`. It also states the desired assignment, one Instance default plus optional Domain overrides. Only Worker reads the secret values. Worker loads Sending Connections, desired assignments and secret files at startup only (keeping them immutable for the process lifetime so config or secret changes take effect on Worker restart), and publishes one deployment-scoped non-secret catalog and desired-assignment snapshot (connection names, kinds and non-secret settings—never secrets or secret file paths or contents—plus `refreshed_at` and `worker_id`) to the Platform Registry.
+
+Worker replaces the singleton `sending_catalog` row as one write on startup and every 30 seconds. The `assignments` JSON object is keyed by Instance ID, with each Instance’s `domains` overriding its `default`. The control-plane CLI derives the desired connection against current Domain ownership in the same query that reads the active connection. See the [Compose configuration](../deploy/docker/README.md#sending-connections).
 
 Which connection a Domain sends through is a **Sending Activation**, a row in the Platform Registry keyed by Domain and owning Instance. It records the connection name and kind, the non-secret settings, a credential fingerprint, the activation generation and time, and a deployment-scoped verification state (`verified_generation`, `verified_status` of `ready`, `missing_connection`, `settings_mismatch` or `secret_mismatch`, `verified_at` and `verified_worker_id`). The fingerprint covers the non-secret settings and an Argon2id hash of the secret with a stored random salt. Only a passing Test Send changes the activation. When the desired connection differs from the active one, the Domain keeps sending through the active one and status reports it as pending test. Changing the Instance default or a Domain override changes only the desired assignment, and each affected Domain needs its own Test Send. A credential is replaced by declaring a new named connection alongside the old one, testing and activating it, then removing the old one.
 

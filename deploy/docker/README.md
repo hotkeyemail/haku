@@ -12,15 +12,17 @@ docker compose up --build --detach
 | --- | --- |
 | `postgres` | The platform registry, on the `registry-data` volume |
 | `migrate` | Applies the registry migrations, then exits |
-| `registry-roles` | Gives Compute its read-only `compute_reader` role, then exits |
+| `registry-roles` | Grants Compute access to read routes and Worker access to publish the catalog, then exits |
 | `compute` | Mail operations; holds the `compute-data` volume with instance databases and message objects |
+| `worker` | Publishes the Sending Connection catalog and mounts the Message Storage subdirectory read-only |
 | `seed` | Creates the seed instance, its domain and mail account through Compute, then exits |
 | `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), IMAP STARTTLS on `HAKU_IMAP_PORT` (143 by default), implicit TLS IMAP on `HAKU_IMAPS_PORT` (993 by default), and JMAP on loopback at `HAKU_JMAP_PORT` (8080 by default) |
 
-Edge and Compute build from [`services.Dockerfile`](services.Dockerfile) into
+Edge, Compute and Worker build from [`services.Dockerfile`](services.Dockerfile) into
 separate images. `migrate` and `seed` share the control plane's image, built
-from [`api.Dockerfile`](api.Dockerfile). Every setting and secret comes from the
-environment or `.env`; Compose refuses to start when a required one is missing.
+from [`api.Dockerfile`](api.Dockerfile). Set the required environment variables
+in `.env` or the shell before starting Compose. Generate separate values for
+`HAKU_WORKER_REGISTRY_PASSWORD` and `HAKU_WORKER_SECRET` when upgrading an existing deployment.
 Compose waits for Compute and Edge to accept connections before running the
 seed. Health checks verify Compute's HTTP listener and all four Edge listeners.
 The one-shot services are safe to rerun, so `docker compose up` after an
@@ -50,14 +52,15 @@ docker compose -f compose.yaml -f deploy/docker/prebuilt.compose.yaml up --build
 
 Set `HAKU_IMAGE_TAG` to a published commit SHA to pin both images. Use the same
 revision of the checkout for the registry migrations and deployment files.
-GitHub requires a registry login when the packages are private. Compose still
-builds the Bun image that runs the migrations and seed.
+GitHub requires a registry login when the packages are private. Compose builds
+the Worker image and the Bun image that runs the migrations and seed.
 
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project
 name, sends a message through Edge, waits for an IMAP IDLE update and reads
-the message over IMAP. It then removes the containers and volumes. It
+the message over IMAP. It checks `sending status` before and after Worker
+publishes its catalog, then removes the containers and volumes. It
 needs Docker, OpenSSL, and Python 3.
 
 ```sh
@@ -74,9 +77,63 @@ vendoring it. It needs Node.js 22+, npm, Git, Docker, OpenSSL and Python 3. In C
 is mapped to loopback in `/etc/hosts` so the suite skips its external push-webhook
 callback tests.
 
-## Outgoing mail (workaround)
+## Sending Connections
 
-Haku Milestone 1 only receives mail; sending is planned for Milestone 3.
+Worker reads `connections.json` from `HAKU_SENDING_DIRECTORY`. The default
+directory has an empty catalog. Set `HAKU_SENDING_DIRECTORY` to an operator-owned
+directory outside the checkout to configure sending. For example, with one
+provider for the Instance and a different provider for one Domain:
+
+```json
+{
+  "connections": {
+    "primary": {
+      "kind": "external_smtp",
+      "host": "smtp.example.net",
+      "port": 587,
+      "tls": "starttls",
+      "username": "mailer",
+      "password_file": "primary-password"
+    },
+    "secondary": {
+      "kind": "external_smtp",
+      "host": "smtp.example.org",
+      "port": 465,
+      "tls": "implicit_tls",
+      "username": "mailer",
+      "password_file": "secondary-password"
+    }
+  },
+  "assignments": {
+    "ddd38c02-be36-4a2e-a537-b104ddebeea0": {
+      "default": "primary",
+      "domains": {"example.org": "secondary"}
+    }
+  }
+}
+```
+
+Connection names use ASCII letters, digits, hyphens and underscores. The name
+`none` is reserved for status output. Use lowercase DNS names for Domain
+overrides. A Relay connection is declared as `{"kind": "haku_relay"}`.
+
+Store each provider password on a single line in the file referenced by
+`password_file`. Relative paths resolve from `connections.json`. Give the Worker
+container's user (UID 65532) read access to these files and traversal access
+to the directory. Restart Worker to apply changes to configuration or passwords.
+
+Read the desired and active assignment for each Domain from the Platform Registry.
+
+```sh
+docker compose run --rm --no-deps migrate bun src/sending.ts status
+```
+
+A reported desired connection shows `pending_test` until an Administrator
+activates it with a passing Test Send. Test Send and delivery are being added in
+the [sending milestone](https://github.com/hotkeyemail/haku/milestone/3).
+
+## Outgoing mail workaround
+
 To send mail from clients configured against Haku (Thunderbird, Apple Mail,
 aerc, meli, etc.), configure the client's outgoing SMTP server to an external
 provider such as Gmail, Fastmail, or a transactional email service. Use the

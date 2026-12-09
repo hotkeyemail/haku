@@ -66,9 +66,10 @@ struct Compute {
 async fn main() -> Result<()> {
     let config = Config::read()?;
     config.logging.install()?;
-    tokio::fs::create_dir_all(&config.instance_directory)
+    let message_directory = config.instance_directory.join("messages");
+    tokio::fs::create_dir_all(&message_directory)
         .await
-        .context("cannot create HAKU_INSTANCE_DIRECTORY")?;
+        .context("cannot create Message Storage under HAKU_INSTANCE_DIRECTORY")?;
     // Driver errors can include deployment credentials or connection details.
     let registry = PgPoolOptions::new()
         .acquire_timeout(REGISTRY_ACQUIRE_TIMEOUT)
@@ -89,7 +90,7 @@ async fn main() -> Result<()> {
         ),
         mail_changes: changes::listen(registry.clone()),
         registry,
-        message_storage: MessageStorage::new(config.instance_directory.join("messages")),
+        message_storage: MessageStorage::new(message_directory),
         databases: InstanceDatabases::new(config.instance_directory),
         max_message_size: config.max_message_size,
         stand_in_password_hash,

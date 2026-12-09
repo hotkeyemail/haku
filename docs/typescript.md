@@ -61,7 +61,7 @@ An Effect keeps its services, interruption and typed errors only while it stays 
 
 - the management API's HttpApi handlers,
 - the CLI's entry point,
-- the control plane's seed and registry migration command runner,
+- the control plane's seed, registry migration and sending command runner,
 - the adapter that mounts Better Auth as a request handler,
 - the Promise methods of the SDK's public client,
 - the console's server functions.

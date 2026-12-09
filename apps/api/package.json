@@ -6,6 +6,7 @@
   "scripts": {
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun src/migrate.ts",
+    "sending": "bun src/sending.ts",
     "seed": "bun src/seed.ts",
     "typecheck": "tsc --noEmit",
     "format:check": "oxfmt --check src drizzle.config.ts package.json tsconfig.json",

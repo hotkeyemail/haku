@@ -1,4 +1,4 @@
-# Builds Edge and Compute in one stage; each runs from its own image.
+# Builds Edge, Compute and Worker in one stage for their separate images.
 FROM rust:1.100.1-slim-trixie AS build
 WORKDIR /src
 # The toolchain file asks for components and the WebAssembly target that
@@ -12,11 +12,11 @@ COPY deploy/docker/healthcheck.rs /src/healthcheck.rs
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,sharing=locked \
     find crates infra -type f -exec touch {} + \
-    && cargo build --locked --release --bin haku-edge --bin haku-compute \
+    && cargo build --locked --release --bin haku-edge --bin haku-compute --bin haku-worker \
     && rustc -O /src/healthcheck.rs -o /out-healthcheck \
     && mkdir -p /out/instances \
     && cp /out-healthcheck /out/healthcheck \
-    && cp target/release/haku-edge target/release/haku-compute /out/
+    && cp target/release/haku-edge target/release/haku-compute target/release/haku-worker /out/
 
 FROM gcr.io/distroless/cc-debian13:nonroot AS edge
 COPY --from=build /out/healthcheck /usr/local/bin/healthcheck
@@ -29,3 +29,8 @@ COPY --from=build /out/healthcheck /usr/local/bin/healthcheck
 COPY --from=build --chown=nonroot:nonroot /out/instances /var/lib/haku/instances
 COPY --from=build /out/haku-compute /usr/local/bin/haku-compute
 ENTRYPOINT ["/usr/local/bin/haku-compute"]
+
+
+FROM gcr.io/distroless/cc-debian13:nonroot AS worker
+COPY --from=build /out/haku-worker /usr/local/bin/haku-worker
+ENTRYPOINT ["/usr/local/bin/haku-worker"]

@@ -18,6 +18,7 @@ Start Compute in another terminal. Its PostgreSQL role needs `SELECT` on
 | `HAKU_INSTANCE_DIRECTORY` | Path to a private, persistent data directory writable by Compute |
 | `HAKU_CONTROL_PLANE_SECRET` | Shared random token, generated with `openssl rand -hex 32` |
 | `HAKU_EDGE_SECRET` | Edge's own random token, generated the same way |
+| `HAKU_WORKER_SECRET` | A separate random token shared with Worker, generated the same way |
 | `HAKU_MAX_MESSAGE_SIZE` | Optional; largest message in octets, 25 MB by default |
 
 ```sh

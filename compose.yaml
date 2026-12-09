@@ -39,6 +39,7 @@ services:
       - --no-psqlrc
       - --set=ON_ERROR_STOP=1
       - --set=compute_password=${HAKU_COMPUTE_REGISTRY_PASSWORD:?set HAKU_COMPUTE_REGISTRY_PASSWORD}
+      - --set=worker_password=${HAKU_WORKER_REGISTRY_PASSWORD:?set HAKU_WORKER_REGISTRY_PASSWORD}
       - --file=/registry-roles.sql
     environment:
       PGHOST: postgres
@@ -62,6 +63,7 @@ services:
       HAKU_REGISTRY_URL: postgres://compute_reader:${HAKU_COMPUTE_REGISTRY_PASSWORD:?set HAKU_COMPUTE_REGISTRY_PASSWORD}@postgres:5432/haku
       HAKU_INSTANCE_DIRECTORY: /var/lib/haku/instances
       HAKU_CONTROL_PLANE_SECRET: ${HAKU_CONTROL_PLANE_SECRET:?set HAKU_CONTROL_PLANE_SECRET}
+      HAKU_WORKER_SECRET: ${HAKU_WORKER_SECRET:?set HAKU_WORKER_SECRET}
       HAKU_EDGE_SECRET: ${HAKU_EDGE_SECRET:?set HAKU_EDGE_SECRET}
       HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
     volumes:
@@ -74,6 +76,38 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/services.Dockerfile
+      target: worker
+    image: ${COMPOSE_PROJECT_NAME:-haku}-worker
+    environment:
+      HAKU_REGISTRY_URL: postgres://worker:${HAKU_WORKER_REGISTRY_PASSWORD:?set HAKU_WORKER_REGISTRY_PASSWORD}@postgres:5432/haku
+      HAKU_COMPUTE_URL: http://compute:8081
+      HAKU_WORKER_SECRET: ${HAKU_WORKER_SECRET:?set HAKU_WORKER_SECRET}
+      HAKU_MESSAGE_DIRECTORY: /var/lib/haku/messages
+      HAKU_SENDING_CONFIG: /sending/connections.json
+    volumes:
+      - type: volume
+        source: compute-data
+        target: /var/lib/haku/messages
+        read_only: true
+        volume:
+          subpath: messages
+      - type: bind
+        source: ${HAKU_SENDING_DIRECTORY:-./deploy/docker/sending}
+        target: /sending
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      registry-roles:
+        condition: service_completed_successfully
+      compute:
+        condition: service_healthy
     restart: unless-stopped
 
   seed:

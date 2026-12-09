@@ -826,6 +826,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "haku-worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "haku-telemetry",
+ "reqwest",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
