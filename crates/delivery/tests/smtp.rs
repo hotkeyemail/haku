@@ -1205,6 +1205,61 @@ async fn a_disconnection_while_waiting_for_permission_is_retryable() {
 }
 
 #[tokio::test]
+async fn a_split_reply_started_during_permission_prevents_the_terminator() {
+    let (tls, roots) = tls();
+    let listener = listener().await;
+    let adapter = adapter(&listener, TLS_NAME, ExternalTls::Implicit, roots);
+    let (requested, request) = oneshot::channel();
+    let permission = CancellationToken::new();
+    let grant = permission.clone();
+    let server = tokio::spawn(async move {
+        let mut stream = logged_in(listener, tls).await;
+        envelope(
+            &mut stream,
+            "MAIL FROM:<sender@haku.test> SIZE=51\r\n",
+            &[b"250 OK\r\n"],
+        )
+        .await;
+        begin_data(&mut stream).await;
+        request.await.expect("client has streamed the payload");
+        reply(&mut stream, b"421").await;
+        // Give the client time to read the first TLS record before granting handoff.
+        let fragment_gap = Duration::from_millis(100);
+        tokio::time::sleep(fragment_gap).await;
+        grant.cancel();
+        tokio::time::sleep(fragment_gap).await;
+        reply(&mut stream, b" 4.3.2 server shutting down\r\n").await;
+        assert_eq!(read_message(&mut stream).await, (MESSAGE.to_vec(), false));
+    });
+    let outcomes = attempt(
+        &adapter,
+        MESSAGE,
+        false,
+        1,
+        Box::new(move |_| {
+            requested.send(()).expect("receiver is waiting");
+            Box::pin(async move {
+                permission.cancelled().await;
+                true
+            })
+        }),
+        &CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(
+        temporary(&outcomes[0]),
+        &DeliveryFailure {
+            stage: ReplyStage::Data,
+            reason: DeliveryReason::Rejected,
+            smtp_code: Some(421),
+            enhanced_status: Some([4, 3, 2]),
+            smtp_reply_summary: Some("server shutting down".to_owned()),
+        }
+    );
+    server.await.expect("scripted receiver");
+}
+
+#[tokio::test]
 async fn recipient_reply_summaries_remove_addresses_and_are_bounded_on_utf8_boundaries() {
     let (tls, roots) = tls();
     let listener = listener().await;

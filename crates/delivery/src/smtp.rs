@@ -7,7 +7,7 @@ use haku_telemetry::redact::ReplyStage;
 use mail_send::{Error, SmtpClient};
 use smtp_proto::{EXT_8BIT_MIME, EXT_SIZE, EhloResponse};
 use tokio::{
-    io::{AsyncRead, AsyncWrite},
+    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader},
     time::timeout,
 };
 use tokio_util::sync::CancellationToken;
@@ -206,14 +206,26 @@ async fn send_payload<S: AsyncRead + AsyncWrite + Unpin>(
         }
     }
 
-    // Detect a closed connection as well as a lost claim while waiting on the caller.
+    // Let the first reply bytes win the race. Racing the entire reply read
+    // could discard a fragment and release the terminator mid-reply.
+    let mut reply_client = SmtpClient {
+        stream: BufReader::new(&mut client.stream),
+        timeout: COMMAND_TIMEOUT,
+    };
     tokio::select! {
         biased;
         () = batch.cancellation.cancelled() => Err(temporary(stage, DeliveryReason::Cancelled)),
-        response = client.read() => Err(match response {
-            Ok(response) => diagnostics.rejection(stage, &response),
-            Err(error) => RecipientOutcome::Temporary(diagnostics.failure(stage, &error)),
-        }),
+        available = reply_client.stream.fill_buf() => {
+            available.map_err(|error| diagnostics.outcome(stage, &Error::Io(error)))?;
+            let response = pre_handoff(
+                batch.cancellation,
+                stage,
+                diagnostics,
+                deadline(COMMAND_TIMEOUT, reply_client.read()),
+            )
+            .await?;
+            Err(diagnostics.rejection(stage, &response))
+        }
         allowed = timeout(COMMAND_TIMEOUT, async { (batch.handoff_permission)(accepted).await }) => match allowed {
             Ok(false) => Err(temporary(stage, DeliveryReason::HandoffDenied)),
             Err(_elapsed) => Err(temporary(stage, DeliveryReason::Timeout)),
