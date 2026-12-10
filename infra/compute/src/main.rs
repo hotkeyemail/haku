@@ -87,8 +87,7 @@ async fn main() -> Result<()> {
     let dkim_resolver = match config.dns_server {
         Some(address) => haku_auth::dkim::HickoryTxtResolver::from_name_server(address),
         None => haku_auth::dkim::HickoryTxtResolver::from_system(),
-    }
-    .context("cannot configure the DKIM DNS resolver")?;
+    }?;
     let compute = Arc::new(Compute {
         credential_cache: jmap::CredentialCache::new(&credential_cache_key),
         dkim: dkim::DkimService::new(

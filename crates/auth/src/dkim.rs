@@ -17,7 +17,7 @@ use aws_lc_rs::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mail_auth::hickory_resolver::{
     TokioResolver,
-    config::{ConnectionConfig, NameServerConfig, ResolverConfig, ResolverOpts},
+    config::{NameServerConfig, ResolverConfig, ResolverOpts},
     net::{NetError, runtime::TokioRuntimeProvider},
     proto::rr::{Name, RData},
     system_conf::read_system_conf,
@@ -469,7 +469,14 @@ pub trait TxtResolver: Send + Sync {
 /// A TXT lookup failed in a way that does not tell whether the record exists.
 #[derive(Debug, thiserror::Error)]
 #[error("the DNS lookup failed")]
-pub struct DnsLookupError;
+pub struct DnsLookupError(#[source] Box<dyn std::error::Error + Send + Sync>);
+
+impl DnsLookupError {
+    /// Records why a [`TxtResolver`] could not answer.
+    pub fn new(cause: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        Self(cause.into())
+    }
+}
 
 /// Looks up TXT records through hickory, with caching turned off.
 pub struct HickoryTxtResolver {
@@ -487,7 +494,7 @@ impl fmt::Debug for HickoryTxtResolver {
 /// The resolver could not be configured.
 #[derive(Debug, thiserror::Error)]
 #[error("cannot configure the DKIM DNS resolver")]
-pub struct ResolverConfigError;
+pub struct ResolverConfigError(#[source] NetError);
 
 impl HickoryTxtResolver {
     /// Uses the system's name servers.
@@ -496,19 +503,22 @@ impl HickoryTxtResolver {
     ///
     /// Returns an error if the system configuration cannot be read or the resolver cannot be built.
     pub fn from_system() -> Result<Self, ResolverConfigError> {
-        let (config, options) = read_system_conf().map_err(|_conf_error| ResolverConfigError)?;
+        let (config, options) =
+            read_system_conf().map_err(|cause| ResolverConfigError(cause.into()))?;
         Self::build(config, options)
     }
 
-    /// Uses one name server over UDP, for deployments whose DNS is not the system's.
+    /// Uses one name server, for deployments whose DNS is not the system's. It is asked over UDP,
+    /// and over TCP for an answer too large for UDP.
     ///
     /// # Errors
     ///
     /// Returns an error if the resolver cannot be built.
     pub fn from_name_server(address: SocketAddr) -> Result<Self, ResolverConfigError> {
-        let mut connection = ConnectionConfig::udp();
-        connection.port = address.port();
-        let server = NameServerConfig::new(address.ip(), true, vec![connection]);
+        let mut server = NameServerConfig::udp_and_tcp(address.ip());
+        for connection in &mut server.connections {
+            connection.port = address.port();
+        }
         Self::build(
             ResolverConfig::from_name_servers(vec![server]),
             ResolverOpts::default(),
@@ -523,14 +533,14 @@ impl HickoryTxtResolver {
         let resolver = TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
             .with_options(options)
             .build()
-            .map_err(|_build_error| ResolverConfigError)?;
+            .map_err(ResolverConfigError)?;
         Ok(Self { resolver })
     }
 }
 
 impl TxtResolver for HickoryTxtResolver {
     async fn txt_records(&self, name: &str) -> Result<Vec<Vec<Vec<u8>>>, DnsLookupError> {
-        let mut name = Name::from_str_relaxed(name).map_err(|_name_error| DnsLookupError)?;
+        let mut name = Name::from_str_relaxed(name).map_err(DnsLookupError::new)?;
         // A relative name would be tried under the system's search domains, where a wildcard or a
         // broken zone could answer for the record.
         name.set_fqdn(true);
@@ -551,7 +561,7 @@ impl TxtResolver for HickoryTxtResolver {
                 })
                 .collect()),
             Err(error) if no_records(&error) => Ok(Vec::new()),
-            Err(_lookup_error) => Err(DnsLookupError),
+            Err(error) => Err(DnsLookupError::new(error)),
         }
     }
 }
@@ -565,15 +575,24 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RSA_PKCS1_SHA256, UnparsedPublicKey};
-    use hickory_proto::op::{Message, MessageType, ResponseCode};
-    use tokio::net::UdpSocket;
+    use hickory_proto::{
+        op::{Message, MessageType, ResponseCode},
+        rr::{Record, rdata::TXT},
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{TcpListener, UdpSocket},
+    };
+
+    use mail_auth::hickory_resolver::config::ConnectionConfig;
 
     use super::*;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    /// A name server that answers `NXDOMAIN` to everything and records each name it is asked for.
+    /// A name server that answers everything with `code` and records each name it is asked for.
     async fn recording_dns(
+        code: ResponseCode,
         asked: Arc<Mutex<Vec<String>>>,
     ) -> Result<SocketAddr, Box<dyn std::error::Error>> {
         let socket = UdpSocket::bind("127.0.0.1:0").await?;
@@ -595,7 +614,7 @@ mod tests {
                     MessageType::Response,
                     query.metadata.op_code,
                 );
-                reply.metadata.response_code = ResponseCode::NXDomain;
+                reply.metadata.response_code = code;
                 reply.add_query(question);
                 let Ok(reply) = reply.to_vec() else {
                     continue;
@@ -608,10 +627,99 @@ mod tests {
         Ok(address)
     }
 
+    /// The reply to a one-question query: truncated and empty, or complete with one TXT record.
+    fn txt_reply(query: &[u8], value: &str, truncated: bool) -> Option<Vec<u8>> {
+        let query = Message::from_vec(query).ok()?;
+        let question = query.queries.first()?.clone();
+        let mut reply = Message::new(
+            query.metadata.id,
+            MessageType::Response,
+            query.metadata.op_code,
+        );
+        reply.metadata.truncation = truncated;
+        reply.add_query(question.clone());
+        if !truncated {
+            reply.add_answer(Record::from_rdata(
+                question.name().clone(),
+                60,
+                hickory_proto::rr::RData::TXT(
+                    TXT::try_new(std::iter::once(value.as_bytes().to_vec())).ok()?,
+                ),
+            ));
+        }
+        reply.to_vec().ok()
+    }
+
+    /// A name server whose answers do not fit in UDP, so they can only be read over TCP.
+    async fn tcp_only_answers(
+        value: &'static str,
+    ) -> Result<SocketAddr, Box<dyn std::error::Error>> {
+        let udp = UdpSocket::bind("127.0.0.1:0").await?;
+        let address = udp.local_addr()?;
+        let tcp = TcpListener::bind(address).await?;
+        tokio::spawn(async move {
+            let mut buffer = vec![0; 4096];
+            while let Ok((length, peer)) = udp.recv_from(&mut buffer).await {
+                let Some(reply) = txt_reply(&buffer[..length], value, true) else {
+                    continue;
+                };
+                if udp.send_to(&reply, peer).await.is_err() {
+                    break;
+                }
+            }
+        });
+        tokio::spawn(async move {
+            while let Ok((mut stream, _peer)) = tcp.accept().await {
+                // Each message on a DNS TCP connection follows its length, RFC 1035 4.2.2.
+                while let Ok(length) = stream.read_u16().await {
+                    let mut query = vec![0; usize::from(length)];
+                    if stream.read_exact(&mut query).await.is_err() {
+                        break;
+                    }
+                    let Some(reply) = txt_reply(&query, value, false) else {
+                        break;
+                    };
+                    let Ok(length) = u16::try_from(reply.len()) else {
+                        break;
+                    };
+                    if stream.write_u16(length).await.is_err()
+                        || stream.write_all(&reply).await.is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        });
+        Ok(address)
+    }
+
+    #[tokio::test]
+    async fn a_configured_name_server_is_asked_again_over_tcp_when_udp_truncates() -> TestResult {
+        let server = tcp_only_answers("v=DKIM1; p=").await?;
+        let records = HickoryTxtResolver::from_name_server(server)?
+            .txt_records("haku-a._domainkey.example.test")
+            .await?;
+        assert_eq!(records, [[b"v=DKIM1; p=".to_vec()]]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_failed_lookup_keeps_its_cause() -> TestResult {
+        let server = recording_dns(ResponseCode::ServFail, Arc::default()).await?;
+        let failed = HickoryTxtResolver::from_name_server(server)?
+            .txt_records("haku-a._domainkey.example.test")
+            .await;
+        let Err(error) = failed else {
+            return Err("a server failure must fail the lookup".into());
+        };
+        assert!(std::error::Error::source(&error).is_some());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn a_lookup_asks_for_the_absolute_name_and_never_a_search_domain() -> TestResult {
         let asked = Arc::new(Mutex::new(Vec::new()));
-        let server = recording_dns(Arc::clone(&asked)).await?;
+        let server = recording_dns(ResponseCode::NXDomain, Arc::clone(&asked)).await?;
         let mut connection = ConnectionConfig::udp();
         connection.port = server.port();
         let config = ResolverConfig::from_parts(

@@ -18,8 +18,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use haku_auth::dkim::{
-    GeneratedKey, KeyBinding, KeyEncryptionKey, KeyError, RecordRejection, SelectorName,
-    TxtResolver, generate_rsa_2048, record_name, record_value, seal_private_key, verify_record,
+    DnsLookupError, GeneratedKey, KeyBinding, KeyEncryptionKey, KeyError, RecordRejection,
+    SelectorName, TxtResolver, generate_rsa_2048, record_name, record_value, seal_private_key,
+    verify_record,
 };
 use haku_contract::{
     DkimDisposition, DkimDomainMode, DkimDomainResponse, DkimErrorResponse, DkimRequest,
@@ -84,7 +85,7 @@ pub(crate) enum DkimFailure {
     /// The published record does not authorise the staged key.
     DnsRecordRejected(RecordRejection),
     /// The DNS lookup failed, so the record's state is unknown.
-    DnsUnavailable,
+    DnsUnavailable(DnsLookupError),
     /// The instance database failed.
     Database(sqlx::Error),
 }
@@ -102,12 +103,12 @@ impl std::error::Error for DkimFailure {
             Self::Key(cause) => Some(cause),
             Self::KeyTask(cause) => Some(cause),
             Self::Database(cause) => Some(cause),
+            Self::DnsUnavailable(cause) => Some(cause),
             Self::KeyEncryptionKeyMissing
             | Self::Conflict(_)
             | Self::InvalidSelectorName
             | Self::DnsRecordPresent
-            | Self::DnsRecordRejected(_)
-            | Self::DnsUnavailable => None,
+            | Self::DnsRecordRejected(_) => None,
         }
     }
 }
@@ -301,7 +302,7 @@ impl<R: TxtResolver> DkimService<R> {
             .resolver
             .txt_records(&record_name(name.as_str(), domain))
             .await
-            .map_err(|_lookup| DkimFailure::DnsUnavailable)?;
+            .map_err(DkimFailure::DnsUnavailable)?;
         verify_record(&published, &record.public_key_spki_der)
             .map_err(DkimFailure::DnsRecordRejected)?;
         databases
@@ -342,7 +343,7 @@ impl<R: TxtResolver> DkimService<R> {
                 .resolver
                 .txt_records(&record_name(name.as_str(), domain))
                 .await
-                .map_err(|_lookup| DkimFailure::DnsUnavailable)?;
+                .map_err(DkimFailure::DnsUnavailable)?;
             if !published.is_empty() {
                 return Err(DkimFailure::DnsRecordPresent);
             }
@@ -595,7 +596,7 @@ impl DkimFailure {
                     format!("dns_{}", rejection.reason()),
                 );
             }
-            Self::DnsUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "dns_unavailable"),
+            Self::DnsUnavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "dns_unavailable"),
             Self::Key(_) | Self::KeyTask(_) => (StatusCode::INTERNAL_SERVER_ERROR, "key_failure"),
             Self::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "database_failure"),
         };
@@ -609,12 +610,12 @@ fn log_server_failure(failure: &DkimFailure) {
         DkimFailure::Key(cause) => log_key_failure(cause),
         DkimFailure::KeyTask(cause) => log_key_task_failure(cause),
         DkimFailure::Database(cause) => log_database_failure(cause),
+        DkimFailure::DnsUnavailable(cause) => log_dns_failure(cause),
         DkimFailure::KeyEncryptionKeyMissing
         | DkimFailure::Conflict(_)
         | DkimFailure::InvalidSelectorName
         | DkimFailure::DnsRecordPresent
-        | DkimFailure::DnsRecordRejected(_)
-        | DkimFailure::DnsUnavailable => {}
+        | DkimFailure::DnsRecordRejected(_) => {}
     }
 }
 
@@ -624,6 +625,11 @@ fn log_key_failure(cause: &KeyError) {
 
 fn log_key_task_failure(cause: &tokio::task::JoinError) {
     tracing::error!(%cause, "DKIM key generation task failed");
+}
+
+fn log_dns_failure(cause: &DnsLookupError) {
+    // The Debug form includes the resolver's error, which names the DNS failure.
+    tracing::warn!(?cause, "DKIM record lookup failed");
 }
 
 fn log_database_failure(cause: &sqlx::Error) {
@@ -704,10 +710,10 @@ mod tests {
             let answer = match self.records.lock() {
                 Ok(records) => match records.get(name) {
                     Some(Some(entry)) => Ok(entry.clone()),
-                    Some(None) => Err(DnsLookupError),
+                    Some(None) => Err(DnsLookupError::new("the test failed this lookup")),
                     None => Ok(Vec::new()),
                 },
-                Err(_poisoned) => Err(DnsLookupError),
+                Err(_poisoned) => Err(DnsLookupError::new("the record table is poisoned")),
             };
             std::future::ready(answer)
         }
@@ -1367,7 +1373,7 @@ mod tests {
                 moment(NOW),
             )
             .await;
-        assert!(matches!(refused, Err(DkimFailure::DnsUnavailable)));
+        assert!(matches!(refused, Err(DkimFailure::DnsUnavailable(_))));
         Ok(())
     }
 
