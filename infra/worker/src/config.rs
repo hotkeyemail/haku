@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use haku_jobs::test_send::DEFAULT_INSTANCE_CLAIM_LIMIT;
+use haku_jobs::{activation::LoadedConnection, test_send::DEFAULT_INSTANCE_CLAIM_LIMIT};
 use haku_telemetry::logging::Logging;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -196,6 +196,23 @@ impl SendingConfig {
 
     pub(crate) fn connection(&self, name: &str) -> Option<&SendingConnection> {
         self.connections.get(name)
+    }
+
+    /// The connections Sending Activations are verified against, with settings as the catalog shows them.
+    pub(crate) fn loaded_connections(&self) -> BTreeMap<String, LoadedConnection> {
+        self.connections
+            .iter()
+            .map(|(name, connection)| {
+                // Plain structs of strings and numbers always serialize to a JSON object.
+                let settings = serde_json::to_value(&connection.settings)
+                    .expect("a Sending Connection serializes to JSON");
+                let loaded = LoadedConnection {
+                    settings,
+                    password: connection.password.clone(),
+                };
+                (name.clone(), loaded)
+            })
+            .collect()
     }
 
     pub(crate) fn connection_settings(&self) -> BTreeMap<&str, &ConnectionSettings> {

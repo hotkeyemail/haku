@@ -10,6 +10,7 @@ ALTER ROLE worker PASSWORD :'worker_password';
 GRANT SELECT, INSERT, UPDATE ON sending_catalog TO worker;
 GRANT EXECUTE ON FUNCTION public.lock_sending_domain(text) TO compute_reader, worker;
 GRANT SELECT ON sending_catalog, sending_activations, test_send_results TO compute_reader;
+GRANT SELECT ON sending_readiness TO compute_reader;
 GRANT INSERT ON test_send_results, jobs TO compute_reader;
 GRANT SELECT (test_id, instance_id, message_object, completed_at),
       UPDATE (message_object, message_size) ON jobs TO compute_reader;

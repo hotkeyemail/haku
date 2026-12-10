@@ -822,8 +822,10 @@ dependencies = [
 name = "haku-jobs"
 version = "0.1.0"
 dependencies = [
+ "argon2",
  "haku-delivery",
  "haku-telemetry",
+ "secrecy",
  "serde_json",
  "sqlx",
  "thiserror",

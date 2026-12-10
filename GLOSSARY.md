@@ -69,6 +69,10 @@ _Avoid_: Smart host, transport, provider config
 The record of which **Sending Connection** a **Domain** of an **Instance** sends through, changed only by a passing **Test Send**.
 _Avoid_: Active config, current relay
 
+**Sending readiness**:
+Whether a **Domain**'s **Sending Activation** can accept **Submissions** now, as **Worker** last verified its current generation against the loaded **Sending Connection**. It is `ready`, or `not_ready` with the reason.
+_Avoid_: Health, activation status
+
 **Test Send**:
 An **Administrator**'s check that a **Sending Connection** can hand off a **Message** from a **Mail Account** on a **Domain** to one explicit recipient. It is not a **Submission**.
 _Avoid_: Test Submission, probe

@@ -99,6 +99,28 @@ export const sendingActivations = pgTable(
   ],
 );
 
+/**
+ * Readiness of each Sending Activation for its owning Instance. Compute decides Submissions from
+ * it and `sending status` shows it, so the two cannot disagree. A Domain with no row has no
+ * activation.
+ */
+export const sendingReadiness = pgView("sending_readiness").as((query) =>
+  query
+    .select({
+      domain: sendingActivations.domain,
+      instanceId: sendingActivations.instanceId,
+      connectionName: sendingActivations.connectionName,
+      activationGeneration: sendingActivations.activationGeneration,
+      verifiedAt: sendingActivations.verifiedAt,
+      readiness: sql<string>`CASE
+        WHEN ${sendingActivations.verifiedGeneration} IS DISTINCT FROM ${sendingActivations.activationGeneration}
+          OR ${sendingActivations.verifiedStatus} IS NULL THEN 'not_verified'
+        ELSE ${sendingActivations.verifiedStatus}::text
+      END`.as("readiness"),
+    })
+    .from(sendingActivations),
+);
+
 /** Durable results, including the activation generation and candidate the test started from. */
 export const testSendResults = pgTable(
   "test_send_results",

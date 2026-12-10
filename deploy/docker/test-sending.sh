@@ -114,6 +114,34 @@ check_redacted_credentials() {
   done
 }
 
+# Worker verifies each activation when it starts, so a restart with another secret file reports it.
+wait_for_status() {
+  local expected=$1
+  for _ in {1..30}; do
+    if sending_status | grep -q "$expected"; then
+      return 0
+    fi
+    sleep 1
+  done
+  printf 'Sending status never matched %s\n' "$expected" >&2
+  return 1
+}
+
+check_secret_rotation() {
+  local recipient=external-recipient@example.net
+  local secret="$HAKU_SENDING_DIRECTORY/rotating-password"
+  sending_test "$recipient" rotating
+  sending_status | grep -q 'active: rotating.*readiness: ready' || return 1
+
+  printf 'rotated-%s\n' "$(openssl rand -hex 16)" > "$secret"
+  docker compose restart worker
+  wait_for_status 'active: rotating.*readiness: not_ready (secret_mismatch)' || return 1
+
+  cp "$HAKU_SENDING_DIRECTORY/password" "$secret"
+  docker compose restart worker
+  wait_for_status 'active: rotating.*readiness: ready' || return 1
+}
+
 registry_query() {
   docker compose exec -T postgres psql --username=haku --dbname=haku \
     --no-psqlrc --tuples-only --no-align --set=ON_ERROR_STOP=1 --command="$1"

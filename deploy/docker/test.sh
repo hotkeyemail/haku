@@ -67,8 +67,9 @@ openssl x509 -req -sha256 -in "$HAKU_SMTP_FIXTURES/server.csr" -CA "$HAKU_SMTP_F
   -extfile "$HAKU_SMTP_FIXTURES/extensions" -out "$HAKU_SMTP_FIXTURES/server.pem"
 openssl rand -hex 32 > "$HAKU_SMTP_FIXTURES/password"
 cp "$HAKU_SMTP_FIXTURES/password" "$HAKU_SENDING_DIRECTORY/password"
+cp "$HAKU_SMTP_FIXTURES/password" "$HAKU_SENDING_DIRECTORY/rotating-password"
 chmod 755 "$HAKU_SENDING_DIRECTORY"
-chmod 644 "$HAKU_SENDING_DIRECTORY/password"
+chmod 644 "$HAKU_SENDING_DIRECTORY/password" "$HAKU_SENDING_DIRECTORY/rotating-password"
 cat > "$HAKU_SENDING_DIRECTORY/connections.json" <<EOF
 {
   "connections": {
@@ -79,6 +80,10 @@ cat > "$HAKU_SENDING_DIRECTORY/connections.json" <<EOF
     "starttls": {
       "kind": "external_smtp", "host": "smtp-receiver", "port": 2587,
       "tls": "starttls", "username": "fixture@example.net", "password_file": "password"
+    },
+    "rotating": {
+      "kind": "external_smtp", "host": "smtp-receiver", "port": 2587,
+      "tls": "starttls", "username": "fixture@example.net", "password_file": "rotating-password"
     },
     "literal-username": {
       "kind": "external_smtp", "host": "smtp-receiver", "port": 2465,
@@ -106,7 +111,7 @@ sending_status() {
   docker compose run --rm --no-deps migrate bun src/sending.ts status
 }
 
-test "$(sending_status)" = 'example.test  active: none  desired: unknown (worker not reporting)'
+test "$(sending_status)" = 'example.test  active: none  desired: unknown (worker not reporting)  readiness: not_ready (no_activation)'
 source deploy/docker/test-sending.sh
 if outcome=$(sending_test external-recipient@example.net implicit 2>&1); then
   echo "Test Send was accepted before Worker published the catalog" >&2
@@ -121,9 +126,10 @@ for attempt in {1..30}; do
   fi
   sleep 1
 done
-test "$(sending_status)" = 'example.test  active: none  desired: implicit (pending_test)'
+test "$(sending_status)" = 'example.test  active: none  desired: implicit (pending_test)  readiness: not_ready (no_activation)'
 check_sending
 check_interrupted_test
+check_secret_rotation
 echo "Compose setup activated external SMTP over implicit TLS and STARTTLS"
 
 python3 - <<'PYTHON'

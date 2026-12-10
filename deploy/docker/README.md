@@ -173,8 +173,15 @@ docker compose run --rm --no-deps seed bun src/sending.ts test \
 
 Omit `--connection` to use the Domain override or the Instance default. A
 desired connection shows `pending_test` until a Test Send activates it.
-`sending status` shows the active connection and the latest Test Send. A
-failed replacement leaves the current activation in effect.
+`sending status` shows the active connection, its `readiness` and the latest
+Test Send. A failed replacement leaves the current activation in effect.
+
+Worker checks each active connection against its secret file and settings
+when it starts, and again every 30 seconds. A restart that loads a changed
+secret file reports `not_ready (secret_mismatch)`, and a removed connection
+reports `not_ready (missing_connection)`. Until a Test Send passes, a Domain
+reports `not_ready (no_activation)`. `stale (<age>)` means the last check is
+older than `HAKU_SENDING_STALE_SECONDS`.
 
 The test passes when the SMTP provider confirms acceptance after DATA. The
 provider may later reject delivery to the destination or report a bounce.
