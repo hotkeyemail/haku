@@ -4,7 +4,9 @@ use std::{env, net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use haku_auth::dkim::KeyEncryptionKey;
-use haku_contract::{DEFAULT_MAX_MESSAGE_SIZE, DEFAULT_MAX_RETRY_WINDOW_DAYS};
+use haku_contract::{
+    DEFAULT_MAX_MESSAGE_SIZE, DEFAULT_MAX_RETRY_WINDOW_DAYS, MAX_RETRY_WINDOW_DAYS_LIMIT,
+};
 use haku_storage::{RetentionSeconds, SendingLimits};
 use haku_telemetry::logging::Logging;
 use secrecy::{ExposeSecret, SecretString};
@@ -153,19 +155,21 @@ fn sending_retention(
         "HAKU_MAX_RETRY_WINDOW_DAYS",
         retry_window,
         DEFAULT_MAX_RETRY_WINDOW_DAYS,
+        MAX_RETRY_WINDOW_DAYS_LIMIT,
     )?;
     let transit_margin = days(
         "HAKU_DKIM_TRANSIT_MARGIN_DAYS",
         transit_margin,
         DEFAULT_DKIM_TRANSIT_MARGIN_DAYS,
+        u32::MAX,
     )?;
     let retention = (RetentionSeconds::from(retry_window) + RetentionSeconds::from(transit_margin))
         * SECONDS_PER_DAY;
     Ok((retry_window, retention))
 }
 
-/// Reads an optional positive whole number of days.
-fn days(name: &str, value: Option<String>, default: u32) -> Result<u32> {
+/// Reads an optional whole number of days from 1 to `limit`.
+fn days(name: &str, value: Option<String>, default: u32, limit: u32) -> Result<u32> {
     let Some(value) = value else {
         return Ok(default);
     };
@@ -174,8 +178,14 @@ fn days(name: &str, value: Option<String>, default: u32) -> Result<u32> {
         .all(|byte| byte.is_ascii_digit())
         .then(|| value.parse().ok())
         .flatten()
-        .filter(|days| *days > 0)
-        .with_context(|| format!("{name} must be a positive whole number of days"))
+        .filter(|days| (1..=limit).contains(days))
+        .with_context(|| {
+            if limit == u32::MAX {
+                format!("{name} must be a positive whole number of days")
+            } else {
+                format!("{name} must be a whole number of days from 1 to {limit}")
+            }
+        })
 }
 
 /// Reads a calling service's secret: 32 random bytes encoded in hex.
@@ -267,6 +277,17 @@ mod tests {
         assert_eq!(sending_retention(days("2"), None)?, (2, 9 * DAY));
         assert_eq!(sending_retention(None, days("1"))?, (5, 6 * DAY));
         assert_eq!(sending_retention(days("10"), days("20"))?, (10, 30 * DAY));
+        Ok(())
+    }
+
+    #[test]
+    fn the_retry_window_is_bounded_where_the_database_can_still_add_it() -> anyhow::Result<()> {
+        let days = |text: &str| Some(text.to_owned());
+        assert_eq!(sending_retention(days("365"), None)?.0, 365);
+        assert!(
+            sending_retention(days("366"), None)
+                .is_err_and(|error| error.to_string().contains("HAKU_MAX_RETRY_WINDOW_DAYS"))
+        );
         Ok(())
     }
 

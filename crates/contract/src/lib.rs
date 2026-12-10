@@ -221,6 +221,15 @@ pub const DEFAULT_MAX_MESSAGE_SIZE: u64 = 25 * 1024 * 1024;
 /// Every service that reads the setting shares this default, so their retry windows agree.
 pub const DEFAULT_MAX_RETRY_WINDOW_DAYS: u32 = 5;
 
+/// The longest retry window `HAKU_MAX_RETRY_WINDOW_DAYS` may name. Services add the window to
+/// timestamps in PostgreSQL interval arithmetic, which fails (SQLSTATE 22008) beyond its range
+/// at runtime, so a larger value stops the start instead. A year is far past any sensible
+/// retry window and far inside that range.
+pub const MAX_RETRY_WINDOW_DAYS_LIMIT: u32 = 365;
+
+/// The longest wait a `HAKU_RETRY_*_SECONDS` setting may name, one retry window at its limit.
+pub const MAX_RETRY_DELAY_SECONDS_LIMIT: u32 = MAX_RETRY_WINDOW_DAYS_LIMIT * 24 * 60 * 60;
+
 /// Asks whether an address belongs to a mail account in a routed domain.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -10,7 +10,9 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use haku_contract::DEFAULT_MAX_RETRY_WINDOW_DAYS;
+use haku_contract::{
+    DEFAULT_MAX_RETRY_WINDOW_DAYS, MAX_RETRY_DELAY_SECONDS_LIMIT, MAX_RETRY_WINDOW_DAYS_LIMIT,
+};
 use haku_jobs::{
     activation::LoadedConnection, retry::RetryPolicy, test_send::DEFAULT_INSTANCE_CLAIM_LIMIT,
 };
@@ -97,7 +99,7 @@ impl Config {
 /// Reads the optional retry settings. The window is the variable Compute reads for DKIM
 /// retention, so the two cannot drift.
 fn retry_policy(setting: impl Fn(&str) -> Result<Option<String>>) -> Result<RetryPolicy> {
-    let positive = |name: &str| -> Result<Option<u32>> {
+    let positive = |name: &str, limit: u32, unit: &str| -> Result<Option<u32>> {
         setting(name)?
             .map(|value| {
                 value
@@ -105,17 +107,24 @@ fn retry_policy(setting: impl Fn(&str) -> Result<Option<String>>) -> Result<Retr
                     .all(|byte| byte.is_ascii_digit())
                     .then(|| value.parse().ok())
                     .flatten()
-                    .filter(|number| *number > 0)
-                    .with_context(|| format!("{name} must be a positive whole number"))
+                    .filter(|number| (1..=limit).contains(number))
+                    .with_context(|| {
+                        format!("{name} must be a whole number of {unit} from 1 to {limit}")
+                    })
             })
             .transpose()
     };
     let seconds = |name: &str, default: Duration| -> Result<Duration> {
-        Ok(positive(name)?.map_or(default, |seconds| Duration::from_secs(seconds.into())))
+        Ok(positive(name, MAX_RETRY_DELAY_SECONDS_LIMIT, "seconds")?
+            .map_or(default, |seconds| Duration::from_secs(seconds.into())))
     };
     let defaults = RetryPolicy::default();
-    let window_days =
-        positive("HAKU_MAX_RETRY_WINDOW_DAYS")?.unwrap_or(DEFAULT_MAX_RETRY_WINDOW_DAYS);
+    let window_days = positive(
+        "HAKU_MAX_RETRY_WINDOW_DAYS",
+        MAX_RETRY_WINDOW_DAYS_LIMIT,
+        "days",
+    )?
+    .unwrap_or(DEFAULT_MAX_RETRY_WINDOW_DAYS);
     let policy = RetryPolicy {
         first_delay: seconds("HAKU_RETRY_FIRST_DELAY_SECONDS", defaults.first_delay)?,
         max_delay: seconds("HAKU_RETRY_MAX_DELAY_SECONDS", defaults.max_delay)?,
@@ -395,6 +404,18 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_accepted_retry_settings_are_the_limits() -> anyhow::Result<()> {
+        let policy = read(&[
+            ("HAKU_RETRY_FIRST_DELAY_SECONDS", "31536000"),
+            ("HAKU_RETRY_MAX_DELAY_SECONDS", "31536000"),
+            ("HAKU_MAX_RETRY_WINDOW_DAYS", "365"),
+        ])?;
+        assert_eq!(policy.window, Duration::from_hours(24 * 365));
+        assert_eq!(policy.first_delay, Duration::from_hours(24 * 365));
+        Ok(())
+    }
+
+    #[test]
     fn an_unusable_retry_setting_stops_the_start_and_is_named() {
         for (name, value) in [
             ("HAKU_RETRY_FIRST_DELAY_SECONDS", "0"),
@@ -403,6 +424,9 @@ mod tests {
             ("HAKU_RETRY_MAX_DELAY_SECONDS", "60"),
             ("HAKU_RETRY_SATURATION_DELAY_SECONDS", "-1"),
             ("HAKU_MAX_RETRY_WINDOW_DAYS", "+5"),
+            ("HAKU_MAX_RETRY_WINDOW_DAYS", "366"),
+            ("HAKU_RETRY_FIRST_DELAY_SECONDS", "31536001"),
+            ("HAKU_RETRY_SATURATION_DELAY_SECONDS", "4294967295"),
         ] {
             assert!(
                 read(&[(name, value)]).is_err_and(|error| error.to_string().contains(name)),

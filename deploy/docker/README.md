@@ -75,7 +75,7 @@ Each command prints the domain's state after the change.
 `status` says `keep_published` for a replaced selector until the longest retry
 window plus a transit margin have passed, and `safe_to_remove` afterwards. Both
 are optional whole numbers of days in `.env`: `HAKU_MAX_RETRY_WINDOW_DAYS`
-(5 by default) and `HAKU_DKIM_TRANSIT_MARGIN_DAYS` (7 by default). Compute does
+(5 by default, at most 365) and `HAKU_DKIM_TRANSIT_MARGIN_DAYS` (7 by default). Compute does
 not start with any other value. A change applies to selectors replaced after it.
 
 ## Retries
@@ -84,7 +84,9 @@ Worker retries mail that a provider has not accepted: first after 30 minutes,
 then twice as long each time up to 4 hours, for `HAKU_MAX_RETRY_WINDOW_DAYS`
 after submission. Set `HAKU_RETRY_FIRST_DELAY_SECONDS`,
 `HAKU_RETRY_MAX_DELAY_SECONDS` or `HAKU_RETRY_SATURATION_DELAY_SECONDS` in
-`.env` to change the waits. [Retries and recipient outcomes](../../docs/architecture.md#retries-and-recipient-outcomes)
+`.env` to change the waits, each a whole number of seconds from 1 to 31536000
+(one year). `HAKU_MAX_RETRY_WINDOW_DAYS` is 1 to 365 days; Worker and Compute
+do not start with a value outside it. [Retries and recipient outcomes](../../docs/architecture.md#retries-and-recipient-outcomes)
 describes the rules.
 
 ## Test
