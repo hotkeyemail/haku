@@ -11,7 +11,10 @@ use haku_jobs::{
     progress::RecipientProgress,
     retry::RetryPolicy,
     submission::{AttemptOutcome, Checkpointed, DeliveryClaim, DeliveryQueue},
-    test_send::{CredentialFingerprint, DEFAULT_INSTANCE_CLAIM_LIMIT, TestClaim, TestQueue},
+    test_send::{
+        CredentialFingerprint, DEFAULT_INSTANCE_CLAIM_LIMIT, JobRegistryError, TestClaim,
+        TestOutcome, TestQueue,
+    },
 };
 use haku_telemetry::redact::ReplyStage;
 use sqlx::{
@@ -52,15 +55,15 @@ async fn a_takeover_before_the_handoff_record_adds_no_uncertainty() -> Result<()
     assert_eq!(fixture.progress(job).await?, [None]);
     assert_eq!(fixture.queue(worker).due_updates().await?, []);
 
+    // Recovery makes the Job immediately available, even to the same Worker.
+    let retry = fixture.claim(worker).await?;
+    assert_eq!(retry.generation, old.generation + 2);
+    assert_eq!(retry.recipients, ["one@example.net"]);
     assert!(!old_queue.renew(&old).await?);
     assert!(!old_queue.record_handoff(&old, &[0]).await?);
-    assert!(old_queue.checkpoint(&old, &accepted(1)).await?.is_none());
+    assert!(old_queue.checkpoint(&old, &failed()).await?.is_none());
     assert_eq!(fixture.progress(job).await?, [None]);
-
-    // Nothing may have reached the recipient, so there is no reason to wait.
-    let retry = fixture.claim(Uuid::new_v4()).await?;
-    assert!(retry.generation > old.generation + 1);
-    assert_eq!(retry.recipients, ["one@example.net"]);
+    assert!(old_queue.record_handoff(&retry, &[0]).await?);
     fixture.cleanup().await
 }
 
@@ -219,6 +222,41 @@ async fn a_takeover_after_the_retry_window_ends_the_job_unconfirmed() -> Result<
 }
 
 #[tokio::test]
+async fn a_takeover_without_handoff_after_the_retry_window_exhausts_retries() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let job = fixture.submission(&["one@example.net"]).await?;
+    let worker = Uuid::new_v4();
+    let claim = fixture.claim(worker).await?;
+    fixture.expire_claim(job).await?;
+
+    let past_window = SystemTime::now() + RetryPolicy::default().window + MINUTE;
+    let queue = fixture.queue(worker).at(past_window);
+    assert!(queue.checkpoint(&claim, &failed()).await?.is_none());
+    let recovered = queue.recover().await?;
+    let Some(Checkpointed::Completed(completion)) = recovered.first().map(|job| &job.saved) else {
+        return Err(format!("the Job did not complete: {recovered:?}").into());
+    };
+    assert_eq!((completion.unconfirmed, completion.retry_exhausted), (0, 1));
+    let updates = queue.due_updates().await?;
+    let [update] = updates.as_slice() else {
+        return Err(format!("completion did not queue a status update: {updates:?}").into());
+    };
+    assert_eq!(update.submission_id, job.into());
+    assert_eq!(
+        update.recipients[0].delivery.outcome,
+        Outcome::RetryExhausted
+    );
+    let generation: i64 = sqlx::query_scalar("SELECT claim_generation FROM jobs WHERE job_id = $1")
+        .bind(job)
+        .fetch_one(&fixture.registry)
+        .await?;
+    assert_eq!(generation, claim.generation + 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn a_live_claim_is_not_taken_over_and_a_renewal_keeps_it_live() -> Result<()> {
     let Some(fixture) = Fixture::new().await? else {
         return Ok(());
@@ -244,6 +282,22 @@ async fn a_live_claim_is_not_taken_over_and_a_renewal_keeps_it_live() -> Result<
     assert!(fixture.queue(worker).record_handoff(&claim, &[0]).await?);
     fixture.expire_claim(job).await?;
     assert!(!fixture.queue(worker).renew(&claim).await?);
+    let cancelled =
+        AttemptOutcome::Recipients(vec![RecipientOutcome::Temporary(DeliveryFailure {
+            stage: ReplyStage::Data,
+            reason: DeliveryReason::Cancelled,
+            smtp_code: None,
+            enhanced_status: None,
+            smtp_reply_summary: None,
+        })]);
+    // The adapter can still cancel between permission and sending the terminator.
+    assert!(
+        fixture
+            .queue(worker)
+            .checkpoint(&claim, &cancelled)
+            .await?
+            .is_none()
+    );
     assert!(matches!(
         fixture
             .queue(worker)
@@ -276,6 +330,13 @@ async fn expiry_during_a_row_lock_wait_rejects_submission_writes() -> Result<()>
             .behind_a_row_lock(job, expires, queue.record_handoff(&claim, &[0]))
             .await??;
         assert_eq!(recorded, !expires, "possible handoff");
+
+        let job = fixture.submission(&["one@example.net"]).await?;
+        let claim = fixture.claim(worker).await?;
+        let saved = fixture
+            .behind_a_row_lock(job, expires, queue.checkpoint(&claim, &failed()))
+            .await??;
+        assert_eq!(saved.is_some(), !expires, "pre-handoff checkpoint");
     }
     fixture.cleanup().await
 }
@@ -314,7 +375,71 @@ async fn expiry_during_a_row_lock_wait_rejects_test_send_writes() -> Result<()> 
             .behind_a_row_lock(claim.job_id, expires, queue.record_handoff(&claim, &[0]))
             .await??;
         assert_eq!(recorded, !expires, "possible handoff");
+
+        let claim = fixture.claimed_test(&queue).await?;
+        let outcome = TestOutcome::Failed {
+            stage: ReplyStage::Connect,
+            reason: "timeout",
+        };
+        let saved = fixture
+            .behind_a_row_lock(claim.job_id, expires, queue.checkpoint(&claim, outcome))
+            .await??;
+        assert_eq!(saved, !expires, "pre-handoff checkpoint");
     }
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn an_expired_claim_frees_capacity_before_recovery() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let worker = Uuid::new_v4();
+    let delivery = fixture.queue(worker);
+    let tests = TestQueue::new(&fixture.registry, worker, DEFAULT_INSTANCE_CLAIM_LIMIT);
+    for _ in 0..DEFAULT_INSTANCE_CLAIM_LIMIT.get() {
+        fixture.submission(&["one@example.net"]).await?;
+        fixture.claim(worker).await?;
+    }
+    let test = fixture.test_send().await?;
+    assert!(tests.claim().await?.is_none());
+    let expired: Uuid = sqlx::query_scalar("SELECT job_id FROM jobs WHERE claimed_by = $1 LIMIT 1")
+        .bind(worker)
+        .fetch_one(&fixture.registry)
+        .await?;
+    fixture.expire_claim(expired).await?;
+    assert_eq!(
+        tests
+            .claim()
+            .await?
+            .ok_or("the expired claim held capacity")?
+            .job_id,
+        test
+    );
+    let recovered = delivery.recover().await?;
+    assert_eq!(recovered.first().map(|job| job.job_id), Some(expired));
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn a_renewal_holds_the_instance_lock_before_waiting_for_the_job() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let worker = Uuid::new_v4();
+    let delivery = fixture.queue(worker);
+    let tests = TestQueue::new(&fixture.registry, worker, DEFAULT_INSTANCE_CLAIM_LIMIT);
+    let test = fixture.claimed_test(&tests).await?;
+    fixture.submission(&["one@example.net"]).await?;
+    let claim = fixture.claim(worker).await?;
+    fixture.submission(&["two@example.net"]).await?;
+    fixture
+        .assert_allocator_excluded(test.job_id, tests.renew(&test), &delivery)
+        .await?;
+    fixture
+        .assert_allocator_excluded(claim.job_id, delivery.renew(&claim), &delivery)
+        .await?;
+    assert!(delivery.claim().await?.is_some());
     fixture.cleanup().await
 }
 
@@ -367,6 +492,13 @@ async fn concurrent_allocation_never_exceeds_the_instance_claim_limit() -> Resul
             .await?;
     }
     fixture.cleanup().await
+}
+
+fn failed() -> AttemptOutcome {
+    AttemptOutcome::Failed {
+        stage: ReplyStage::Connect,
+        reason: "timeout",
+    }
 }
 
 fn accepted(recipients: usize) -> AttemptOutcome {
@@ -521,6 +653,51 @@ impl Fixture {
         Ok(())
     }
 
+    async fn assert_allocator_excluded(
+        &self,
+        job: Uuid,
+        renew: impl Future<Output = std::result::Result<bool, JobRegistryError>>,
+        allocator: &DeliveryQueue<'_>,
+    ) -> Result<()> {
+        let mut holder = self.registry.begin().await?;
+        sqlx::query("SELECT job_id FROM jobs WHERE job_id = $1 FOR UPDATE")
+            .bind(job)
+            .execute(&mut *holder)
+            .await?;
+        let allocate = async {
+            self.wait_for_lock_while_live(job).await?;
+            let allocated = allocator.claim().await?;
+            holder.rollback().await?;
+            Result::Ok(allocated)
+        };
+        let (renewed, allocated) = tokio::join!(renew, tokio::time::timeout(MINUTE, allocate));
+        assert!(
+            allocated??.is_none(),
+            "allocated while renewal held the Instance lock"
+        );
+        assert!(renewed?);
+        Ok(())
+    }
+
+    async fn wait_for_lock_while_live(&self, job: Uuid) -> Result<()> {
+        loop {
+            let waiting_while_live: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                                WHERE application_name = $1 AND wait_event_type = 'Lock')
+                        AND claim_expires_at > clock_timestamp()
+                 FROM jobs WHERE job_id = $2",
+            )
+            .bind(&self.schema)
+            .bind(job)
+            .fetch_one(&self.registry)
+            .await?;
+            if waiting_while_live {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     /// Runs `write` while another transaction holds the Job's row, and releases the row only
     /// once the write is waiting for it, after the claim expired if `expires`.
     async fn behind_a_row_lock<T>(
@@ -538,22 +715,7 @@ impl Fixture {
             .execute(&mut *holder)
             .await?;
         let release = async {
-            loop {
-                let waiting_while_live: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                                    WHERE application_name = $1 AND wait_event_type = 'Lock')
-                            AND claim_expires_at > clock_timestamp()
-                     FROM jobs WHERE job_id = $2",
-                )
-                .bind(&self.schema)
-                .bind(job)
-                .fetch_one(&self.registry)
-                .await?;
-                if waiting_while_live {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+            self.wait_for_lock_while_live(job).await?;
             if expires {
                 tokio::time::sleep(Duration::from_secs(remaining)).await;
             }

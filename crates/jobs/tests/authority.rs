@@ -138,3 +138,39 @@ async fn the_handoff_needs_authority_before_and_after_it_is_recorded() {
     assert!(live.authorize_handoff(async { true }).await);
     assert!(live.crossed_handoff());
 }
+
+#[tokio::test(start_paused = true)]
+async fn hold_awaits_work_that_ignores_cancellation_without_renewing_again() {
+    let start = Instant::now();
+    let authority = ClaimAuthority::new(start);
+    let requested = RefCell::new(Vec::new());
+    let finished = authority
+        .hold(
+            || {
+                requested.borrow_mut().push(start.elapsed().as_secs());
+                reply(Answer::Rejected)
+            },
+            async {
+                sleep(120 * SECOND).await;
+                assert!(authority.cancellation().is_cancelled());
+                assert!(!authority.has_authority());
+                start.elapsed()
+            },
+        )
+        .await;
+    assert_eq!(finished, 120 * SECOND);
+    assert_eq!(requested.into_inner(), [30]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pre_handoff_checkpoint_cannot_wait_past_the_local_deadline() {
+    let authority = ClaimAuthority::new(Instant::now());
+    let result = authority
+        .checkpoint_while_live(async {
+            sleep(120 * SECOND).await;
+            true
+        })
+        .await;
+    assert_eq!(result, None);
+    assert!(!authority.has_authority());
+}

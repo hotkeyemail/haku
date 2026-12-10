@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, fmt, num::NonZeroU32};
 
-use haku_delivery::{DeliveryFailure, RecipientOutcome};
+use haku_delivery::{DeliveryFailure, DeliveryReason, RecipientOutcome};
 use haku_telemetry::redact::ReplyStage;
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
@@ -121,6 +121,20 @@ pub enum TestOutcome {
 }
 
 impl TestOutcome {
+    /// Whether the adapter returned a result from after the handoff boundary.
+    #[must_use]
+    pub fn has_handoff_result(&self) -> bool {
+        match self {
+            Self::Passed(_) => true,
+            Self::DeliveryFailed { failure, uncertain } => {
+                *uncertain
+                    || (failure.stage == ReplyStage::FinalReply
+                        && failure.reason == DeliveryReason::Rejected)
+            }
+            Self::Failed { .. } | Self::Interrupted => false,
+        }
+    }
+
     /// Translates the adapter's classification, retaining any ambiguity and redacted diagnostic.
     #[must_use]
     pub fn from_delivery(outcome: RecipientOutcome, fingerprint: CredentialFingerprint) -> Self {
@@ -152,7 +166,7 @@ pub enum StartOutcome {
 }
 
 impl StartOutcome {
-    /// The result to checkpoint when the attempt must not run.
+    /// The reason the attempt must stop, if it could not start.
     #[must_use]
     pub fn refusal(self) -> Option<TestOutcome> {
         match self {
@@ -280,7 +294,8 @@ impl<'a> TestQueue<'a> {
 
     /// Saves the terminal result, optionally activates the connection and closes the claim.
     ///
-    /// A final reply can be checkpointed by the same generation even after expiry. Repeating a
+    /// A recorded handoff result can be checkpointed by the same generation after expiry.
+    /// Other results require a live claim, and recovery saves interruptions. Repeating a
     /// checkpoint after a lost commit reply returns true if the first checkpoint committed.
     ///
     /// # Errors
@@ -296,6 +311,17 @@ impl<'a> TestQueue<'a> {
             tx.rollback().await?;
             return Ok(self.checkpointed(claim).await?);
         };
+        if !(handoff_recorded && outcome.has_handoff_result()) {
+            let live: bool = sqlx::query_scalar(
+                "SELECT claim_expires_at > clock_timestamp() FROM jobs WHERE job_id = $1",
+            )
+            .bind(claim.job_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !live {
+                return Ok(false);
+            }
+        }
         let result = match outcome {
             TestOutcome::Passed(fingerprint) if handoff_recorded => {
                 let reason = self.activate(&mut tx, claim, &fingerprint).await?;
@@ -320,12 +346,7 @@ impl<'a> TestQueue<'a> {
                 reason: Some(reason.to_owned()),
                 ..Checkpoint::default()
             },
-            TestOutcome::Interrupted => Checkpoint {
-                state: "interrupted",
-                reason: Some("claim_lost".to_owned()),
-                uncertain: handoff_recorded,
-                ..Checkpoint::default()
-            },
+            TestOutcome::Interrupted => return Ok(false),
         };
         result.save(&mut tx, claim.test_id).await?;
         sqlx::query(

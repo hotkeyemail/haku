@@ -3,7 +3,9 @@
 use sqlx::{Postgres, Row, Transaction, types::Json};
 use uuid::Uuid;
 
-use crate::claims::{BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, reserve};
+use crate::claims::{
+    BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, lock_renewal, reserve,
+};
 
 use super::{JobRegistryError, RECOVERY_BATCH, RecoveredTest, TestClaim, TestQueue};
 
@@ -105,6 +107,7 @@ impl TestQueue<'_> {
     /// Returns a PostgreSQL error when the renewal cannot be confirmed.
     pub async fn renew(&self, claim: &TestClaim) -> Result<bool, JobRegistryError> {
         let mut tx = self.registry.begin().await?;
+        lock_renewal(&mut tx, claim.instance_id).await?;
         if self.lock_claim(&mut tx, claim).await?.is_none() {
             return Ok(false);
         }

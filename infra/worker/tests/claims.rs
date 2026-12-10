@@ -8,9 +8,9 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, types::Json};
 use tempfile::TempDir;
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
+    io::{AsyncBufReadExt, BufReader, Lines},
     net::TcpListener,
-    process::Command,
+    process::{ChildStdout, Command},
 };
 use uuid::Uuid;
 
@@ -30,6 +30,14 @@ async fn worker_takes_over_an_expired_claim_and_stops_a_delivery_it_lost() -> Re
         return Ok(());
     };
     let registry = PgPool::connect(&registry_url).await?;
+    let instance = Uuid::new_v4();
+    let result = tokio::spawn(exercise_worker(registry.clone(), worker_url, instance)).await;
+    let cleanup = delete_instance(&registry, instance).await;
+    result??;
+    cleanup
+}
+
+async fn exercise_worker(registry: PgPool, worker_url: String, instance: Uuid) -> Result<()> {
     // Accepts the connection and then says nothing, so the delivery waits before any handoff.
     let server = TcpListener::bind("127.0.0.1:0").await?;
     let port = server.local_addr()?.port();
@@ -41,7 +49,6 @@ async fn worker_takes_over_an_expired_claim_and_stops_a_delivery_it_lost() -> Re
     });
 
     let domain = format!("claims-{}.example.test", Uuid::new_v4().simple());
-    let instance = Uuid::new_v4();
     insert_activation(&registry, &domain, instance, port).await?;
     let directory = TempDir::new()?;
     write_configuration(&directory, port)?;
@@ -67,35 +74,34 @@ async fn worker_takes_over_an_expired_claim_and_stops_a_delivery_it_lost() -> Re
         .env("RUST_LOG", "info")
         .stdout(Stdio::piped())
         .spawn()?;
-    let mut log = BufReader::new(child.stdout.take().context("Worker has no stdout")?).lines();
-    let mut next_event = async |name: &str, job: Uuid| -> Result<Value> {
-        let found = async {
-            while let Some(line) = log.next_line().await? {
-                let event: Value = serde_json::from_str(&line)?;
-                if event["event"] == name && event["span"]["job_id"] == job.to_string() {
-                    return Ok(event);
-                }
-            }
-            anyhow::bail!("Worker stopped before logging {name}")
-        };
-        // The first renewal comes 30 seconds after the claim.
-        tokio::time::timeout(Duration::from_secs(60), found)
-            .await
-            .with_context(|| format!("Worker did not log {name}"))?
-    };
+    let stdout = child.stdout.take().context("Worker has no stdout")?;
+    let checked = check_worker(&registry, instance, interrupted, stalled, stdout).await;
+    let stopped = child.kill().await;
+    checked?;
+    stopped?;
+    Ok(())
+}
 
-    let takeover = next_event("job.takeover_recovered", interrupted).await?;
+async fn check_worker(
+    registry: &PgPool,
+    instance: Uuid,
+    interrupted: Uuid,
+    stalled: Uuid,
+    stdout: ChildStdout,
+) -> Result<()> {
+    let mut log = BufReader::new(stdout).lines();
+    let takeover = next_event(&mut log, "job.takeover_recovered", interrupted).await?;
     assert_eq!(takeover["added_uncertainty"], true);
     assert_eq!(takeover["span"]["claim_generation"], 1);
     assert_eq!(takeover["span"]["instance_id"], instance.to_string());
 
-    next_event("job.claimed", stalled).await?;
+    next_event(&mut log, "job.claimed", stalled).await?;
     // Another Worker takes the Job, which only the next renewal can tell this one.
     sqlx::query("UPDATE jobs SET claim_generation = claim_generation + 1 WHERE job_id = $1")
         .bind(stalled)
-        .execute(&registry)
+        .execute(registry)
         .await?;
-    let lost = next_event("job.claim_lost", stalled).await?;
+    let lost = next_event(&mut log, "job.claim_lost", stalled).await?;
     assert_eq!(lost["stopped_before_handoff"], true);
     assert!(
         lost["stage"] == "connect" || lost["stage"] == "tls",
@@ -107,13 +113,30 @@ async fn worker_takes_over_an_expired_claim_and_stops_a_delivery_it_lost() -> Re
          FROM jobs WHERE job_id = $1",
     )
     .bind(stalled)
-    .fetch_one(&registry)
+    .fetch_one(registry)
     .await?;
     assert!(untouched);
-    child.kill().await?;
-
-    delete_instance(&registry, instance).await?;
     Ok(())
+}
+
+async fn next_event(
+    log: &mut Lines<BufReader<ChildStdout>>,
+    name: &str,
+    job: Uuid,
+) -> Result<Value> {
+    let found = async {
+        while let Some(line) = log.next_line().await? {
+            let event: Value = serde_json::from_str(&line)?;
+            if event["event"] == name && event["span"]["job_id"] == job.to_string() {
+                return Ok(event);
+            }
+        }
+        anyhow::bail!("Worker stopped before logging {name}")
+    };
+    // The first renewal comes 30 seconds after the claim.
+    tokio::time::timeout(Duration::from_secs(60), found)
+        .await
+        .with_context(|| format!("Worker did not log {name}"))?
 }
 
 /// Leaves the Job as a Worker that stopped while the Message might have been leaving.
@@ -134,6 +157,7 @@ async fn interrupt_after_handoff_record(registry: &PgPool, job_id: Uuid) -> Resu
 async fn delete_instance(registry: &PgPool, instance: Uuid) -> Result<()> {
     for statement in [
         "DELETE FROM jobs WHERE instance_id = $1",
+        "DELETE FROM completed_jobs WHERE instance_id = $1",
         "DELETE FROM sending_activations WHERE instance_id = $1",
         "DELETE FROM domains WHERE instance_id = $1",
         "DELETE FROM instances WHERE id = $1",

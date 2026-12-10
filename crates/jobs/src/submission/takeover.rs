@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{
     Checkpointed, DeliveryQueue,
-    checkpoint::{DeliveryState, PossibleHandoff},
+    checkpoint::{DeliveryState, PossibleHandoff, Release},
     lock_publication,
 };
 use crate::{
@@ -122,10 +122,6 @@ impl DeliveryQueue<'_> {
             }
             state.failed_attempts = state.failed_attempts.saturating_add(1);
         }
-        sqlx::query("UPDATE jobs SET claim_generation = claim_generation + 1 WHERE job_id = $1")
-            .bind(job_id)
-            .execute(&mut *tx)
-            .await?;
         let attempt_id = handoff.map(|handoff| handoff.attempt_id);
         let remaining = Duration::from_micros(u64::try_from(window_end - now).unwrap_or(0));
         if remaining.is_zero() {
@@ -133,15 +129,25 @@ impl DeliveryQueue<'_> {
         }
         let update = state.pending_update(&previous);
         let saved = if state.eligible().is_empty() {
-            Checkpointed::Completed(self.complete(&mut tx, job_id, None, state, update).await?)
+            Checkpointed::Completed(
+                self.complete(&mut tx, job_id, Release::Takeover, state, update)
+                    .await?,
+            )
         } else {
             let delay = attempt_id.map_or(Duration::ZERO, |_| {
                 self.policy.delay_after(state.failed_attempts)
             });
             let delay = delay.min(remaining);
             Checkpointed::Scheduled(
-                self.schedule(&mut tx, (job_id, None), state, update, now, delay)
-                    .await?,
+                self.schedule(
+                    &mut tx,
+                    (job_id, Release::Takeover),
+                    state,
+                    update,
+                    now,
+                    delay,
+                )
+                .await?,
             )
         };
         tx.commit().await?;

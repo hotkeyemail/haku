@@ -100,14 +100,29 @@ impl SubmissionDelivery {
                     self.deliver(queue, sending, &claim, &authority),
                 )
                 .await;
-            log_attempt(&claim, &outcome);
+            let crossed_handoff = authority.crossed_handoff() && outcome.has_handoff_result();
             let lost = !authority.has_authority();
-            let stage = lost_stage(&authority, &claim, &outcome);
             if lost {
-                log_claim_lost(&stage, !authority.crossed_handoff());
+                log_claim_lost(
+                    &lost_stage(crossed_handoff, &claim, &outcome),
+                    !crossed_handoff,
+                );
+                if !crossed_handoff {
+                    return;
+                }
             }
-            if !checkpoint(queue, &claim, &outcome).await && !lost {
-                log_claim_lost(&stage, !authority.crossed_handoff());
+            log_attempt(&claim, &outcome);
+            let save = checkpoint(queue, &claim, &outcome);
+            let saved = if crossed_handoff {
+                save.await
+            } else {
+                authority.checkpoint_while_live(save).await == Some(true)
+            };
+            if !saved && !lost {
+                log_claim_lost(
+                    &lost_stage(crossed_handoff, &claim, &outcome),
+                    !crossed_handoff,
+                );
             }
         }
         .instrument(span)
@@ -121,9 +136,13 @@ impl SubmissionDelivery {
         claim: &DeliveryClaim,
         authority: &ClaimAuthority,
     ) -> AttemptOutcome {
-        let connection = match self.batch_connection(queue, claim).await {
-            Ok(connection) => connection,
-            Err(reason) => return AttemptOutcome::DeferredNotReady { reason },
+        let connection = tokio::select! {
+            biased;
+            () = authority.cancellation().cancelled() => return failed(ReplyStage::Connect, "claim_lost"),
+            result = self.batch_connection(queue, claim) => match result {
+                Ok(connection) => connection,
+                Err(reason) => return AttemptOutcome::DeferredNotReady { reason },
+            },
         };
         let Some(connection) = sending.connection(&connection) else {
             return AttemptOutcome::DeferredNotReady {
@@ -244,12 +263,8 @@ async fn renew(queue: &DeliveryQueue<'_>, claim: &DeliveryClaim) -> Result<bool,
 }
 
 /// Where the exchange stood when authority was lost.
-fn lost_stage(
-    authority: &ClaimAuthority,
-    claim: &DeliveryClaim,
-    outcome: &AttemptOutcome,
-) -> String {
-    if authority.crossed_handoff() {
+fn lost_stage(crossed_handoff: bool, claim: &DeliveryClaim, outcome: &AttemptOutcome) -> String {
+    if crossed_handoff {
         return stage_name(ReplyStage::FinalReply).to_owned();
     }
     let diagnostics: Vec<_> = claim
@@ -476,3 +491,6 @@ fn log_scheduled(deferral: Option<&str>, reason: Option<&str>, retry: &Retry) {
         "deferred Submission delivery"
     );
 }
+
+#[cfg(test)]
+mod tests;

@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::{
     claims::{
-        BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, now_sql, owns_domain,
-        reserve, window_end_sql,
+        BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, lock_renewal, now_sql,
+        owns_domain, reserve, window_end_sql,
     },
     progress::RecipientProgress,
     retry::RetryPolicy,
@@ -245,6 +245,7 @@ impl<'a> DeliveryQueue<'a> {
     /// Returns a PostgreSQL error when the renewal cannot be confirmed.
     pub async fn renew(&self, claim: &DeliveryClaim) -> Result<bool, JobRegistryError> {
         let mut tx = self.registry.begin().await?;
+        lock_renewal(&mut tx, claim.instance_id).await?;
         if !self.lock_claim(&mut tx, claim).await? {
             return Ok(false);
         }

@@ -7,7 +7,7 @@ use argon2::{Argon2, PasswordHasher};
 use haku_contract::{RELEASE_TEST_SEND_PATH, TEST_SEND_DIRECTORY, TestSendId};
 use haku_core::email_address::EmailAddress;
 use haku_delivery::{
-    BatchOutcome, DeliveryAdapter, DeliveryBatch, DeliveryReason, RecipientOutcome,
+    BatchOutcome, DeliveryAdapter, DeliveryBatch, RecipientOutcome,
     external_smtp::{ExternalSmtp, SmtpCredentials},
 };
 use haku_jobs::{
@@ -200,18 +200,23 @@ impl Worker {
                     self.deliver(&queue, &claim, &authority),
                 )
                 .await;
-            let lost = !authority.has_authority();
-            let stage = lost_stage(&authority, &outcome);
+            let crossed_handoff = authority.crossed_handoff() && outcome.has_handoff_result();
+            let lost = !authority.has_authority() || matches!(&outcome, TestOutcome::Interrupted);
+            let stage = lost_stage(crossed_handoff, &outcome);
             if lost {
-                log_claim_lost(stage, !authority.crossed_handoff());
+                log_claim_lost(stage, !crossed_handoff);
+                if !crossed_handoff {
+                    return;
+                }
             }
-            let outcome = if lost && !settled_after_handoff(&outcome) {
-                TestOutcome::Interrupted
+            let save = checkpoint(&queue, &claim, outcome);
+            let saved = if crossed_handoff {
+                save.await
             } else {
-                outcome
+                authority.checkpoint_while_live(save).await == Some(true)
             };
-            if !checkpoint(&queue, &claim, outcome).await && !lost {
-                log_claim_lost(stage, !authority.crossed_handoff());
+            if !saved && !lost {
+                log_claim_lost(stage, !crossed_handoff);
             }
         }
         .instrument(span)
@@ -245,20 +250,14 @@ impl Worker {
         if claim.settings != settings {
             return failed(ReplyStage::Connect, "settings_mismatch");
         }
-        let Ok(fingerprint) = fingerprint(password.clone(), settings).await else {
-            return failed(ReplyStage::Connect, "fingerprint_failed");
+        let fingerprint = tokio::select! {
+            biased;
+            () = authority.cancellation().cancelled() => return TestOutcome::Interrupted,
+            result = start_claim(queue, claim, authority, password.clone(), settings) => match result {
+                Ok(fingerprint) => fingerprint,
+                Err(outcome) => return outcome,
+            },
         };
-        match queue.start(claim, &fingerprint).await {
-            Ok(started) => {
-                if let Some(refusal) = started.refusal() {
-                    return refusal;
-                }
-            }
-            Err(error) => {
-                report_registry_error("sending.test_start_failed", &error);
-                return failed(ReplyStage::Connect, "registry_unavailable");
-            }
-        }
         let credentials =
             SmtpCredentials::new(SecretString::from(username.clone()), password.clone());
         let adapter = tokio::select! {
@@ -386,8 +385,8 @@ async fn record_handoff(queue: &TestQueue<'_>, claim: &TestClaim, recipients: &[
 }
 
 /// Where the exchange stood when authority was lost.
-fn lost_stage(authority: &ClaimAuthority, outcome: &TestOutcome) -> &'static str {
-    if authority.crossed_handoff() {
+fn lost_stage(crossed_handoff: bool, outcome: &TestOutcome) -> &'static str {
+    if crossed_handoff {
         return stage_name(ReplyStage::FinalReply);
     }
     stage_name(match outcome {
@@ -437,6 +436,32 @@ impl TestEnvelope {
     }
 }
 
+async fn start_claim(
+    queue: &TestQueue<'_>,
+    claim: &TestClaim,
+    authority: &ClaimAuthority,
+    password: SecretString,
+    settings: serde_json::Value,
+) -> Result<CredentialFingerprint, TestOutcome> {
+    if !authority.has_authority() {
+        return Err(TestOutcome::Interrupted);
+    }
+    let fingerprint = fingerprint(password, settings)
+        .await
+        .map_err(|_error| failed(ReplyStage::Connect, "fingerprint_failed"))?;
+    if !authority.has_authority() {
+        return Err(TestOutcome::Interrupted);
+    }
+    let started = queue.start(claim, &fingerprint).await.map_err(|error| {
+        report_registry_error("sending.test_start_failed", &error);
+        failed(ReplyStage::Connect, "registry_unavailable")
+    })?;
+    match started.refusal() {
+        Some(outcome) => Err(outcome),
+        None => Ok(fingerprint),
+    }
+}
+
 async fn fingerprint(
     password: SecretString,
     settings: serde_json::Value,
@@ -456,18 +481,6 @@ async fn fingerprint(
         salt: Uuid::from_bytes(salt).simple().to_string(),
         settings,
     })
-}
-
-fn settled_after_handoff(outcome: &TestOutcome) -> bool {
-    match outcome {
-        TestOutcome::Passed(_) => true,
-        TestOutcome::DeliveryFailed { failure, uncertain } => {
-            *uncertain
-                || (failure.stage == ReplyStage::FinalReply
-                    && failure.reason == DeliveryReason::Rejected)
-        }
-        TestOutcome::Failed { .. } | TestOutcome::Interrupted => false,
-    }
 }
 
 fn failed(stage: ReplyStage, reason: &'static str) -> TestOutcome {

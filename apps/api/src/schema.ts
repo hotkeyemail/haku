@@ -217,6 +217,9 @@ export const jobs = pgTable(
     index("jobs_instance_claims")
       .on(table.instanceId, table.claimExpiresAt)
       .where(sql`${table.claimExpiresAt} IS NOT NULL AND ${table.completedAt} IS NULL`),
+    index("jobs_claim_expiry")
+      .on(table.claimExpiresAt)
+      .where(sql`${table.claimExpiresAt} IS NOT NULL AND ${table.completedAt} IS NULL`),
     index("jobs_submission_id").on(table.submissionId),
     uniqueIndex("jobs_test_id").on(table.testId),
     // Worker reads the status updates Compute has not acknowledged on every poll.

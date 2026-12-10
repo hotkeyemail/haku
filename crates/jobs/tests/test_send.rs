@@ -197,7 +197,13 @@ async fn an_expired_claim_cannot_start_and_stays_a_lost_claim() -> Result<()> {
     let started = queue.start(&claim, &Fixture::fingerprint()?).await?;
     assert_eq!(started, StartOutcome::ClaimLost);
     let refusal = started.refusal().ok_or("a refused start has an outcome")?;
-    assert!(queue.checkpoint(&claim, refusal).await?);
+    assert!(!queue.checkpoint(&claim, refusal).await?);
+    assert_eq!(fixture.failure().await?, ("queued".to_owned(), None));
+    let recovered = queue.recover().await?;
+    assert_eq!(
+        recovered.first().map(|test| test.test_id),
+        Some(claim.test_id)
+    );
     assert_eq!(
         fixture.failure().await?,
         ("interrupted".to_owned(), Some("claim_lost".to_owned()))

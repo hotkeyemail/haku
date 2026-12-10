@@ -132,6 +132,19 @@ pub(crate) async fn reserve(
     .is_some())
 }
 
+/// Shares the allocator's Instance lock before renewing under the Job row lock.
+pub(crate) async fn lock_renewal(
+    tx: &mut Transaction<'_, Postgres>,
+    instance: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1::uuid::text, $2))")
+        .bind(instance)
+        .bind(INSTANCE_CLAIM_LOCK_NAMESPACE)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 pub(crate) fn claim_seconds() -> f64 {
     Duration::from_secs(CLAIM_SECONDS).as_secs_f64()
 }

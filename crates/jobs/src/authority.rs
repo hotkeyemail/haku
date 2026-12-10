@@ -72,7 +72,8 @@ impl ClaimAuthority {
 
     /// Runs `work`, renewing the claim beside it so that slow delivery I/O cannot delay a
     /// renewal. `renew` answers `false` when the registry definitely rejects the claim, and an
-    /// error when it could not say. Once authority ends, `work` is cancelled and awaited.
+    /// error when it could not say. Once authority ends, `hold` signals cancellation and awaits
+    /// the work.
     pub async fn hold<T, E, R>(&self, renew: impl FnMut() -> R, work: impl Future<Output = T>) -> T
     where
         R: Future<Output = Result<bool, E>>,
@@ -83,6 +84,19 @@ impl ClaimAuthority {
             biased;
             () = &mut renewals => work.await,
             outcome = &mut work => outcome,
+        }
+    }
+
+    /// Runs a pre-handoff checkpoint within the last acknowledged deadline after `hold` returns.
+    /// A checkpoint already committed by the registry can outlive its acknowledgement.
+    pub async fn checkpoint_while_live<T>(&self, checkpoint: impl Future<Output = T>) -> Option<T> {
+        if !self.has_authority() {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(self.deadline()) => None,
+            result = checkpoint => Some(result),
         }
     }
 

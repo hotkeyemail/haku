@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use haku_core::delivery::Outcome;
-use haku_delivery::RecipientOutcome;
+use haku_delivery::{DeliveryReason, RecipientOutcome};
 use haku_telemetry::redact::ReplyStage;
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction, types::Json};
@@ -115,6 +115,21 @@ pub enum AttemptOutcome {
 }
 
 impl AttemptOutcome {
+    /// Whether an adapter outcome puts at least one recipient past the handoff boundary.
+    #[must_use]
+    pub fn has_handoff_result(&self) -> bool {
+        match self {
+            Self::Recipients(outcomes) => outcomes.iter().any(|outcome| match outcome {
+                RecipientOutcome::Accepted | RecipientOutcome::Unconfirmed(_) => true,
+                RecipientOutcome::Temporary(failure) | RecipientOutcome::Permanent(failure) => {
+                    failure.stage == ReplyStage::FinalReply
+                        && failure.reason == DeliveryReason::Rejected
+                }
+            }),
+            Self::Failed { .. } | Self::DeferredNotReady { .. } | Self::RelaySaturated => false,
+        }
+    }
+
     pub(super) fn observation(&self, index: usize, claimed: usize) -> Observation {
         match self {
             // An adapter owes one outcome per recipient. Without that, none can be ruled out.
@@ -211,12 +226,32 @@ pub struct ExpiredJob {
     pub completion: Completion,
 }
 
+/// How a Job releases its claim and whether it fences an interrupted generation.
+pub(super) enum Release {
+    Checkpoint(Uuid),
+    Takeover,
+    Expiry,
+}
+
+impl Release {
+    fn attempt_id(&self) -> Option<Uuid> {
+        match self {
+            Self::Checkpoint(id) => Some(*id),
+            Self::Takeover | Self::Expiry => None,
+        }
+    }
+
+    fn generation_increment(&self) -> i64 {
+        i64::from(matches!(self, Self::Takeover))
+    }
+}
+
 impl DeliveryQueue<'_> {
     /// Saves recipient progress, then schedules the retry or completes the Job, and releases the
-    /// claim. This works after the claim expired, as long as the same generation holds the Job.
+    /// claim. After expiry only a recorded handoff's result can be saved by the same generation.
     ///
-    /// Returns `None` when the claim no longer holds the Job, or when the outcome confirms a
-    /// recipient that has no possible-handoff record.
+    /// Returns `None` when the result cannot be saved under this claim or confirms a recipient
+    /// that has no possible-handoff record.
     ///
     /// # Errors
     ///
@@ -230,34 +265,36 @@ impl DeliveryQueue<'_> {
         // A publish snapshot that predates a tombstone must see the active Job.
         // Sharing the publication lock keeps this true even if diagnostics are pruned.
         lock_publication(&mut tx, claim.instance_id).await?;
-        let row: Option<(Option<Json<PossibleHandoff>>, i64, i64)> = sqlx::query_as(
-            "SELECT possible_handoff,
-                    (extract(epoch FROM coalesce(
-                        'epoch'::timestamptz + $4::bigint * interval '1 microsecond',
-                        clock_timestamp())) * 1000000)::bigint,
-                    (extract(epoch FROM LEAST(expires_at,
-                        created_at + make_interval(secs => $5::double precision))) * 1000000)::bigint
-             FROM jobs WHERE job_id = $1 AND claim_generation = $2 AND claimed_by = $3
-               AND completed_at IS NULL FOR UPDATE",
-        )
-        .bind(claim.job_id)
-        .bind(claim.generation)
-        .bind(self.worker)
-        .bind(self.now)
-        .bind(self.policy.window.as_secs_f64())
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some((handoff, now, window_end)) = row else {
+        if !self.lock_claim(&mut tx, claim).await? {
             tx.rollback().await?;
             return Ok(self
                 .checkpointed(claim)
                 .await?
                 .then_some(Checkpointed::Repeated));
-        };
-        let recorded = handoff
+        }
+        let (handoff, live, now, window_end): (Option<Json<PossibleHandoff>>, bool, i64, i64) =
+            sqlx::query_as(concat!(
+                "SELECT possible_handoff, claim_expires_at > clock_timestamp(),
+                        (extract(epoch FROM ",
+                now_sql!("$2"),
+                ") * 1000000)::bigint,
+                        (extract(epoch FROM ",
+                window_end_sql!("$3"),
+                ") * 1000000)::bigint FROM jobs WHERE job_id = $1"
+            ))
+            .bind(claim.job_id)
+            .bind(self.now)
+            .bind(self.policy.window.as_secs_f64())
+            .fetch_one(&mut *tx)
+            .await?;
+        let handoff = handoff
             .map(|Json(handoff)| handoff)
-            .filter(|handoff| handoff.attempt_id == claim.attempt_id)
-            .map_or_else(Vec::new, |handoff| handoff.recipients);
+            .filter(|handoff| handoff.attempt_id == claim.attempt_id);
+        let settled_handoff = handoff.is_some() && outcome.has_handoff_result();
+        if !live && !settled_handoff {
+            return Ok(None);
+        }
+        let recorded = handoff.map_or_else(Vec::new, |handoff| handoff.recipients);
         let mut state = claim.state.clone();
         for (&position, progress) in claim.positions.iter().zip(claim.assess(outcome)) {
             // No server can have accepted bytes that were never allowed out.
@@ -276,7 +313,13 @@ impl DeliveryQueue<'_> {
         let update = state.pending_update(&claim.state.progress);
         let saved = if state.eligible().is_empty() {
             let completion = self
-                .complete(&mut tx, claim.job_id, Some(claim.attempt_id), state, update)
+                .complete(
+                    &mut tx,
+                    claim.job_id,
+                    Release::Checkpoint(claim.attempt_id),
+                    state,
+                    update,
+                )
                 .await?;
             Checkpointed::Completed(completion)
         } else {
@@ -287,7 +330,7 @@ impl DeliveryQueue<'_> {
             Checkpointed::Scheduled(
                 self.schedule(
                     &mut tx,
-                    (claim.job_id, Some(claim.attempt_id)),
+                    (claim.job_id, Release::Checkpoint(claim.attempt_id)),
                     state,
                     update,
                     now,
@@ -366,7 +409,9 @@ impl DeliveryQueue<'_> {
         let previous = state.progress.clone();
         state.expire();
         let update = state.pending_update(&previous);
-        let completion = self.complete(&mut tx, job_id, None, state, update).await?;
+        let completion = self
+            .complete(&mut tx, job_id, Release::Expiry, state, update)
+            .await?;
         tx.commit().await?;
         Ok(Some(completion))
     }
@@ -384,7 +429,7 @@ impl DeliveryQueue<'_> {
     pub(super) async fn schedule(
         &self,
         tx: &mut Transaction<'_, Postgres>,
-        (job_id, attempt_id): (Uuid, Option<Uuid>),
+        (job_id, release): (Uuid, Release),
         state: DeliveryState,
         update: Option<Json<[PendingUpdate; 1]>>,
         now: i64,
@@ -397,6 +442,7 @@ impl DeliveryQueue<'_> {
                  possible_handoff = NULL,
                  claimed_by = NULL, claim_expires_at = NULL, recipients = $3,
                  pending_compute_updates = coalesce($7, pending_compute_updates),
+                 claim_generation = claim_generation + $8,
                  due_at = 'epoch'::timestamptz + $4::bigint * interval '1 microsecond'
              WHERE job_id = $1
              RETURNING to_char(due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
@@ -407,12 +453,13 @@ impl DeliveryQueue<'_> {
                            + $6::bigint * interval '1 microsecond' - created_at) * 1000)::bigint)",
         )
         .bind(job_id)
-        .bind(attempt_id)
+        .bind(release.attempt_id())
         .bind(Json(state))
         .bind(due)
         .bind(self.policy.window.as_secs_f64())
         .bind(now)
         .bind(update)
+        .bind(release.generation_increment())
         .fetch_one(&mut **tx)
         .await?;
         Ok(Retry {
@@ -429,7 +476,7 @@ impl DeliveryQueue<'_> {
         &self,
         tx: &mut Transaction<'_, Postgres>,
         job_id: Uuid,
-        attempt_id: Option<Uuid>,
+        release: Release,
         mut state: DeliveryState,
         update: Option<Json<[PendingUpdate; 1]>>,
     ) -> Result<Completion, sqlx::Error> {
@@ -446,7 +493,7 @@ impl DeliveryQueue<'_> {
                      checkpointed_attempt_id = coalesce($2, checkpointed_attempt_id),
                      possible_handoff = NULL, claimed_by = NULL, claim_expires_at = NULL,
                      message_object = NULL, message_size = NULL, envelope_sender = NULL,
-                     recipients = $3,
+                     recipients = $3, claim_generation = claim_generation + $6,
                      pending_compute_updates = coalesce($5, pending_compute_updates)
                  WHERE job_id = $1
                  RETURNING job_id, instance_id, outbox_version, created_at, completed_at
@@ -458,10 +505,11 @@ impl DeliveryQueue<'_> {
              FROM finished",
         )
         .bind(job_id)
-        .bind(attempt_id)
+        .bind(release.attempt_id())
         .bind(Json(state))
         .bind(self.now)
         .bind(update)
+        .bind(release.generation_increment())
         .fetch_one(&mut **tx)
         .await?;
         Ok(Completion {
