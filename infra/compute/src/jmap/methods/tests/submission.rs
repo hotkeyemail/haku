@@ -560,3 +560,50 @@ async fn a_jmap_send_stores_the_signed_copy_when_haku_signs() -> Result<()> {
     assert_eq!(verification.result, DkimResult::Pass);
     fixture.cleanup().await
 }
+
+#[tokio::test]
+async fn a_jmap_send_keeps_what_a_failure_notice_names_the_email_by() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let mailbox = fixture
+        .compute
+        .databases
+        .mailboxes(fixture.instance, &account)
+        .await?
+        .mailboxes
+        .remove(0)
+        .id;
+    let responses = request(
+        &fixture,
+        &account,
+        json!([["Email/set", {"accountId": account.as_str(), "create": {"draft": {
+            "mailboxIds": {mailbox: true},
+            "from": [{"email": ADDRESS}],
+            "to": [{"email": "someone@example.net"}],
+            "subject": "Quarterly plan",
+        }}}, "e"]]),
+    )
+    .await?;
+    let email = responses[0][1]["created"]["draft"]["id"]
+        .as_str()
+        .context("draft")?;
+    let reply = send(&fixture, &account, email, &["a"]).await?;
+    let submission_id = reply[1]["created"]["a"]["id"]
+        .as_str()
+        .with_context(|| format!("no Submission in {reply}"))?;
+
+    let status = fixture
+        .compute
+        .databases
+        .submission_status(fixture.instance, submission_id.parse()?)
+        .await?
+        .context("no Submission")?;
+    assert_eq!(status.mail_account.as_deref(), Some(ADDRESS));
+    assert_eq!(status.original_subject.as_deref(), Some("Quarterly plan"));
+    assert!(status.original_message_id.is_some());
+    assert_eq!(status.recipients[0].address, "someone@example.net");
+    fixture.cleanup().await
+}
