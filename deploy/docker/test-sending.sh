@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Sourced by test.sh once the seed and scripted receiver are ready.
+sending_test() {
+  docker compose run --rm --no-deps -T seed bun src/sending.ts test \
+    --domain example.test --from "$HAKU_SEED_MAIL_ADDRESS" --to "$1" --connection "$2"
+}
+
+refused_test() {
+  local script=$1 stage=$2 connection=${3:-implicit}
+  printf '%s\n' "$script" > "$HAKU_SMTP_FIXTURES/implicit.json"
+  local output
+  if output=$(sending_test external-recipient@example.net "$connection" 2>&1); then
+    echo "Expected Test Send to fail at $stage" >&2
+    return 1
+  fi
+  if [[ "$output" != *"\"stage\":\"$stage\""* ]]; then
+    printf 'Missing %s diagnostic: %s\n' "$stage" "$output" >&2
+    return 1
+  fi
+  printf '%s\n' "$output"
+}
+
+check_sending() {
+  local recipient=external-recipient@example.net
+  local outcome
+  if outcome=$(sending_test "$recipient" missing 2>&1); then
+    echo "An unknown Sending Connection was accepted" >&2
+    return 1
+  fi
+  [[ "$outcome" == *"Unknown Sending Connection"* ]]
+
+  registry_query "UPDATE sending_catalog SET refreshed_at = clock_timestamp() - interval '1 hour'"
+  if ! outcome=$(sending_test "$recipient" implicit 2>&1); then
+    printf '%s\n' "$outcome" >&2
+    return 1
+  fi
+  [[ "$outcome" == *"Sending Connection catalog is stale"* ]]
+  [[ "$outcome" == *'"username":"[redacted]@example.net"'* &&
+     "$outcome" != *"fixture@example.net"* ]]
+  sending_status | grep -q 'active: implicit.*last test: passed'
+  sending_test "$recipient" starttls
+  sending_status | grep -q 'active: starttls.*last test: passed'
+  python3 - <<'PYTHON'
+import os
+from email import policy
+from email.parser import BytesParser
+from pathlib import Path
+
+root = Path(os.environ["HAKU_SMTP_FIXTURES"])
+for mode in ("implicit", "starttls"):
+    data = (root / f"{mode}.eml").read_bytes()
+    headers, body = data.split(b"\r\n\r\n", 1)
+    assert b"\n" not in headers.replace(b"\r\n", b"")
+    assert body == b"This is a Haku Test Send.\r\n.No reply is needed.\r\n"
+    message = BytesParser(policy=policy.default).parsebytes(data)
+    assert message["From"].addresses[0].addr_spec == os.environ["HAKU_SEED_MAIL_ADDRESS"]
+    assert message["To"].addresses[0].addr_spec == "external-recipient@example.net"
+    assert message["DKIM-Signature"] is None
+PYTHON
+
+  outcome=$(refused_test '{"reject_auth": true}' auth)
+  [[ "$outcome" == *'"code":535'* && "$outcome" == *'"enhancedStatus":"5.7.8"'* &&
+     "$outcome" == *'"summary":null'* ]]
+  outcome=$(refused_test '{"size": 1}' mail)
+  [[ "$outcome" == *'"reason":"size_limit"'* && "$outcome" == *'1 octet'* ]]
+  outcome=$(refused_test '{"recipient_replies": {"external-recipient@example.net": "550 5.1.1 rejected"}}' rcpt)
+  [[ "$outcome" == *'"code":550'* && "$outcome" == *'"enhancedStatus":"5.1.1"'* ]]
+  outcome=$(refused_test '{}' tls bad-certificate-name)
+  [[ "$outcome" == *'"reason":"certificate_name_mismatch"'* ]]
+
+  outcome=$(refused_test "{\"final_reply\": \"550 5.7.1 denied for $recipient\"}" final_reply)
+  [[ "$outcome" == *'"code":550'* &&
+     "$outcome" == *'"enhancedStatus":"5.7.1"'* && "$outcome" == *'[redacted]@example.net'* ]]
+  [[ "$outcome" != *"$recipient"* ]]
+  sending_status | grep -q 'active: starttls.*last test: failed'
+
+  outcome=$(refused_test '{"drop_after_data": true}' final_reply)
+  [[ "$outcome" == *'"deliveryUncertain":true'* ]]
+  sending_status | grep -q 'active: starttls.*last test: failed'
+}
+
+registry_query() {
+  docker compose exec -T postgres psql --username=haku --dbname=haku \
+    --no-psqlrc --tuples-only --no-align --set=ON_ERROR_STOP=1 --command="$1"
+}
+
+check_interrupted_test() {
+  local recipient=external-recipient@example.net
+  local output="$HAKU_SMTP_FIXTURES/interrupted.log"
+  local test_id competing test_pid
+  echo '{"final_stall_seconds": 90}' > "$HAKU_SMTP_FIXTURES/implicit.json"
+  sending_test "$recipient" implicit > "$output" 2>&1 &
+  test_pid=$!
+
+  for _ in {1..30}; do
+    test_id=$(registry_query "SELECT test_id FROM jobs
+      WHERE completed_at IS NULL AND possible_handoff IS NOT NULL")
+    if [[ -n "$test_id" ]]; then
+      break
+    fi
+    sleep 1
+  done
+  [[ "$test_id" =~ ^[0-9a-f-]{36}$ ]]
+  if competing=$(sending_test "$recipient" starttls 2>&1); then
+    echo "A concurrent Test Send was accepted for the same Domain" >&2
+    return 1
+  fi
+  [[ "$competing" == *"$test_id is already running"* ]]
+
+  docker compose kill worker
+  registry_query "UPDATE jobs SET claim_expires_at = clock_timestamp() WHERE test_id = '$test_id'"
+  docker compose up --detach worker
+  if wait "$test_pid"; then
+    echo "An interrupted Test Send was accepted" >&2
+    return 1
+  fi
+  grep -q '"state":"interrupted".*"deliveryUncertain":true' "$output"
+  sending_status | grep -q "active: starttls.*last test: interrupted $test_id"
+
+  for _ in {1..10}; do
+    if [[ "$(registry_query 'SELECT count(*) FROM jobs WHERE message_object IS NOT NULL')" == 0 ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Completed Test Send objects were not released" >&2
+  return 1
+}

@@ -1,0 +1,450 @@
+//! Runs one-shot Test Send Jobs through the external SMTP adapter.
+
+use std::{sync::Arc, time::Duration};
+
+use anyhow::{Context, Result};
+use argon2::{Argon2, PasswordHasher};
+use haku_contract::{RELEASE_TEST_SEND_PATH, TEST_SEND_DIRECTORY, TestSendId};
+use haku_core::email_address::EmailAddress;
+use haku_delivery::{
+    BatchOutcome, DeliveryAdapter, DeliveryBatch, DeliveryReason, RecipientOutcome,
+    external_smtp::{ExternalSmtp, ExternalTls, SmtpCredentials, SmtpEndpoint},
+};
+use haku_jobs::test_send::{
+    CLAIM_SECONDS, CredentialFingerprint, JobRegistryError, TestClaim, TestOutcome, TestQueue,
+};
+use haku_storage::MessageStorage;
+use haku_telemetry::redact::ReplyStage;
+use rustls::pki_types::{DnsName, ServerName};
+use secrecy::{ExposeSecret, SecretString};
+use sqlx::PgPool;
+use tokio::{
+    sync::watch,
+    task::JoinSet,
+    time::{Instant, MissedTickBehavior},
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::config::{Config, ConnectionSettings, SendingConfig, SmtpTls};
+
+/// Bound the number of open SMTP exchanges per Worker in addition to the per-Instance limit.
+const CONCURRENT_ATTEMPTS: usize = 16;
+/// Keep administrator-facing tests responsive without repeatedly querying the registry.
+const QUEUE_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// Renew independently of the SMTP exchange.
+const RENEW_INTERVAL: Duration = Duration::from_secs(30);
+/// Leave time for the handoff guard and remote I/O to observe a lost claim.
+const CLAIM_SAFETY_MARGIN_SECONDS: u64 = 10;
+const LOCAL_CLAIM_DURATION: Duration =
+    Duration::from_secs(CLAIM_SECONDS - CLAIM_SAFETY_MARGIN_SECONDS);
+/// Bound a DNS lookup before starting the SMTP adapter.
+const RESOLVE_TIMEOUT: Duration = Duration::from_secs(30);
+/// A cleanup call is idempotent and can be retried by a later Worker poll.
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Host name used in the SMTP greeting when the deployment has no Worker-specific host name.
+const EHLO_NAME: &str = "worker.haku.invalid";
+/// RFC 9106 recommends a fresh 128-bit random salt per credential.
+const CREDENTIAL_SALT_LENGTH: usize = 16;
+
+pub(crate) struct Worker {
+    registry: PgPool,
+    id: Uuid,
+    config: Config,
+    storage: MessageStorage,
+    client: reqwest::Client,
+    release_url: reqwest::Url,
+}
+
+impl Worker {
+    pub(crate) fn new(registry: PgPool, id: Uuid, config: Config) -> Result<Arc<Self>> {
+        let client = reqwest::Client::builder()
+            .timeout(RELEASE_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .build()
+            .context("cannot initialize the Worker client")?;
+        let release_url = config.compute_url.join(RELEASE_TEST_SEND_PATH)?;
+        let storage = MessageStorage::new(config.message_directory.join(TEST_SEND_DIRECTORY));
+        Ok(Arc::new(Self {
+            registry,
+            id,
+            config,
+            storage,
+            client,
+            release_url,
+        }))
+    }
+
+    pub(crate) fn sending(&self) -> &SendingConfig {
+        &self.config.sending
+    }
+
+    fn queue(&self) -> TestQueue<'_> {
+        TestQueue::new(&self.registry, self.id, self.config.instance_claim_limit)
+    }
+
+    pub(crate) async fn run(self: &Arc<Self>) {
+        let mut tick = tokio::time::interval(QUEUE_POLL_INTERVAL);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut attempts = JoinSet::new();
+        let mut releases = JoinSet::new();
+        loop {
+            tokio::select! {
+                () = async { tick.tick().await; } => {
+                    self.poll(&mut attempts).await;
+                    if releases.is_empty() {
+                        let worker = Arc::clone(self);
+                        releases.spawn(async move { worker.release_objects().await });
+                    }
+                }
+                Some(finished) = attempts.join_next() => report_task(finished),
+                Some(finished) = releases.join_next() => report_task(finished),
+            }
+        }
+    }
+
+    async fn poll(self: &Arc<Self>, attempts: &mut JoinSet<()>) {
+        let queue = self.queue();
+        if let Err(error) = queue.recover().await {
+            report_registry_error("sending.test_recovery_failed", &error);
+        }
+        while attempts.len() < CONCURRENT_ATTEMPTS {
+            let claiming_at = Instant::now();
+            let claim = match queue.claim().await {
+                Ok(Some(claim)) => claim,
+                Ok(None) => break,
+                Err(error) => {
+                    report_registry_error("sending.test_claim_failed", &error);
+                    break;
+                }
+            };
+            tracing::info!(
+                event = "job.claimed", job_id = %claim.job_id, test_id = %claim.test_id,
+                instance_id = %claim.instance_id, generation = claim.generation, "claimed Test Send"
+            );
+            let worker = Arc::clone(self);
+            attempts.spawn(async move { worker.attempt(claim, claiming_at).await });
+        }
+    }
+
+    async fn attempt(&self, claim: TestClaim, claiming_at: Instant) {
+        let queue = self.queue();
+        let lease = Lease::new(claiming_at);
+        let outcome = self.run_attempt(&queue, &claim, &lease, claiming_at).await;
+        checkpoint(&queue, &claim, outcome).await;
+    }
+
+    async fn run_attempt(
+        &self,
+        queue: &TestQueue<'_>,
+        claim: &TestClaim,
+        lease: &Lease,
+        claiming_at: Instant,
+    ) -> TestOutcome {
+        let renew = maintain_claim(queue, claim, lease, claiming_at);
+        let delivery = self.deliver(queue, claim, lease);
+        tokio::pin!(renew);
+        tokio::pin!(delivery);
+        let outcome = tokio::select! {
+            biased;
+            () = &mut renew => delivery.await,
+            outcome = &mut delivery => outcome,
+        };
+        if !lease.has_authority() && !settled_after_handoff(&outcome) {
+            TestOutcome::Interrupted
+        } else {
+            outcome
+        }
+    }
+
+    async fn deliver(
+        &self,
+        queue: &TestQueue<'_>,
+        claim: &TestClaim,
+        lease: &Lease,
+    ) -> TestOutcome {
+        let Some(connection) = self.config.sending.connection(&claim.connection) else {
+            return failed(ReplyStage::Connect, "missing_connection");
+        };
+        let (
+            ConnectionSettings::ExternalSmtp {
+                host,
+                port,
+                tls,
+                username,
+            },
+            Some(password),
+        ) = (&connection.settings, &connection.password)
+        else {
+            return failed(ReplyStage::Connect, "unsupported_connection_kind");
+        };
+        let Ok(settings) = serde_json::to_value(&connection.settings) else {
+            return failed(ReplyStage::Connect, "invalid_connection_settings");
+        };
+        if claim.settings != settings {
+            return failed(ReplyStage::Connect, "settings_mismatch");
+        }
+        let Ok(fingerprint) = fingerprint(password.clone(), settings).await else {
+            return failed(ReplyStage::Connect, "fingerprint_failed");
+        };
+        match queue.start(claim, &fingerprint).await {
+            Ok(true) => {}
+            Ok(false) => return TestOutcome::Interrupted,
+            Err(error) => {
+                report_registry_error("sending.test_start_failed", &error);
+                return failed(ReplyStage::Connect, "registry_unavailable");
+            }
+        }
+        let credentials =
+            SmtpCredentials::new(SecretString::from(username.clone()), password.clone());
+        let adapter = tokio::select! {
+            biased;
+            () = lease.cancellation.cancelled() => return TestOutcome::Interrupted,
+            result = external_smtp(host, *port, *tls, credentials) => match result {
+                Ok(adapter) => adapter,
+                Err(outcome) => return outcome,
+            },
+        };
+        self.exchange(queue, claim, &adapter, lease, fingerprint)
+            .await
+    }
+
+    async fn exchange(
+        &self,
+        queue: &TestQueue<'_>,
+        claim: &TestClaim,
+        adapter: &ExternalSmtp,
+        lease: &Lease,
+        fingerprint: CredentialFingerprint,
+    ) -> TestOutcome {
+        let Ok(envelope) = TestEnvelope::from_claim(claim) else {
+            return failed(ReplyStage::Mail, "invalid_test_envelope");
+        };
+        let Ok(key) = claim.message_object.parse() else {
+            return failed(ReplyStage::Data, "invalid_message_object_key");
+        };
+        let Ok(message_length) = u64::try_from(claim.message_size) else {
+            return failed(ReplyStage::Data, "invalid_message_size");
+        };
+        let path = self.storage.object_path(claim.instance_id.into(), &key);
+        let Ok(mut message) = tokio::fs::File::open(path).await else {
+            return failed(ReplyStage::Data, "message_object_unavailable");
+        };
+        let batch = DeliveryBatch {
+            envelope_sender: Some(&envelope.sender),
+            recipients: &envelope.recipients,
+            message: &mut message,
+            message_length,
+            has_8bit_body: claim.requires_8bit_mime,
+            handoff_permission: Box::new(|recipients| {
+                Box::pin(async move {
+                    if !lease.has_authority() {
+                        return false;
+                    }
+                    match queue.record_handoff(claim, &recipients).await {
+                        Ok(recorded) => recorded && lease.has_authority(),
+                        Err(error) => {
+                            report_registry_error("job.handoff_record_failed", &error);
+                            false
+                        }
+                    }
+                })
+            }),
+            cancellation: &lease.cancellation,
+        };
+        match adapter.deliver(batch).await {
+            BatchOutcome::Recipients(outcomes) => {
+                if let Ok([outcome]) = <[RecipientOutcome; 1]>::try_from(outcomes) {
+                    TestOutcome::from_delivery(outcome, fingerprint)
+                } else {
+                    failed(ReplyStage::FinalReply, "invalid_delivery_result")
+                }
+            }
+            BatchOutcome::RelaySaturated => failed(ReplyStage::Connect, "relay_saturated"),
+        }
+    }
+
+    async fn release_objects(&self) {
+        let ids = match self.queue().objects_to_release().await {
+            Ok(ids) => ids,
+            Err(error) => {
+                report_registry_error("sending.test_cleanup_query_failed", &error);
+                return;
+            }
+        };
+        for test_id in ids {
+            let released = self
+                .client
+                .post(self.release_url.clone())
+                .bearer_auth(self.config.compute_secret.expose_secret())
+                .json(&TestSendId { test_id })
+                .send()
+                .await
+                .is_ok_and(|response| response.status() == reqwest::StatusCode::NO_CONTENT);
+            if !released {
+                tracing::warn!(event = "sending.test_release_failed", %test_id, "could not release Test Send object");
+            }
+        }
+    }
+}
+
+async fn checkpoint(queue: &TestQueue<'_>, claim: &TestClaim, outcome: TestOutcome) {
+    // A lost checkpoint reply can be retried with the same outcome, never by redelivering.
+    for _ in 0..2 {
+        match queue.checkpoint(claim, outcome.clone()).await {
+            Ok(true) => {
+                tracing::info!(
+                    event = "job.checkpointed", job_id = %claim.job_id, test_id = %claim.test_id,
+                    "checkpointed Test Send"
+                );
+                break;
+            }
+            Ok(false) => break,
+            Err(error) => report_registry_error("sending.test_checkpoint_failed", &error),
+        }
+    }
+}
+
+struct TestEnvelope {
+    sender: EmailAddress,
+    recipients: [EmailAddress; 1],
+}
+
+impl TestEnvelope {
+    fn from_claim(claim: &TestClaim) -> Result<Self> {
+        let [recipient] = claim.recipients.as_slice() else {
+            anyhow::bail!("a Test Send must have one recipient");
+        };
+        Ok(Self {
+            sender: claim.envelope_sender.parse()?,
+            recipients: [recipient.parse()?],
+        })
+    }
+}
+
+async fn fingerprint(
+    password: SecretString,
+    settings: serde_json::Value,
+) -> Result<CredentialFingerprint> {
+    let mut salt = [0; CREDENTIAL_SALT_LENGTH];
+    getrandom::fill(&mut salt).context("cannot generate a Sending Connection salt")?;
+    let digest = tokio::task::spawn_blocking(move || {
+        Argon2::default()
+            .hash_password_with_salt(password.expose_secret().as_bytes(), &salt)
+            .map(|hash| hash.to_string())
+    })
+    .await
+    .context("connection hashing task failed")?
+    .map_err(|_details| anyhow::anyhow!("could not hash the Sending Connection secret"))?;
+    Ok(CredentialFingerprint {
+        digest,
+        salt: Uuid::from_bytes(salt).simple().to_string(),
+        settings,
+    })
+}
+
+async fn external_smtp(
+    host: &str,
+    port: u16,
+    tls: SmtpTls,
+    credentials: SmtpCredentials,
+) -> Result<ExternalSmtp, TestOutcome> {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let resolve =
+        tokio::time::timeout(RESOLVE_TIMEOUT, tokio::net::lookup_host((host, port))).await;
+    let address = match resolve {
+        Ok(Ok(mut addresses)) => addresses.next(),
+        Ok(Err(_)) => None,
+        Err(_) => return Err(failed(ReplyStage::Connect, "timeout")),
+    }
+    .ok_or_else(|| failed(ReplyStage::Connect, "host_resolution_failed"))?;
+    let endpoint = SmtpEndpoint {
+        address,
+        tls_name: ServerName::try_from(host.to_owned())
+            .map_err(|_error| failed(ReplyStage::Tls, "invalid_tls_name"))?,
+        ehlo_name: DnsName::try_from(EHLO_NAME).expect("Worker EHLO name is a DNS name"),
+    };
+    let mode = match tls {
+        SmtpTls::ImplicitTls => ExternalTls::Implicit,
+        SmtpTls::Starttls => ExternalTls::StartTls,
+    };
+    ExternalSmtp::new(endpoint, mode, credentials)
+        .map_err(|_error| failed(ReplyStage::Tls, "tls_configuration_failed"))
+}
+
+struct Lease {
+    cancellation: CancellationToken,
+    deadline: watch::Sender<Instant>,
+}
+
+impl Lease {
+    fn new(claimed_at: Instant) -> Self {
+        Self {
+            cancellation: CancellationToken::new(),
+            deadline: watch::Sender::new(claimed_at + LOCAL_CLAIM_DURATION),
+        }
+    }
+
+    fn has_authority(&self) -> bool {
+        !self.cancellation.is_cancelled() && Instant::now() < *self.deadline.borrow()
+    }
+}
+
+async fn maintain_claim(
+    queue: &TestQueue<'_>,
+    claim: &TestClaim,
+    lease: &Lease,
+    claimed_at: Instant,
+) {
+    let mut deadline = *lease.deadline.borrow();
+    let mut renew = tokio::time::interval_at(claimed_at + RENEW_INTERVAL, RENEW_INTERVAL);
+    renew.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(deadline) => break,
+            _ = renew.tick() => {}
+        }
+        let sent_at = Instant::now();
+        match tokio::time::timeout_at(deadline, queue.renew(claim)).await {
+            Ok(Ok(true)) if Instant::now() < deadline => {
+                deadline = sent_at + LOCAL_CLAIM_DURATION;
+                lease.deadline.send_replace(deadline);
+            }
+            Ok(Ok(_)) | Err(_) => break,
+            Ok(Err(error)) => report_registry_error("job.renewal_failed", &error),
+        }
+    }
+    lease.cancellation.cancel();
+}
+
+fn settled_after_handoff(outcome: &TestOutcome) -> bool {
+    match outcome {
+        TestOutcome::Passed(_) => true,
+        TestOutcome::DeliveryFailed { failure, uncertain } => {
+            *uncertain
+                || (failure.stage == ReplyStage::FinalReply
+                    && failure.reason == DeliveryReason::Rejected)
+        }
+        TestOutcome::Failed { .. } | TestOutcome::Interrupted => false,
+    }
+}
+
+fn failed(stage: ReplyStage, reason: &'static str) -> TestOutcome {
+    TestOutcome::Failed { stage, reason }
+}
+
+fn report_registry_error(event: &'static str, error: &JobRegistryError) {
+    tracing::warn!(
+        event,
+        sqlstate = error.sqlstate().as_deref(),
+        "Test Send registry operation failed"
+    );
+}
+
+fn report_task(result: Result<(), tokio::task::JoinError>) {
+    if let Err(_error) = result {
+        tracing::error!(event = "sending.test_task_failed", "Test Send task failed");
+    }
+}

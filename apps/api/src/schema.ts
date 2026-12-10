@@ -117,6 +117,7 @@ export const testSendResults = pgTable(
     startingActivationGeneration: bigint("starting_activation_generation", { mode: "bigint" }),
     state: testSendState("state").default("queued").notNull(),
     failedStage: text("failed_stage"),
+    failureReason: text("failure_reason"),
     smtpCode: integer("smtp_code"),
     enhancedStatus: text("enhanced_status"),
     smtpReplySummary: text("smtp_reply_summary"),
@@ -196,6 +197,11 @@ export const jobs = pgTable(
       .where(sql`${table.claimExpiresAt} IS NOT NULL AND ${table.completedAt} IS NULL`),
     index("jobs_submission_id").on(table.submissionId),
     uniqueIndex("jobs_test_id").on(table.testId),
+    index("jobs_test_objects_to_release")
+      .on(table.completedAt)
+      .where(
+        sql`${table.testId} IS NOT NULL AND ${table.completedAt} IS NOT NULL AND ${table.messageObject} IS NOT NULL`,
+      ),
     check("jobs_one_source", sql`num_nonnulls(${table.submissionId}, ${table.testId}) = 1`),
     check(
       "jobs_claim_owner_expiry",

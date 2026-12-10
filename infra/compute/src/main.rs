@@ -8,6 +8,7 @@ mod dkim;
 mod imap;
 mod jmap;
 mod routing;
+mod test_send;
 
 use std::{fmt::Display, sync::Arc};
 
@@ -55,6 +56,7 @@ struct Compute {
     mail_changes: tokio::sync::broadcast::Sender<InstanceId>,
     databases: InstanceDatabases,
     message_storage: MessageStorage,
+    test_message_storage: MessageStorage,
     max_message_size: u64,
     /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
     stand_in_password_hash: String,
@@ -69,7 +71,8 @@ async fn main() -> Result<()> {
     let config = Config::read()?;
     config.logging.install()?;
     let message_directory = config.instance_directory.join("messages");
-    tokio::fs::create_dir_all(&message_directory)
+    let test_message_directory = message_directory.join(haku_contract::TEST_SEND_DIRECTORY);
+    tokio::fs::create_dir_all(&test_message_directory)
         .await
         .context("cannot create Message Storage under HAKU_INSTANCE_DIRECTORY")?;
     // Driver errors can include deployment credentials or connection details.
@@ -102,6 +105,7 @@ async fn main() -> Result<()> {
         mail_changes: changes::listen(registry.clone()),
         registry,
         message_storage: MessageStorage::new(message_directory),
+        test_message_storage: MessageStorage::new(test_message_directory),
         databases: InstanceDatabases::new(config.instance_directory),
         max_message_size: config.max_message_size,
         stand_in_password_hash,
@@ -109,7 +113,12 @@ async fn main() -> Result<()> {
             .context("cannot read the system DNS configuration")?,
         jmap_concurrency: jmap::ConcurrencyLimits::new(&jmap::LIMITS),
     });
-    let application = router(compute, config.control_plane_secret, config.edge_secret);
+    let application = router(
+        compute,
+        config.control_plane_secret,
+        config.edge_secret,
+        config.worker_secret,
+    );
 
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
@@ -124,6 +133,7 @@ fn router(
     compute: Arc<Compute>,
     control_plane_secret: SecretString,
     edge_secret: SecretString,
+    worker_secret: SecretString,
 ) -> Router {
     let control_plane = Router::new()
         .route(
@@ -138,6 +148,10 @@ fn router(
         .route(
             DKIM_PATH,
             post(dkim::dkim).layer(DefaultBodyLimit::max(dkim::DKIM_BODY_LIMIT)),
+        )
+        .route(
+            haku_contract::PREPARE_TEST_SEND_PATH,
+            post(test_send::prepare),
         )
         .route_layer(middleware::from_fn_with_state(
             control_plane_secret,
@@ -190,8 +204,18 @@ fn router(
             edge_secret,
             authenticate_service,
         ));
+    let worker = Router::new()
+        .route(
+            haku_contract::RELEASE_TEST_SEND_PATH,
+            post(test_send::release),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            worker_secret,
+            authenticate_service,
+        ));
     control_plane
         .merge(edge)
+        .merge(worker)
         .layer(middleware::from_fn(request_span))
         .with_state(compute)
 }
@@ -353,7 +377,9 @@ mod tests {
     use secrecy::{ExposeSecret, SecretString};
 
     use axum::http::{HeaderMap, HeaderValue};
-    use haku_contract::{DKIM_PATH, REQUEST_ID_HEADER};
+    use haku_contract::{
+        DKIM_PATH, PREPARE_TEST_SEND_PATH, RELEASE_TEST_SEND_PATH, REQUEST_ID_HEADER,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::{MAIL_PASSWORD_SALT_LENGTH, hash_password, request_id, router};
@@ -376,28 +402,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_control_plane_secret_reaches_dkim_management() -> anyhow::Result<()> {
+    async fn each_internal_operation_requires_its_callers_secret() -> anyhow::Result<()> {
         let (_directory, compute) = crate::delivery::tests::test_compute(1024).await?;
         let control_plane = "c".repeat(64);
         let edge = "e".repeat(64);
+        let worker = "a".repeat(64);
         let application = router(
             compute,
             SecretString::from(control_plane.clone()),
             SecretString::from(edge.clone()),
+            SecretString::from(worker.clone()),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         tokio::spawn(async move { axum::serve(listener, application).await });
 
-        assert_eq!(
-            post_status(address, DKIM_PATH, &edge).await?,
-            "HTTP/1.1 401 Unauthorized"
-        );
-        // The control plane gets past authentication, to the body that this request lacks.
-        assert_eq!(
-            post_status(address, DKIM_PATH, &control_plane).await?,
-            "HTTP/1.1 415 Unsupported Media Type"
-        );
+        for (path, allowed, denied) in [
+            (DKIM_PATH, &control_plane, [&edge, &worker]),
+            (PREPARE_TEST_SEND_PATH, &control_plane, [&edge, &worker]),
+            (RELEASE_TEST_SEND_PATH, &worker, [&edge, &control_plane]),
+        ] {
+            for token in denied {
+                assert_eq!(
+                    post_status(address, path, token).await?,
+                    "HTTP/1.1 401 Unauthorized"
+                );
+            }
+            // The authorized caller reaches the handler, which requires a body.
+            assert_eq!(
+                post_status(address, path, allowed).await?,
+                "HTTP/1.1 415 Unsupported Media Type"
+            );
+        }
         Ok(())
     }
 

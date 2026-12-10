@@ -4,10 +4,12 @@ use std::{
     collections::BTreeMap,
     env, fs,
     net::IpAddr,
+    num::NonZeroU32,
     path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result, bail, ensure};
+use haku_jobs::test_send::DEFAULT_INSTANCE_CLAIM_LIMIT;
 use haku_telemetry::logging::Logging;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -19,15 +21,15 @@ const SERVICE_SECRET_HEX_LENGTH: usize = 64;
 
 pub(crate) struct Config {
     pub(crate) registry: PgConnectOptions,
-    pub(crate) logging: Logging,
     pub(crate) sending: SendingConfig,
-    _compute_url: reqwest::Url,
-    _compute_secret: SecretString,
-    _message_directory: PathBuf,
+    pub(crate) instance_claim_limit: NonZeroU32,
+    pub(crate) compute_url: reqwest::Url,
+    pub(crate) compute_secret: SecretString,
+    pub(crate) message_directory: PathBuf,
 }
 
 impl Config {
-    pub(crate) fn read() -> Result<Self> {
+    pub(crate) fn read() -> Result<(Self, Logging)> {
         let sending = optional_setting("HAKU_SENDING_CONFIG")?.map_or_else(
             || Ok(SendingConfig::default()),
             |path| SendingConfig::read(Path::new(&path)),
@@ -63,18 +65,24 @@ impl Config {
             message_directory.is_dir(),
             "HAKU_MESSAGE_DIRECTORY must be an accessible directory"
         );
+        let instance_claim_limit = optional_setting("HAKU_WORKER_INSTANCE_CLAIM_LIMIT")?
+            .map_or(Ok(DEFAULT_INSTANCE_CLAIM_LIMIT), |limit| limit.parse())
+            .context("HAKU_WORKER_INSTANCE_CLAIM_LIMIT must be a positive integer")?;
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
             optional_setting("RUST_LOG")?.as_deref(),
         )?;
-        Ok(Self {
-            registry,
+        Ok((
+            Self {
+                registry,
+                sending,
+                instance_claim_limit,
+                compute_url,
+                compute_secret,
+                message_directory,
+            },
             logging,
-            sending,
-            _compute_url: compute_url,
-            _compute_secret: compute_secret,
-            _message_directory: message_directory,
-        })
+        ))
     }
 }
 
@@ -107,9 +115,9 @@ enum ConnectionConfig {
     HakuRelay {},
 }
 
-struct SendingConnection {
-    settings: ConnectionSettings,
-    _password: Option<SecretString>,
+pub(crate) struct SendingConnection {
+    pub(crate) settings: ConnectionSettings,
+    pub(crate) password: Option<SecretString>,
 }
 
 /// The only connection representation allowed to be serialized into the catalog.
@@ -125,7 +133,7 @@ pub(crate) enum ConnectionSettings {
     HakuRelay,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SmtpTls {
     ImplicitTls,
@@ -186,6 +194,10 @@ impl SendingConfig {
         })
     }
 
+    pub(crate) fn connection(&self, name: &str) -> Option<&SendingConnection> {
+        self.connections.get(name)
+    }
+
     pub(crate) fn connection_settings(&self) -> BTreeMap<&str, &ConnectionSettings> {
         self.connections
             .iter()
@@ -221,12 +233,12 @@ impl ConnectionConfig {
                         tls,
                         username,
                     },
-                    _password: Some(read_password(&directory.join(password_file))?),
+                    password: Some(read_password(&directory.join(password_file))?),
                 })
             }
             Self::HakuRelay {} => Ok(SendingConnection {
                 settings: ConnectionSettings::HakuRelay,
-                _password: None,
+                password: None,
             }),
         }
     }

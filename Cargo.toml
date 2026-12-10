@@ -7,6 +7,7 @@ members = [
     "crates/contract",
     "crates/auth",
     "crates/delivery",
+    "crates/jobs",
     "crates/smtp-proto",
     "crates/telemetry",
     "infra/edge",
@@ -33,6 +34,7 @@ haku-auth = { path = "crates/auth" }
 haku-core = { path = "crates/core" }
 haku-delivery = { path = "crates/delivery" }
 haku-contract = { path = "crates/contract" }
+haku-jobs = { path = "crates/jobs" }
 haku-protocol = { path = "crates/protocol" }
 haku-storage = { path = "crates/storage" }
 haku-telemetry = { path = "crates/telemetry" }

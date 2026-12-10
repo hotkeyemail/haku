@@ -2,11 +2,14 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { Console, Data, Effect, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+import { FetchHttpClient } from "effect/http";
 
 import { runCommand } from "./command";
 import { registryUrl } from "./config";
 import { Registry, registryLayer } from "./database";
-import { domains, sendingActivations, sendingCatalog } from "./schema";
+import { domains, sendingActivations, sendingCatalog, testSendResults } from "./schema";
+import { sendingTest, testSendState } from "./test-send";
 
 class SendingStatusFailed extends Data.TaggedError("SendingStatusFailed")<{
   message: string;
@@ -23,6 +26,14 @@ const statusRows = Schema.Array(
     active: Schema.NullOr(Schema.String),
     desired: Schema.NullOr(Schema.String),
     workerReporting: Schema.Boolean,
+    lastTest: Schema.NullOr(
+      Schema.Struct({
+        id: Schema.String.check(Schema.isUUID()),
+        state: testSendState,
+        activated: Schema.Boolean,
+        reason: Schema.NullOr(Schema.String),
+      }),
+    ),
   }),
 );
 
@@ -37,6 +48,17 @@ const sendingStatus = Effect.gen(function* () {
         ${sendingCatalog.assignments} -> (${domains.instanceId}::text) ->> 'default'
       )`,
       workerReporting: sql<boolean>`${sendingCatalog.singleton} IS NOT NULL`,
+      lastTest: sql<unknown>`(
+        SELECT jsonb_build_object(
+          'id', ${testSendResults.testId}, 'state', ${testSendResults.state},
+          'activated', ${testSendResults.activated}, 'reason',
+          coalesce(${testSendResults.activationFailureReason}, ${testSendResults.failureReason})
+        )
+        FROM ${testSendResults}
+        WHERE ${testSendResults.domain} = ${domains.name}
+          AND ${testSendResults.instanceId} = ${domains.instanceId}
+        ORDER BY ${testSendResults.createdAt} DESC, ${testSendResults.testId} DESC LIMIT 1
+      )`,
     })
     .from(domains)
     .leftJoin(
@@ -59,20 +81,32 @@ const sendingStatus = Effect.gen(function* () {
       ),
     );
 
-  for (const { domain, active, desired, workerReporting } of rows) {
+  for (const { domain, active, desired, workerReporting, lastTest } of rows) {
     const assignment = workerReporting ? (desired ?? "none") : "unknown (worker not reporting)";
     const pending = workerReporting && active !== desired ? " (pending_test)" : "";
-    yield* Console.log(`${domain}  active: ${active ?? "none"}  desired: ${assignment}${pending}`);
+    const test = lastTest
+      ? `  last test: ${lastTest.state} ${lastTest.id}${lastTest.reason ? ` (${lastTest.reason})` : ""}`
+      : "";
+    yield* Console.log(
+      `${domain}  active: ${active ?? "none"}  desired: ${assignment}${pending}${test}`,
+    );
   }
 });
 
 await runCommand(
   Effect.gen(function* () {
     const [command, ...args] = process.argv.slice(2);
-    if (command !== "status" || args.length !== 0) {
-      return yield* new InvalidSendingCommand({ message: "Usage: sending status" });
-    }
     const url = yield* registryUrl;
-    yield* sendingStatus.pipe(Effect.provide(registryLayer(url)));
+    if (command === "status" && args.length === 0) {
+      return yield* sendingStatus.pipe(Effect.provide(registryLayer(url)));
+    }
+    if (command === "test") {
+      return yield* sendingTest(args).pipe(
+        Effect.provide(registryLayer(url)),
+        Effect.provide(FetchHttpClient.layer),
+        Effect.provide(SecureRandom.layerWebCrypto),
+      );
+    }
+    return yield* new InvalidSendingCommand({ message: "Usage: sending status | sending test" });
   }),
 );

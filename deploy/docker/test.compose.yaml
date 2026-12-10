@@ -1,6 +1,5 @@
 # Test-only overlay for deploy/docker/test.sh, never used by deployments. It adds a DNS fixture
-# that answers the DKIM key records Compute verifies, so activation goes through the same lookup
-# a deployment makes, with the records the test writes.
+# and an SMTP receiver for DKIM key verification and Test Send.
 networks:
   dkim-dns:
     ipam:
@@ -28,3 +27,28 @@ services:
       - dkim-dns
     environment:
       HAKU_DKIM_DNS_SERVER: 172.31.53.53:53
+
+  # Neither SMTP port is published on the host.
+  smtp-receiver:
+    image: python:3.14-alpine
+    command: ["python", "/smtp-receiver.py"]
+    networks:
+      default:
+        aliases: [wrong-smtp-name]
+    volumes:
+      - ./deploy/docker/smtp-receiver.py:/smtp-receiver.py:ro
+      - ${HAKU_SMTP_FIXTURES:?set HAKU_SMTP_FIXTURES}:/fixtures
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 2465)).close(); socket.create_connection(('127.0.0.1', 2587)).close()"]
+      interval: 1s
+      timeout: 2s
+      retries: 20
+
+  worker:
+    environment:
+      SSL_CERT_FILE: /test-trust/ca.pem
+    volumes:
+      - ${HAKU_SMTP_FIXTURES:?set HAKU_SMTP_FIXTURES}/ca.pem:/test-trust/ca.pem:ro
+    depends_on:
+      smtp-receiver:
+        condition: service_healthy

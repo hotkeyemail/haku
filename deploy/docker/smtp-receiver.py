@@ -1,0 +1,113 @@
+"""Scripted SMTP endpoint for the Compose acceptance run."""
+
+import asyncio
+import base64
+import contextlib
+import json
+import ssl
+from functools import partial
+from pathlib import Path
+
+FIXTURES = Path("/fixtures")
+PASSWORD = (FIXTURES / "password").read_bytes().strip()
+CREDENTIAL = base64.b64encode(b"\x00fixture@example.net\x00" + PASSWORD)
+
+
+async def receive(reader, writer, *, mode, tls):
+    options_file = FIXTURES / f"{mode}.json"
+    options = json.loads(options_file.read_text()) if options_file.exists() else {}
+    encrypted = mode == "implicit"
+    authenticated = False
+    sender = False
+    recipients = 0
+
+    async def reply(text):
+        writer.write(text.encode("ascii") + b"\r\n")
+        await writer.drain()
+
+    try:
+        await reply("220 smtp-receiver ESMTP")
+        while line := await reader.readline():
+            command, _, argument = line.rstrip(b"\r\n").partition(b" ")
+            command = command.upper()
+            if command == b"EHLO":
+                features = ["250-smtp-receiver"]
+                if encrypted:
+                    features += ["250-AUTH PLAIN"]
+                    features += ["250-8BITMIME"] if options.get("eight_bit", True) else []
+                    features += [f"250-SIZE {options.get('size', 1048576)}"]
+                else:
+                    features += ["250-STARTTLS"]
+                await reply("\r\n".join([*features, "250 HELP"]))
+            elif command == b"STARTTLS" and not encrypted:
+                await reply("220 2.0.0 Start TLS")
+                await writer.start_tls(tls)
+                encrypted = True
+            elif command == b"AUTH" and encrypted:
+                if argument == b"PLAIN " + CREDENTIAL and not options.get("reject_auth"):
+                    authenticated = True
+                    await reply("235 2.7.0 Authenticated")
+                else:
+                    await reply("535 5.7.8 Authentication rejected")
+            elif command == b"MAIL" and authenticated:
+                sender = True
+                await reply("250 2.1.0 Sender accepted")
+            elif command == b"RCPT" and sender:
+                rcpt = argument[3:].strip(b"<>").decode("ascii")
+                response = options.get("recipient_replies", {}).get(rcpt, "250 2.1.5 Recipient accepted")
+                if response.startswith("2"):
+                    recipients += 1
+                await reply(response)
+            elif command == b"DATA" and recipients:
+                await reply("354 Send the message")
+                if delay := options.get("read_stall_seconds"):
+                    await asyncio.sleep(delay)
+                message = await read_data(reader)
+                if message is None:
+                    return
+                (FIXTURES / f"{mode}.eml").write_bytes(message)
+                if options.get("drop_after_data"):
+                    return
+                if delay := options.get("final_stall_seconds"):
+                    await asyncio.sleep(delay)
+                await reply(options.get("final_reply", "250 2.0.0 Accepted"))
+                sender = False
+                recipients = 0
+            elif command == b"QUIT":
+                await reply("221 Closing")
+                return
+            else:
+                await reply("503 5.5.1 Bad command sequence")
+    except (ConnectionError, ssl.SSLError):
+        # The client may close on an early failure or when it loses its claim.
+        return
+    finally:
+        writer.close()
+        with contextlib.suppress(ConnectionError, ssl.SSLError):
+            await writer.wait_closed()
+
+
+async def read_data(reader):
+    message = bytearray()
+    while line := await reader.readline():
+        if line == b".\r\n":
+            return bytes(message)
+        message.extend(line[1:] if line.startswith(b"..") else line)
+    return None
+
+
+async def main():
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(FIXTURES / "server.pem", FIXTURES / "server-key.pem")
+    implicit = await asyncio.start_server(
+        partial(receive, mode="implicit", tls=tls), "0.0.0.0", 2465, ssl=tls
+    )
+    starttls = await asyncio.start_server(
+        partial(receive, mode="starttls", tls=tls), "0.0.0.0", 2587
+    )
+    async with implicit, starttls:
+        await asyncio.gather(implicit.serve_forever(), starttls.serve_forever())
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

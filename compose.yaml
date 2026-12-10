@@ -94,6 +94,7 @@ services:
       HAKU_WORKER_SECRET: ${HAKU_WORKER_SECRET:?set HAKU_WORKER_SECRET}
       HAKU_MESSAGE_DIRECTORY: /var/lib/haku/messages
       HAKU_SENDING_CONFIG: /sending/connections.json
+      HAKU_WORKER_INSTANCE_CLAIM_LIMIT: ${HAKU_WORKER_INSTANCE_CLAIM_LIMIT:-}
     networks: [default, relay]
     volumes:
       - type: volume

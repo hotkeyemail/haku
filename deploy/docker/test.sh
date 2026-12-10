@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 project=${COMPOSE_PROJECT_NAME:-haku-compose-test}
 export COMPOSE_PROJECT_NAME=$project
-# The overlay adds the DNS fixture that DKIM activation checks records against.
+# The overlay provides the DKIM DNS fixture and the Test Send SMTP receiver.
 export COMPOSE_FILE=compose.yaml:deploy/docker/test.compose.yaml
 export HAKU_POSTGRES_PASSWORD HAKU_COMPUTE_REGISTRY_PASSWORD HAKU_CONTROL_PLANE_SECRET \
   HAKU_EDGE_SECRET HAKU_SEED_MAIL_PASSWORD HAKU_WORKER_SECRET HAKU_WORKER_REGISTRY_PASSWORD \
@@ -35,7 +35,14 @@ HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 HAKU_SENDING_DIRECTORY=$(mktemp -d)
 export HAKU_SENDING_DIRECTORY
-trap 'docker compose logs --no-color >&2 || true; docker compose down --volumes; rm -f "$HAKU_TLS_DIRECTORY/chain.pem" "$HAKU_TLS_DIRECTORY/key.pem" "$HAKU_SENDING_DIRECTORY/connections.json"; rmdir "$HAKU_TLS_DIRECTORY" "$HAKU_SENDING_DIRECTORY"; rm -rf "$HAKU_DNS_FIXTURE_DIRECTORY"' EXIT
+HAKU_SMTP_FIXTURES=$(mktemp -d)
+export HAKU_SMTP_FIXTURES
+cleanup() {
+  docker compose logs --no-color >&2 || true
+  docker compose down --volumes
+  rm -rf "$HAKU_TLS_DIRECTORY" "$HAKU_SENDING_DIRECTORY" "$HAKU_SMTP_FIXTURES" "$HAKU_DNS_FIXTURE_DIRECTORY"
+}
+trap cleanup EXIT
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes -days 1 \
   -subj /CN=mx.example.test -addext subjectAltName=DNS:mx.example.test,IP:127.0.0.1 \
   -keyout "$HAKU_TLS_DIRECTORY/key.pem" \
@@ -45,13 +52,42 @@ chmod 755 "$HAKU_TLS_DIRECTORY"
 chmod 644 "$HAKU_TLS_DIRECTORY/key.pem"
 export SSL_CERT_FILE="$HAKU_TLS_DIRECTORY/chain.pem"
 export NODE_EXTRA_CA_CERTS="$HAKU_TLS_DIRECTORY/chain.pem"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve \
+  -nodes -days 1 -sha256 \
+  -subj /CN=Haku-Compose-Test-CA -addext 'basicConstraints=critical,CA:TRUE' \
+  -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+  -keyout "$HAKU_SMTP_FIXTURES/ca-key.pem" -out "$HAKU_SMTP_FIXTURES/ca.pem"
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:named_curve -nodes \
+  -subj /CN=smtp-receiver -keyout "$HAKU_SMTP_FIXTURES/server-key.pem" \
+  -out "$HAKU_SMTP_FIXTURES/server.csr"
+printf '%s\n' 'subjectAltName=DNS:smtp-receiver' 'extendedKeyUsage=serverAuth' \
+  'basicConstraints=critical,CA:FALSE' > "$HAKU_SMTP_FIXTURES/extensions"
+openssl x509 -req -sha256 -in "$HAKU_SMTP_FIXTURES/server.csr" -CA "$HAKU_SMTP_FIXTURES/ca.pem" \
+  -CAkey "$HAKU_SMTP_FIXTURES/ca-key.pem" -CAcreateserial -days 1 \
+  -extfile "$HAKU_SMTP_FIXTURES/extensions" -out "$HAKU_SMTP_FIXTURES/server.pem"
+openssl rand -hex 32 > "$HAKU_SMTP_FIXTURES/password"
+cp "$HAKU_SMTP_FIXTURES/password" "$HAKU_SENDING_DIRECTORY/password"
+chmod 755 "$HAKU_SENDING_DIRECTORY"
+chmod 644 "$HAKU_SENDING_DIRECTORY/password"
 cat > "$HAKU_SENDING_DIRECTORY/connections.json" <<EOF
 {
-  "connections": {"relay": {"kind": "haku_relay"}},
-  "assignments": {"$HAKU_SEED_INSTANCE_ID": {"default": "relay"}}
+  "connections": {
+    "implicit": {
+      "kind": "external_smtp", "host": "smtp-receiver", "port": 2465,
+      "tls": "implicit_tls", "username": "fixture@example.net", "password_file": "password"
+    },
+    "starttls": {
+      "kind": "external_smtp", "host": "smtp-receiver", "port": 2587,
+      "tls": "starttls", "username": "fixture@example.net", "password_file": "password"
+    },
+    "bad-certificate-name": {
+      "kind": "external_smtp", "host": "wrong-smtp-name", "port": 2465,
+      "tls": "implicit_tls", "username": "fixture@example.net", "password_file": "password"
+    }
+  },
+  "assignments": {"$HAKU_SEED_INSTANCE_ID": {"default": "implicit"}}
 }
 EOF
-chmod 755 "$HAKU_SENDING_DIRECTORY"
 docker compose build migrate compute edge worker
 docker compose up --detach seed
 # The seed runs once Compute is up; wait for it to finish.
@@ -63,6 +99,12 @@ sending_status() {
 }
 
 test "$(sending_status)" = 'example.test  active: none  desired: unknown (worker not reporting)'
+source deploy/docker/test-sending.sh
+if outcome=$(sending_test external-recipient@example.net implicit 2>&1); then
+  echo "Test Send was accepted before Worker published the catalog" >&2
+  exit 1
+fi
+[[ "$outcome" == *"has not published a Sending Connection catalog"* ]]
 docker compose up --detach worker
 for attempt in {1..30}; do
   if test "$(docker compose exec -T postgres psql --username=haku --dbname=haku \
@@ -71,7 +113,10 @@ for attempt in {1..30}; do
   fi
   sleep 1
 done
-test "$(sending_status)" = 'example.test  active: none  desired: relay (pending_test)'
+test "$(sending_status)" = 'example.test  active: none  desired: implicit (pending_test)'
+check_sending
+check_interrupted_test
+echo "Compose setup activated external SMTP over implicit TLS and STARTTLS"
 
 python3 - <<'PYTHON'
 import base64
@@ -198,7 +243,7 @@ assert_jmap_sign_in_rejected(authorization)
 PYTHON
 
 # Read Compute's volume from a throwaway container: the service image has no shell.
-docker run --rm --volume "${project}_compute-data:/data:ro" \
+docker run --rm -i --volume "${project}_compute-data:/data:ro" \
   --env HAKU_SEED_INSTANCE_ID python:3.13-slim python3 - <<'PYTHON'
 import os
 import sqlite3
@@ -206,6 +251,7 @@ from pathlib import Path
 
 data = Path("/data")
 instance = os.environ["HAKU_SEED_INSTANCE_ID"]
+assert not list((data / "messages" / "test-sends" / instance).iterdir())
 with sqlite3.connect((data / f"{instance}.sqlite3").as_uri() + "?mode=ro", uri=True) as db:
     [(uid, name, key)] = db.execute(
         "SELECT mm.uid, mb.name, m.message_object FROM mailbox_messages mm"
@@ -340,6 +386,14 @@ assert selector(removed, name)["state"] == "removed", removed
 # Haku-managed signing needs the active selector; switching back retires it.
 enabled = dkim_ok(*in_domain("mode", "--mode", "haku"))
 assert enabled["mode"] == "haku_managed", enabled
+unsigned = subprocess.run(
+    ["docker", "compose", "run", "--rm", "-T", "--no-deps", "seed", "bun", "src/sending.ts",
+     "test", "--domain", domain, "--from", os.environ["HAKU_SEED_MAIL_ADDRESS"],
+     "--to", "external-recipient@example.net"],
+    capture_output=True,
+    text=True,
+)
+assert unsigned.returncode != 0 and "requires Haku-managed DKIM signing" in unsigned.stderr + unsigned.stdout
 switched = dkim_ok(*in_domain("mode", "--mode", "provider"))
 assert switched["mode"] == "provider_managed", switched
 assert selector(switched, "mail-2026")["state"] == "retiring", switched

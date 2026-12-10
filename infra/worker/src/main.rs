@@ -1,13 +1,14 @@
-//! Publishes the deployment's Sending Connections from Worker.
+//! Runs outbound mail Jobs and publishes the deployment's Sending Connections.
 
 mod catalog;
 mod config;
+mod test_send;
 
 use std::time::Duration;
 
 use anyhow::Result;
 use config::Config;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::time::{Instant, MissedTickBehavior};
 use uuid::Uuid;
 
@@ -18,8 +19,8 @@ const REGISTRY_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let config = Config::read()?;
-    config.logging.install()?;
+    let (config, logging) = Config::read()?;
+    logging.install()?;
     let worker_id = Uuid::new_v4();
     let registry = PgPoolOptions::new()
         .acquire_timeout(REGISTRY_ACQUIRE_TIMEOUT)
@@ -38,6 +39,15 @@ async fn main() -> Result<()> {
         "published the Sending Connection catalog"
     );
 
+    let worker = test_send::Worker::new(registry.clone(), worker_id, config)?;
+    tokio::select! {
+        () = refresh_catalog(&registry, &worker, worker_id) => {}
+        () = worker.run() => {}
+    }
+    Ok(())
+}
+
+async fn refresh_catalog(registry: &PgPool, worker: &test_send::Worker, worker_id: Uuid) {
     let mut refresh = tokio::time::interval_at(
         Instant::now() + CATALOG_REFRESH_INTERVAL,
         CATALOG_REFRESH_INTERVAL,
@@ -45,7 +55,7 @@ async fn main() -> Result<()> {
     refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         refresh.tick().await;
-        if let Err(_registry_error) = catalog::publish(&registry, &config.sending, worker_id).await
+        if let Err(_registry_error) = catalog::publish(registry, worker.sending(), worker_id).await
         {
             tracing::warn!(
                 event = "sending.catalog_refresh_failed",

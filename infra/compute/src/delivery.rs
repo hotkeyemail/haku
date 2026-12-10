@@ -346,6 +346,7 @@ pub(crate) mod tests {
             mail_changes,
             databases,
             message_storage,
+            test_message_storage: MessageStorage::new(dir.path().join("test-sends")),
             max_message_size,
             stand_in_password_hash: "stand-in".to_owned(),
             authenticator: haku_auth::Authenticator::with_name_servers(&[])?,

@@ -6,6 +6,50 @@ use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Queues a Test Send using the control-plane credential.
+pub const PREPARE_TEST_SEND_PATH: &str = "/internal/sending/test";
+
+/// Releases the Message Object of a finished Test Send using Worker's credential.
+pub const RELEASE_TEST_SEND_PATH: &str = "/internal/worker/sending/test/release";
+
+/// Isolates ephemeral Test Send objects from ordinary Message Objects.
+pub const TEST_SEND_DIRECTORY: &str = "test-sends";
+
+/// Validated input for a Test Send, including its client-generated correlation ID.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrepareTestSendRequest {
+    /// The ID printed by the Administrator's command.
+    pub test_id: Uuid,
+    /// The catalog lookup's observed owner. Compute resolves ownership again before queueing.
+    pub expected_instance_id: Uuid,
+    /// The canonical Domain to test.
+    pub domain: String,
+    /// The sending Mail Account's address.
+    pub from: EmailAddress,
+    /// The one explicit test recipient.
+    pub to: EmailAddress,
+    /// A named entry in Worker's catalog.
+    pub connection: String,
+}
+
+impl std::fmt::Debug for PrepareTestSendRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PrepareTestSendRequest")
+            .field("test_id", &self.test_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Identifies a Test Send without granting access to its message contents.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TestSendId {
+    /// The Test Send ID.
+    pub test_id: Uuid,
+}
+
 /// The control-plane operation for creating a mail account.
 pub const CREATE_MAIL_ACCOUNT_PATH: &str = "/internal/mail-accounts";
 

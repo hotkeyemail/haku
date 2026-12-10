@@ -14,7 +14,7 @@ docker compose up --build --detach
 | `migrate` | Applies the registry migrations, then exits |
 | `registry-roles` | Grants Compute access to read routes and Worker access to publish the catalog, then exits |
 | `compute` | Mail operations; holds the `compute-data` volume with instance databases and message objects |
-| `worker` | Publishes the Sending Connection catalog and mounts the Message Storage subdirectory read-only |
+| `worker` | Publishes the Sending Connection catalog, runs Test Sends and mounts Message Storage read-only |
 | `seed` | Creates the seed instance, its domain and mail account through Compute, then exits |
 | `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), IMAP STARTTLS on `HAKU_IMAP_PORT` (143 by default), implicit TLS IMAP on `HAKU_IMAPS_PORT` (993 by default), and JMAP on loopback at `HAKU_JMAP_PORT` (8080 by default) |
 
@@ -81,10 +81,10 @@ not start with any other value. A change applies to selectors replaced after it.
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project
-name, sends a message through Edge, waits for an IMAP IDLE update and reads
-the message over IMAP. It checks `sending status` before and after Worker
-publishes its catalog, then removes the containers and volumes. It
-needs Docker, OpenSSL, and Python 3.
+name. It activates external SMTP over implicit TLS and STARTTLS against a
+local scripted receiver. It also sends a message through Edge, waits for
+an IMAP IDLE update and reads the message over IMAP. The script removes its
+containers and volumes afterwards. It needs Docker, OpenSSL and Python 3.
 
 ```sh
 deploy/docker/test.sh
@@ -151,9 +151,42 @@ Read the desired and active assignment for each Domain from the Platform Registr
 docker compose run --rm --no-deps migrate bun src/sending.ts status
 ```
 
-A reported desired connection shows `pending_test` until an Administrator
-activates it with a passing Test Send. Test Send and delivery are being added in
-the [sending milestone](https://github.com/hotkeyemail/haku/milestone/3).
+### Test and activate external SMTP
+
+Register your sending domain with the provider and complete its DNS verification.
+Configure the provider's SMTP hostname, port, TLS mode and authentication
+username in `connections.json`. Use the provider's SMTP credential in the
+password file. Worker verifies the provider's certificate and authenticates
+over implicit TLS or required STARTTLS. Test Send currently uses
+provider-managed DKIM. Configure signing with the provider and publish the
+DNS records it supplies.
+
+Run a Test Send from an existing Mail Account to a mailbox you can check.
+
+```sh
+docker compose run --rm --no-deps seed bun src/sending.ts test \
+  --domain example.test --from seed-mail@example.test --to recipient@example.net \
+  --connection primary
+```
+
+Omit `--connection` to use the Domain override or the Instance default. A
+desired connection shows `pending_test` until a Test Send activates it.
+`sending status` shows the active connection and the latest Test Send. A
+failed replacement leaves the current activation in effect.
+
+The test passes when the SMTP provider confirms acceptance after DATA. The
+provider may later reject delivery to the destination or report a bounce.
+Check its delivery logs, events or bounce reports for failures after
+acceptance. Haku does not import provider bounce events in this milestone.
+
+The command prints the test ID as soon as the Job is queued and stops waiting
+after 60 seconds. Use `sending status` to see the durable result. Worker
+continues the attempt after the command stops waiting. A lost final reply
+can mean the provider received the message despite the failed result.
+Worker never retries a Test Send. The command warns when the catalog is
+older than two minutes. Outside Compose, set `HAKU_SENDING_STALE_SECONDS`
+to change that interval. Set `HAKU_WORKER_INSTANCE_CLAIM_LIMIT` to change the
+default limit of four live claims per Instance.
 
 ## Opt-in direct-to-MX Relay
 

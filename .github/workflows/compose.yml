@@ -20,7 +20,7 @@ jobs:
           mkdir "$RUNNER_TEMP/himalaya"
           tar --extract --gzip --file "$RUNNER_TEMP/himalaya.tgz" --directory "$RUNNER_TEMP/himalaya"
           find "$RUNNER_TEMP/himalaya" -type f -name himalaya -exec dirname {} \; >>"$GITHUB_PATH"
-      - name: Receive a message and read it over IMAP through Docker Compose
+      - name: Check inbound mail, IMAP and Test Send through Docker Compose
         run: deploy/docker/test.sh
 
   jmap-test-suite:

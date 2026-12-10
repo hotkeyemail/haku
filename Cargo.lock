@@ -819,6 +819,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "haku-jobs"
+version = "0.1.0"
+dependencies = [
+ "haku-delivery",
+ "haku-telemetry",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "haku-protocol"
 version = "0.1.0"
 dependencies = [
@@ -891,14 +904,23 @@ name = "haku-worker"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "argon2",
+ "getrandom 0.4.3",
+ "haku-contract",
+ "haku-core",
+ "haku-delivery",
+ "haku-jobs",
+ "haku-storage",
  "haku-telemetry",
  "reqwest",
+ "rustls",
  "secrecy",
  "serde",
  "serde_json",
  "sqlx",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "uuid",
 ]

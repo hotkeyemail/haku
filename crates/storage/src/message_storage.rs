@@ -136,7 +136,13 @@ impl MessageStorage {
         instance_id: InstanceId,
         key: &MessageObjectKey,
     ) -> Result<Vec<u8>, MessageStorageError> {
-        Ok(fs::read(self.instance_directory(instance_id).join(key.as_str())).await?)
+        Ok(fs::read(self.object_path(instance_id, key)).await?)
+    }
+
+    /// Locates a validated Message Object within the given Instance's storage.
+    #[must_use]
+    pub fn object_path(&self, instance_id: InstanceId, key: &MessageObjectKey) -> PathBuf {
+        self.instance_directory(instance_id).join(key.as_str())
     }
 
     fn instance_directory(&self, instance_id: InstanceId) -> PathBuf {

@@ -9,6 +9,15 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+argon2.workspace = true
+getrandom.workspace = true
+haku-contract.workspace = true
+haku-core.workspace = true
+haku-delivery.workspace = true
+haku-jobs.workspace = true
+haku-storage.workspace = true
+rustls.workspace = true
+tokio-util.workspace = true
 haku-telemetry.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
