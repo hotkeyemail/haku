@@ -22,6 +22,9 @@ export const designNav: DesignNavGroup[] = [
       { title: "Colors", to: "/design/colors" },
       { title: "Typography", to: "/design/typography" },
       { title: "Icons", to: "/design/icons" },
+      { title: "Density and spacing", to: "/design/spacing" },
+      { title: "Glow", to: "/design/glow" },
+      { title: "Words", to: "/design/words" },
     ],
   },
 ];

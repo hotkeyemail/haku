@@ -68,7 +68,16 @@ describe("design section", () => {
     const titles = within(sidebar)
       .getAllByRole("link")
       .map((link) => link.textContent);
-    expect(titles.slice(0, 5)).toEqual(["Brand", "Overview", "Colors", "Typography", "Icons"]);
+    expect(titles.slice(0, 8)).toEqual([
+      "Brand",
+      "Overview",
+      "Colors",
+      "Typography",
+      "Icons",
+      "Density and spacing",
+      "Glow",
+      "Words",
+    ]);
   });
 
   it.each(designNav.flatMap((group) => group.items))(
@@ -142,5 +151,35 @@ describe("icons page", () => {
     await renderAt("/design/icons");
     expect(screen.getByText(/Remix Icon/)).toBeTruthy();
     expect(screen.getByText(/Icons take the colour of the text around them\./)).toBeTruthy();
+  });
+});
+
+describe("spacing page", () => {
+  it("states the single medium density and the sizing step above shadcn", async () => {
+    await renderAt("/design/spacing");
+    expect(screen.getByRole("heading", { level: 2, name: "Density" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Sizing" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Spacing" })).toBeTruthy();
+    expect(screen.getByText(/112\.5%/)).toBeTruthy();
+  });
+});
+
+describe("glow page", () => {
+  it("says where glow is allowed and where it is not", async () => {
+    await renderAt("/design/glow");
+    expect(screen.getByRole("heading", { level: 2, name: "Where glow is allowed" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Where glow is not" })).toBeTruthy();
+  });
+});
+
+describe("words page", () => {
+  it("covers sentence case, uppercase headings, error wording and glossary terms", async () => {
+    await renderAt("/design/words");
+    for (const name of ["Sentence case", "Headings", "Error wording", "Glossary terms"]) {
+      expect(screen.getByRole("heading", { level: 2, name })).toBeTruthy();
+    }
+    expect(screen.getByRole("link", { name: "GLOSSARY.md" }).getAttribute("href")).toBe(
+      "https://github.com/hotkeyemail/haku/blob/main/GLOSSARY.md",
+    );
   });
 });

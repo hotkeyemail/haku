@@ -14,8 +14,11 @@ import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
 import { Route as DesignBrandRouteImport } from './routes/design/brand'
 import { Route as DesignColorsRouteImport } from './routes/design/colors'
+import { Route as DesignGlowRouteImport } from './routes/design/glow'
 import { Route as DesignIconsRouteImport } from './routes/design/icons'
+import { Route as DesignSpacingRouteImport } from './routes/design/spacing'
 import { Route as DesignTypographyRouteImport } from './routes/design/typography'
+import { Route as DesignWordsRouteImport } from './routes/design/words'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -42,14 +45,29 @@ const DesignColorsRoute = DesignColorsRouteImport.update({
   path: '/colors',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignGlowRoute = DesignGlowRouteImport.update({
+  id: '/glow',
+  path: '/glow',
+  getParentRoute: () => DesignRoute,
+} as any)
 const DesignIconsRoute = DesignIconsRouteImport.update({
   id: '/icons',
   path: '/icons',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignSpacingRoute = DesignSpacingRouteImport.update({
+  id: '/spacing',
+  path: '/spacing',
+  getParentRoute: () => DesignRoute,
+} as any)
 const DesignTypographyRoute = DesignTypographyRouteImport.update({
   id: '/typography',
   path: '/typography',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignWordsRoute = DesignWordsRouteImport.update({
+  id: '/words',
+  path: '/words',
   getParentRoute: () => DesignRoute,
 } as any)
 
@@ -58,16 +76,22 @@ export interface FileRoutesByFullPath {
   '/design': typeof DesignRouteWithChildren
   '/design/brand': typeof DesignBrandRoute
   '/design/colors': typeof DesignColorsRoute
+  '/design/glow': typeof DesignGlowRoute
   '/design/icons': typeof DesignIconsRoute
+  '/design/spacing': typeof DesignSpacingRoute
   '/design/typography': typeof DesignTypographyRoute
+  '/design/words': typeof DesignWordsRoute
   '/design/': typeof DesignIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/design/brand': typeof DesignBrandRoute
   '/design/colors': typeof DesignColorsRoute
+  '/design/glow': typeof DesignGlowRoute
   '/design/icons': typeof DesignIconsRoute
+  '/design/spacing': typeof DesignSpacingRoute
   '/design/typography': typeof DesignTypographyRoute
+  '/design/words': typeof DesignWordsRoute
   '/design': typeof DesignIndexRoute
 }
 export interface FileRoutesById {
@@ -76,8 +100,11 @@ export interface FileRoutesById {
   '/design': typeof DesignRouteWithChildren
   '/design/brand': typeof DesignBrandRoute
   '/design/colors': typeof DesignColorsRoute
+  '/design/glow': typeof DesignGlowRoute
   '/design/icons': typeof DesignIconsRoute
+  '/design/spacing': typeof DesignSpacingRoute
   '/design/typography': typeof DesignTypographyRoute
+  '/design/words': typeof DesignWordsRoute
   '/design/': typeof DesignIndexRoute
 }
 export interface FileRouteTypes {
@@ -87,16 +114,22 @@ export interface FileRouteTypes {
     | '/design'
     | '/design/brand'
     | '/design/colors'
+    | '/design/glow'
     | '/design/icons'
+    | '/design/spacing'
     | '/design/typography'
+    | '/design/words'
     | '/design/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/design/brand'
     | '/design/colors'
+    | '/design/glow'
     | '/design/icons'
+    | '/design/spacing'
     | '/design/typography'
+    | '/design/words'
     | '/design'
   id:
     | '__root__'
@@ -104,8 +137,11 @@ export interface FileRouteTypes {
     | '/design'
     | '/design/brand'
     | '/design/colors'
+    | '/design/glow'
     | '/design/icons'
+    | '/design/spacing'
     | '/design/typography'
+    | '/design/words'
     | '/design/'
   fileRoutesById: FileRoutesById
 }
@@ -151,11 +187,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignColorsRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/glow': {
+      id: '/design/glow'
+      path: '/glow'
+      fullPath: '/design/glow'
+      preLoaderRoute: typeof DesignGlowRouteImport
+      parentRoute: typeof DesignRoute
+    }
     '/design/icons': {
       id: '/design/icons'
       path: '/icons'
       fullPath: '/design/icons'
       preLoaderRoute: typeof DesignIconsRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/spacing': {
+      id: '/design/spacing'
+      path: '/spacing'
+      fullPath: '/design/spacing'
+      preLoaderRoute: typeof DesignSpacingRouteImport
       parentRoute: typeof DesignRoute
     }
     '/design/typography': {
@@ -165,22 +215,35 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignTypographyRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/words': {
+      id: '/design/words'
+      path: '/words'
+      fullPath: '/design/words'
+      preLoaderRoute: typeof DesignWordsRouteImport
+      parentRoute: typeof DesignRoute
+    }
   }
 }
 
 interface DesignRouteChildren {
   DesignBrandRoute: typeof DesignBrandRoute
   DesignColorsRoute: typeof DesignColorsRoute
+  DesignGlowRoute: typeof DesignGlowRoute
   DesignIconsRoute: typeof DesignIconsRoute
+  DesignSpacingRoute: typeof DesignSpacingRoute
   DesignTypographyRoute: typeof DesignTypographyRoute
+  DesignWordsRoute: typeof DesignWordsRoute
   DesignIndexRoute: typeof DesignIndexRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
   DesignBrandRoute: DesignBrandRoute,
   DesignColorsRoute: DesignColorsRoute,
+  DesignGlowRoute: DesignGlowRoute,
   DesignIconsRoute: DesignIconsRoute,
+  DesignSpacingRoute: DesignSpacingRoute,
   DesignTypographyRoute: DesignTypographyRoute,
+  DesignWordsRoute: DesignWordsRoute,
   DesignIndexRoute: DesignIndexRoute,
 }
 
