@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::{
     config::{Config, ConnectionSettings, SendingConfig},
     external_smtp::{self, SmtpSetupError},
-    submission::SubmissionDelivery,
+    submission::{self, SubmissionDelivery},
 };
 
 /// Bound the number of open SMTP exchanges per Worker in addition to the per-Instance limit.
@@ -135,6 +135,7 @@ impl Worker {
 
     async fn poll_submissions(self: &Arc<Self>, attempts: &mut JoinSet<()>) {
         let queue = self.delivery_queue();
+        submission::expire(&queue).await;
         while attempts.len() < CONCURRENT_ATTEMPTS {
             let claiming_at = Instant::now();
             let claim = match queue.claim().await {
@@ -165,6 +166,7 @@ impl Worker {
             &self.registry,
             self.id,
             self.config.instance_claim_limit,
+            self.config.retry,
         )
     }
 

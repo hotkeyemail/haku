@@ -2,13 +2,16 @@
 
 use std::{borrow::Cow, fmt, num::NonZeroU32};
 
-use haku_delivery::{DeliveryFailure, DeliveryReason, RecipientOutcome};
+use haku_delivery::{DeliveryFailure, RecipientOutcome};
 use haku_telemetry::redact::ReplyStage;
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
-use crate::claims::owns_domain;
+use crate::{
+    claims::owns_domain,
+    progress::{Diagnostic, stage_name},
+};
 
 mod claims;
 
@@ -290,7 +293,7 @@ impl<'a> TestQueue<'a> {
             TestOutcome::Passed(_) => Checkpoint {
                 state: "failed",
                 stage: Some("final_reply"),
-                reason: Some("handoff_not_recorded"),
+                reason: Some("handoff_not_recorded".to_owned()),
                 ..Checkpoint::default()
             },
             TestOutcome::DeliveryFailed { failure, uncertain } => {
@@ -299,12 +302,12 @@ impl<'a> TestQueue<'a> {
             TestOutcome::Failed { stage, reason } => Checkpoint {
                 state: "failed",
                 stage: Some(stage_name(stage)),
-                reason: Some(reason),
+                reason: Some(reason.to_owned()),
                 ..Checkpoint::default()
             },
             TestOutcome::Interrupted => Checkpoint {
                 state: "interrupted",
-                reason: Some("claim_lost"),
+                reason: Some("claim_lost".to_owned()),
                 uncertain: handoff_recorded,
                 ..Checkpoint::default()
             },
@@ -439,7 +442,7 @@ async fn activate_generation(
 struct Checkpoint {
     state: &'static str,
     stage: Option<&'static str>,
-    reason: Option<&'static str>,
+    reason: Option<String>,
     code: Option<i32>,
     enhanced_status: Option<String>,
     summary: Option<String>,
@@ -449,20 +452,15 @@ struct Checkpoint {
 
 impl Checkpoint {
     fn from_failure(failure: DeliveryFailure, uncertain: bool) -> Self {
-        let summary = if let DeliveryReason::SizeLimit(limit) = failure.reason {
-            Some(format!("Server SIZE limit is {limit} octets"))
-        } else {
-            failure.smtp_reply_summary
-        };
+        let stage = stage_name(failure.stage);
+        let diagnostic = Diagnostic::from(failure);
         Self {
             state: "failed",
-            stage: Some(stage_name(failure.stage)),
-            reason: Some(reason_name(failure.reason)),
-            code: failure.smtp_code.map(i32::from),
-            enhanced_status: failure
-                .enhanced_status
-                .map(|[a, b, c]| format!("{a}.{b}.{c}")),
-            summary,
+            stage: Some(stage),
+            reason: diagnostic.reason,
+            code: diagnostic.smtp_code.map(i32::from),
+            enhanced_status: diagnostic.enhanced_status,
+            summary: diagnostic.smtp_reply_summary,
             uncertain,
             ..Self::default()
         }
@@ -478,7 +476,7 @@ impl Checkpoint {
         .bind(id)
         .bind(self.state)
         .bind(self.stage)
-        .bind(self.reason)
+        .bind(&self.reason)
         .bind(self.code)
         .bind(&self.enhanced_status)
         .bind(&self.summary)
@@ -488,45 +486,5 @@ impl Checkpoint {
         .execute(&mut **tx)
         .await?;
         Ok(())
-    }
-}
-
-fn stage_name(stage: ReplyStage) -> &'static str {
-    match stage {
-        ReplyStage::Connect => "connect",
-        ReplyStage::Tls => "tls",
-        ReplyStage::Auth => "auth",
-        ReplyStage::Mail => "mail",
-        ReplyStage::Rcpt => "rcpt",
-        ReplyStage::Data => "data",
-        ReplyStage::FinalReply => "final_reply",
-    }
-}
-
-fn reason_name(reason: DeliveryReason) -> &'static str {
-    match reason {
-        DeliveryReason::DnsUnavailable => "dns_unavailable",
-        DeliveryReason::NoSuchDomain => "no_such_domain",
-        DeliveryReason::NullMx => "null_mx",
-        DeliveryReason::NoUsableAddress => "no_usable_address",
-        DeliveryReason::NoAddressForFamily => "no_address_for_family",
-        DeliveryReason::DestinationNotPublic => "destination_not_public",
-        DeliveryReason::AllCandidatesFailed => "all_candidates_failed",
-        DeliveryReason::Rejected => "rejected",
-        DeliveryReason::InvalidReply => "invalid_reply",
-        DeliveryReason::Io => "io",
-        DeliveryReason::Timeout => "timeout",
-        DeliveryReason::StartTlsUnavailable => "starttls_unavailable",
-        DeliveryReason::CertificateNameMismatch => "certificate_name_mismatch",
-        DeliveryReason::CertificateInvalid => "certificate_invalid",
-        DeliveryReason::TlsFailed => "tls_failed",
-        DeliveryReason::AuthenticationFailed => "authentication_failed",
-        DeliveryReason::AuthenticationUnavailable => "authentication_unavailable",
-        DeliveryReason::SizeLimit(_) => "size_limit",
-        DeliveryReason::EightBitMimeUnavailable => "8bitmime_unavailable",
-        DeliveryReason::MessageLengthMismatch => "message_length_mismatch",
-        DeliveryReason::MessageMissingFinalCrlf => "message_missing_final_crlf",
-        DeliveryReason::HandoffDenied => "handoff_denied",
-        DeliveryReason::Cancelled => "cancelled",
     }
 }

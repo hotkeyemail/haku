@@ -9,9 +9,11 @@ publish.workspace = true
 
 [dependencies]
 argon2.workspace = true
+haku-contract.workspace = true
 haku-delivery.workspace = true
 haku-telemetry.workspace = true
 secrecy.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["json", "postgres", "uuid"] }
 thiserror.workspace = true

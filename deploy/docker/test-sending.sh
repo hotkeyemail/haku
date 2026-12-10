@@ -189,3 +189,77 @@ check_interrupted_test() {
   echo "Completed Test Send objects were not released" >&2
   return 1
 }
+
+# Waits for a completed Job whose recipients, in envelope order, ended with the given outcomes.
+wait_for_outcomes() {
+  local job_id=$1 expected=$2 outcomes
+  for _ in {1..60}; do
+    outcomes=$(registry_query "SELECT jsonb_path_query_array(recipients, '\$.progress[*].outcome')
+      FROM jobs WHERE job_id = '$job_id' AND completed_at IS NOT NULL")
+    if [[ -n "$outcomes" ]]; then
+      break
+    fi
+    sleep 1
+  done
+  [[ "$outcomes" == "$expected" ]] || {
+    printf 'Job %s ended %s, not %s\n' "$job_id" "${outcomes:-unfinished}" "$expected" >&2
+    return 1
+  }
+}
+
+# Partial RCPT TO acceptance, a temporary failure and a lost final reply, each followed by a retry
+# that carries only the recipients still without a final outcome.
+check_retries() {
+  local queued retried lost
+  # The secret rotation phase left the STARTTLS endpoint active.
+  cat > "$HAKU_SMTP_FIXTURES/starttls.json" <<'EOF'
+{
+  "recipient_sequences": {
+    "later@retry.test": ["451 4.2.1 Try again later"],
+    "bad@retry.test": ["550 5.1.1 No such user"],
+    "gone@retry.test": ["250 2.1.5 Recipient accepted", "550 5.1.1 No such user"]
+  },
+  "drop_after_data_once": ["lost@retry.test"]
+}
+EOF
+  queued=$(python3 deploy/docker/test-submission.py retries) || return 1
+  read -r retried lost <<< "$queued"
+  wait_for_outcomes "$retried" '["accepted_by_remote", "accepted_by_remote", "confirmed_failed"]' ||
+    return 1
+  # The recipient rejected after the lost reply may still have the first copy.
+  wait_for_outcomes "$lost" '["accepted_by_remote", "unconfirmed"]' || return 1
+  docker compose logs --no-color worker |
+    grep -F '"outcome":"handoff_unconfirmed_retrying"' | grep -F "$lost" >/dev/null || return 1
+
+  python3 - <<'PYTHON' || return 1
+import base64
+import json
+import os
+from pathlib import Path
+
+records = [
+    json.loads(path.read_text())
+    for path in sorted(Path(os.environ["HAKU_SMTP_FIXTURES"]).glob("attempt-*.json"))
+]
+
+
+def attempts(subject):
+    found = [
+        record for record in records
+        if f"Subject: {subject}\r\n".encode() in base64.b64decode(record["message"])
+    ]
+    assert len({record["message"] for record in found}) == 1, "a retry changed the prepared bytes"
+    return [(record["offered"], record["accepted"]) for record in found]
+
+
+assert attempts("Compose retry") == [
+    (["ok@retry.test", "later@retry.test", "bad@retry.test"], ["ok@retry.test"]),
+    (["later@retry.test"], ["later@retry.test"]),
+], attempts("Compose retry")
+assert attempts("Compose lost reply") == [
+    (["lost@retry.test", "gone@retry.test"], ["lost@retry.test", "gone@retry.test"]),
+    (["lost@retry.test", "gone@retry.test"], ["lost@retry.test"]),
+], attempts("Compose lost reply")
+PYTHON
+  rm "$HAKU_SMTP_FIXTURES/starttls.json"
+}

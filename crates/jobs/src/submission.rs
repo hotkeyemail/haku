@@ -1,16 +1,23 @@
 //! Registry claims, handoff fences and checkpoints for Submission delivery Jobs.
 
-use std::{fmt, num::NonZeroU32};
+use std::{fmt, num::NonZeroU32, time::SystemTime};
 
-use haku_delivery::RecipientOutcome;
-use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction, types::Json};
 use uuid::Uuid;
 
 use crate::{
-    claims::{BUSY_INSTANCE_LIMIT, JobKind, candidate, claim_seconds, owns_domain, reserve},
+    claims::{
+        BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, owns_domain, reserve,
+    },
+    progress::RecipientProgress,
+    retry::RetryPolicy,
     test_send::JobRegistryError,
 };
+
+mod checkpoint;
+
+use checkpoint::DeliveryState;
+pub use checkpoint::{AttemptOutcome, Checkpointed, Completion, ExpiredJob, Retry};
 
 /// PostgreSQL notification channel for newly queued delivery Jobs.
 pub const QUEUE_CHANNEL: &str = "haku_jobs_queued";
@@ -35,9 +42,6 @@ pub async fn lock_publication(
     Ok(())
 }
 
-/// Delay for a batch that cannot run until its activation becomes ready.
-const READINESS_DELAY_SECONDS: u32 = 30 * 60;
-
 /// A claimed Submission and the envelope and object reference needed to send it.
 pub struct DeliveryClaim {
     /// Stable Job ID, also used as the Submission ID.
@@ -56,11 +60,14 @@ pub struct DeliveryClaim {
     pub requires_8bit_mime: bool,
     /// Authenticated envelope sender.
     pub envelope_sender: String,
-    /// Eligible recipients, in envelope order.
+    /// Recipients without a final outcome, in envelope order.
     pub recipients: Vec<String>,
     /// Age of the Submission at claim time.
     pub queue_age_ms: i64,
     attempt_id: Uuid,
+    state: DeliveryState,
+    /// The envelope position of each entry in `recipients`.
+    positions: Vec<usize>,
 }
 
 impl DeliveryClaim {
@@ -68,6 +75,20 @@ impl DeliveryClaim {
     #[must_use]
     pub fn attempt_id(&self) -> Uuid {
         self.attempt_id
+    }
+
+    /// Where an outcome leaves each claimed recipient, in the order of `recipients`.
+    #[must_use]
+    pub fn assess(&self, outcome: &AttemptOutcome) -> Vec<RecipientProgress> {
+        self.positions
+            .iter()
+            .enumerate()
+            .map(|(index, &position)| {
+                let previous = self.state.progress[position].as_ref();
+                let observation = outcome.observation(index, self.positions.len());
+                RecipientProgress::after(previous, observation)
+            })
+            .collect()
     }
 }
 
@@ -82,41 +103,49 @@ impl fmt::Debug for DeliveryClaim {
     }
 }
 
-/// The result of one Submission delivery attempt.
-#[derive(Debug)]
-pub enum AttemptOutcome {
-    /// Every recipient was accepted in the final reply.
-    Delivered,
-    /// The batch could not start because its connection was not ready.
-    DeferredNotReady {
-        /// Stable readiness reason for this deferral.
-        reason: &'static str,
-    },
-    /// Preserves a stopped attempt and its object for recipient outcome and retry processing.
-    Held {
-        /// Stable reason for stopping the attempt.
-        reason: &'static str,
-        /// Adapter outcomes in envelope order, if the exchange ran.
-        outcomes: Vec<RecipientOutcome>,
-    },
-}
-
-/// Submission queue operations bound to one Worker and its claim limit.
+/// Submission queue operations bound to one Worker, its claim limit and its retry policy.
 #[derive(Debug)]
 pub struct DeliveryQueue<'a> {
     registry: &'a PgPool,
     worker: Uuid,
     instance_claim_limit: i64,
+    policy: RetryPolicy,
+    now: Option<i64>,
 }
 
 impl<'a> DeliveryQueue<'a> {
-    /// Uses the same Instance capacity as Test Sends.
+    /// Uses the same Instance capacity as Test Sends, and the database clock for scheduling.
     #[must_use]
-    pub fn new(registry: &'a PgPool, worker: Uuid, instance_claim_limit: NonZeroU32) -> Self {
+    pub fn new(
+        registry: &'a PgPool,
+        worker: Uuid,
+        instance_claim_limit: NonZeroU32,
+        policy: RetryPolicy,
+    ) -> Self {
         Self {
             registry,
             worker,
             instance_claim_limit: i64::from(instance_claim_limit.get()),
+            policy,
+            now: None,
+        }
+    }
+
+    /// Schedules against the given time instead of the database clock. Claims still expire by
+    /// the database clock.
+    #[must_use]
+    pub fn at(mut self, now: SystemTime) -> Self {
+        let since_epoch = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        self.now = Some(i64::try_from(since_epoch.as_micros()).unwrap_or(i64::MAX));
+        self
+    }
+
+    fn eligibility(&self) -> Eligibility {
+        Eligibility {
+            now: self.now,
+            window: Some(self.policy.window.as_secs_f64()),
         }
     }
 
@@ -134,12 +163,13 @@ impl<'a> DeliveryQueue<'a> {
                 &busy,
                 self.instance_claim_limit,
                 JobKind::Submission,
+                self.eligibility(),
             )
             .await?
             else {
                 break;
             };
-            if reserve(&mut tx, job, instance).await?
+            if reserve(&mut tx, job, instance, self.eligibility()).await?
                 && let Some(claim) = self.allocate(&mut tx, job, instance).await?
             {
                 tx.commit().await?;
@@ -150,6 +180,7 @@ impl<'a> DeliveryQueue<'a> {
         Ok(None)
     }
 
+    /// Claims the Job that [`reserve`] locked, unless the Instance is at its claim limit.
     async fn allocate(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -163,8 +194,10 @@ impl<'a> DeliveryQueue<'a> {
                AND (SELECT count(*) FROM jobs AS live WHERE live.instance_id = $4
                      AND live.completed_at IS NULL AND live.claim_expires_at > clock_timestamp()) < $5
              RETURNING domain, claim_generation, message_object, message_size, requires_8bit_mime,
-                       envelope_sender, recipients -> 'addresses' AS addresses,
-                       GREATEST(0, (extract(epoch FROM clock_timestamp() - created_at) * 1000)::bigint) AS queue_age_ms,
+                       envelope_sender, recipients,
+                       GREATEST(0, (extract(epoch FROM coalesce(
+                           'epoch'::timestamptz + $6::bigint * interval '1 microsecond',
+                           clock_timestamp()) - created_at) * 1000)::bigint) AS queue_age_ms,
                        gen_random_uuid() AS attempt_id",
         )
         .bind(job_id)
@@ -172,7 +205,11 @@ impl<'a> DeliveryQueue<'a> {
         .bind(claim_seconds())
         .bind(instance_id)
         .bind(self.instance_claim_limit)
+        .bind(self.now)
         .try_map(|row: sqlx::postgres::PgRow| {
+            let Json(mut state) = row.try_get::<Json<DeliveryState>, _>("recipients")?;
+            state.progress.resize(state.addresses.len(), None);
+            let positions = state.eligible();
             Ok(DeliveryClaim {
                 job_id,
                 instance_id,
@@ -182,9 +219,14 @@ impl<'a> DeliveryQueue<'a> {
                 message_size: row.try_get("message_size")?,
                 requires_8bit_mime: row.try_get("requires_8bit_mime")?,
                 envelope_sender: row.try_get("envelope_sender")?,
-                recipients: row.try_get::<Json<_>, _>("addresses")?.0,
+                recipients: positions
+                    .iter()
+                    .map(|&position| state.addresses[position].clone())
+                    .collect(),
                 queue_age_ms: row.try_get("queue_age_ms")?,
                 attempt_id: row.try_get("attempt_id")?,
+                state,
+                positions,
             })
         })
         .fetch_optional(&mut **tx)
@@ -208,14 +250,23 @@ impl<'a> DeliveryQueue<'a> {
 
     /// Records the accepted RCPT subset before Worker may release the DATA terminator.
     ///
+    /// `accepted` indexes the claim's recipients. The record names envelope positions.
+    ///
     /// # Errors
     ///
     /// Returns a PostgreSQL error when the possible handoff cannot be confirmed.
     pub async fn record_handoff(
         &self,
         claim: &DeliveryClaim,
-        recipients: &[usize],
+        accepted: &[usize],
     ) -> Result<bool, JobRegistryError> {
+        let Some(positions) = accepted
+            .iter()
+            .map(|&index| claim.positions.get(index).copied())
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(false);
+        };
         let mut tx = self.registry.begin().await?;
         let row = sqlx::query(
             "SELECT job_id FROM jobs
@@ -237,118 +288,12 @@ impl<'a> DeliveryQueue<'a> {
         )
         .bind(claim.job_id)
         .bind(claim.attempt_id)
-        .bind(Json(recipients))
+        .bind(Json(positions))
         .execute(&mut *tx)
         .await?
         .rows_affected()
             == 1;
         tx.commit().await?;
         Ok(recorded)
-    }
-
-    /// Saves the attempt and releases the claim, even after expiry if it is still the same generation.
-    ///
-    /// A replay after an unacknowledged result succeeds when that attempt is already checkpointed.
-    ///
-    /// # Errors
-    ///
-    /// Returns a PostgreSQL error when the checkpoint cannot be confirmed.
-    pub async fn checkpoint(
-        &self,
-        claim: &DeliveryClaim,
-        outcome: &AttemptOutcome,
-    ) -> Result<bool, JobRegistryError> {
-        let changed = match outcome {
-            AttemptOutcome::Delivered => self.complete(claim).await?,
-            AttemptOutcome::DeferredNotReady { reason } => {
-                self.suspend(
-                    claim,
-                    json!({"outcome": "deferred_not_ready", "reason": reason}),
-                    false,
-                )
-                .await?
-            }
-            AttemptOutcome::Held { reason, outcomes } => {
-                self.suspend(
-                    claim,
-                    json!({"reason": reason, "adapter_outcomes": outcomes}),
-                    true,
-                )
-                .await?
-            }
-        };
-        if changed {
-            return Ok(true);
-        }
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM jobs WHERE job_id = $1 AND checkpointed_attempt_id = $2)",
-        )
-        .bind(claim.job_id)
-        .bind(claim.attempt_id)
-        .fetch_one(self.registry)
-        .await?)
-    }
-
-    async fn complete(&self, claim: &DeliveryClaim) -> Result<bool, JobRegistryError> {
-        let mut tx = self.registry.begin().await?;
-        // A publish snapshot that predates the tombstone must see the active Job.
-        // Sharing the publication lock keeps this true even if diagnostics are pruned.
-        lock_publication(&mut tx, claim.instance_id).await?;
-        let indices: Vec<_> = (0..claim.recipients.len()).collect();
-        let summary = json!({"outcome": "accepted_by_remote", "recipient_count": indices.len()});
-        let completed = sqlx::query(
-            "WITH finished AS (
-                 UPDATE jobs SET completed_at = clock_timestamp(), checkpointed_attempt_id = $4,
-                     possible_handoff = NULL, claimed_by = NULL, claim_expires_at = NULL,
-                     message_object = NULL, message_size = NULL, envelope_sender = NULL,
-                     recipients = jsonb_build_object('last_attempt', $6::jsonb)
-                 WHERE job_id = $1 AND claim_generation = $2 AND claimed_by = $3
-                   AND possible_handoff ->> 'attempt_id' = $4::uuid::text
-                   AND possible_handoff -> 'recipients' = $5::jsonb
-                 RETURNING job_id, instance_id, outbox_version
-             )
-             INSERT INTO completed_jobs (job_id, instance_id, outbox_version)
-             SELECT job_id, instance_id, outbox_version FROM finished",
-        )
-        .bind(claim.job_id)
-        .bind(claim.generation)
-        .bind(self.worker)
-        .bind(claim.attempt_id)
-        .bind(Json(indices))
-        .bind(Json(summary))
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-            == 1;
-        tx.commit().await?;
-        Ok(completed)
-    }
-
-    async fn suspend(
-        &self,
-        claim: &DeliveryClaim,
-        result: Value,
-        hold: bool,
-    ) -> Result<bool, sqlx::Error> {
-        Ok(sqlx::query(
-            "UPDATE jobs SET checkpointed_attempt_id = $4, possible_handoff = NULL,
-                 claimed_by = NULL, claim_expires_at = NULL,
-                 recipients = jsonb_set(recipients, '{last_attempt}', $5::jsonb),
-                 due_at = CASE WHEN $6 THEN 'infinity'::timestamptz ELSE
-                     LEAST(expires_at, clock_timestamp() + make_interval(secs => $7)) END
-             WHERE job_id = $1 AND claim_generation = $2 AND claimed_by = $3
-               AND ($6 OR possible_handoff IS NULL)",
-        )
-        .bind(claim.job_id)
-        .bind(claim.generation)
-        .bind(self.worker)
-        .bind(claim.attempt_id)
-        .bind(Json(result))
-        .bind(hold)
-        .bind(f64::from(READINESS_DELAY_SECONDS))
-        .execute(self.registry)
-        .await?
-        .rows_affected()
-            == 1)
     }
 }

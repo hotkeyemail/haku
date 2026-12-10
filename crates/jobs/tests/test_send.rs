@@ -13,7 +13,11 @@ const SETTINGS: &str = r#"{"kind":"external_smtp","host":"smtp.example.net"}"#;
 #[tokio::test]
 async fn submission_completion_requires_handoff_and_releases_the_object_with_a_tombstone()
 -> Result<()> {
-    use haku_jobs::submission::{AttemptOutcome, DeliveryQueue};
+    use haku_delivery::RecipientOutcome;
+    use haku_jobs::{
+        retry::RetryPolicy,
+        submission::{AttemptOutcome, Checkpointed, DeliveryQueue},
+    };
 
     let Some(fixture) = Fixture::new().await? else {
         return Ok(());
@@ -36,24 +40,32 @@ async fn submission_completion_requires_handoff_and_releases_the_object_with_a_t
         &fixture.registry,
         fixture.worker,
         DEFAULT_INSTANCE_CLAIM_LIMIT,
+        RetryPolicy::default(),
     );
     let claim = queue.claim().await?.ok_or("Submission was not claimed")?;
     assert_eq!(claim.job_id, id);
     assert_eq!(claim.recipients, ["one@example.net", "two@example.net"]);
-    assert!(!queue.checkpoint(&claim, &AttemptOutcome::Delivered).await?);
+    let delivered = AttemptOutcome::Recipients(vec![RecipientOutcome::Accepted; 2]);
+    assert!(queue.checkpoint(&claim, &delivered).await?.is_none());
     assert!(queue.record_handoff(&claim, &[0, 1]).await?);
     assert!(!queue.record_handoff(&claim, &[0]).await?);
     sqlx::query("UPDATE jobs SET claim_expires_at = clock_timestamp() WHERE job_id = $1")
         .bind(id)
         .execute(&fixture.registry)
         .await?;
-    assert!(queue.checkpoint(&claim, &AttemptOutcome::Delivered).await?);
-    assert!(queue.checkpoint(&claim, &AttemptOutcome::Delivered).await?);
+    assert!(matches!(
+        queue.checkpoint(&claim, &delivered).await?,
+        Some(Checkpointed::Completed(_))
+    ));
+    assert!(matches!(
+        queue.checkpoint(&claim, &delivered).await?,
+        Some(Checkpointed::Repeated)
+    ));
     assert!(queue.claim().await?.is_none());
 
     let (version, released, outcome): (i64, bool, String) = sqlx::query_as(
         "SELECT c.outbox_version, j.message_object IS NULL AND j.possible_handoff IS NULL,
-                j.recipients -> 'last_attempt' ->> 'outcome'
+                j.recipients #>> '{progress,1,outcome}'
          FROM jobs j JOIN completed_jobs c USING (job_id) WHERE j.job_id = $1",
     )
     .bind(id)

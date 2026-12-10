@@ -78,11 +78,21 @@ are optional whole numbers of days in `.env`: `HAKU_MAX_RETRY_WINDOW_DAYS`
 (5 by default) and `HAKU_DKIM_TRANSIT_MARGIN_DAYS` (7 by default). Compute does
 not start with any other value. A change applies to selectors replaced after it.
 
+## Retries
+
+Worker retries mail that a provider has not accepted: first after 30 minutes,
+then twice as long each time up to 4 hours, for `HAKU_MAX_RETRY_WINDOW_DAYS`
+after submission. Set `HAKU_RETRY_FIRST_DELAY_SECONDS`,
+`HAKU_RETRY_MAX_DELAY_SECONDS` or `HAKU_RETRY_SATURATION_DELAY_SECONDS` in
+`.env` to change the waits. [Retries and recipient outcomes](../../docs/architecture.md#retries-and-recipient-outcomes)
+describes the rules.
+
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project
 name. It activates external SMTP over implicit TLS and STARTTLS against a
-local scripted receiver. It also sends a message through Edge, waits for
+local scripted receiver, and submits mail whose retries follow a partial
+rejection, a temporary failure and a lost final reply. It also sends a message through Edge, waits for
 an IMAP IDLE update and reads the message over IMAP. The script removes its
 containers and volumes afterwards. It needs Docker, OpenSSL and Python 3.
 

@@ -140,7 +140,7 @@ async fn wait_for_deferral(registry: &PgPool, job_id: Uuid) -> Result<()> {
         loop {
             let (attempt, retained, delayed): (Option<serde_json::Value>, bool, bool) =
                 sqlx::query_as(
-                    "SELECT recipients -> 'last_attempt', message_object = 'object',
+                    "SELECT recipients #> '{progress,0}', message_object = 'object',
                             due_at > clock_timestamp() AND claimed_by IS NULL
                             AND possible_handoff IS NULL AND completed_at IS NULL
                      FROM jobs WHERE job_id = $1",

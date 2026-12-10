@@ -6,10 +6,14 @@ use std::{
     net::IpAddr,
     num::NonZeroU32,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use haku_jobs::{activation::LoadedConnection, test_send::DEFAULT_INSTANCE_CLAIM_LIMIT};
+use haku_contract::DEFAULT_MAX_RETRY_WINDOW_DAYS;
+use haku_jobs::{
+    activation::LoadedConnection, retry::RetryPolicy, test_send::DEFAULT_INSTANCE_CLAIM_LIMIT,
+};
 use haku_telemetry::logging::Logging;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -18,11 +22,13 @@ use uuid::Uuid;
 
 /// A service secret is 32 random bytes written as hex, like Compute's and Edge's.
 const SERVICE_SECRET_HEX_LENGTH: usize = 64;
+const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 
 pub(crate) struct Config {
     pub(crate) registry: PgConnectOptions,
     pub(crate) sending: SendingConfig,
     pub(crate) instance_claim_limit: NonZeroU32,
+    pub(crate) retry: RetryPolicy,
     pub(crate) compute_url: reqwest::Url,
     pub(crate) compute_secret: SecretString,
     pub(crate) message_directory: PathBuf,
@@ -68,6 +74,7 @@ impl Config {
         let instance_claim_limit = optional_setting("HAKU_WORKER_INSTANCE_CLAIM_LIMIT")?
             .map_or(Ok(DEFAULT_INSTANCE_CLAIM_LIMIT), |limit| limit.parse())
             .context("HAKU_WORKER_INSTANCE_CLAIM_LIMIT must be a positive integer")?;
+        let retry = retry_policy(optional_setting)?;
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
             optional_setting("RUST_LOG")?.as_deref(),
@@ -77,6 +84,7 @@ impl Config {
                 registry,
                 sending,
                 instance_claim_limit,
+                retry,
                 compute_url,
                 compute_secret,
                 message_directory,
@@ -84,6 +92,44 @@ impl Config {
             logging,
         ))
     }
+}
+
+/// Reads the optional retry settings. The window is the variable Compute reads for DKIM
+/// retention, so the two cannot drift.
+fn retry_policy(setting: impl Fn(&str) -> Result<Option<String>>) -> Result<RetryPolicy> {
+    let positive = |name: &str| -> Result<Option<u32>> {
+        setting(name)?
+            .map(|value| {
+                value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit())
+                    .then(|| value.parse().ok())
+                    .flatten()
+                    .filter(|number| *number > 0)
+                    .with_context(|| format!("{name} must be a positive whole number"))
+            })
+            .transpose()
+    };
+    let seconds = |name: &str, default: Duration| -> Result<Duration> {
+        Ok(positive(name)?.map_or(default, |seconds| Duration::from_secs(seconds.into())))
+    };
+    let defaults = RetryPolicy::default();
+    let window_days =
+        positive("HAKU_MAX_RETRY_WINDOW_DAYS")?.unwrap_or(DEFAULT_MAX_RETRY_WINDOW_DAYS);
+    let policy = RetryPolicy {
+        first_delay: seconds("HAKU_RETRY_FIRST_DELAY_SECONDS", defaults.first_delay)?,
+        max_delay: seconds("HAKU_RETRY_MAX_DELAY_SECONDS", defaults.max_delay)?,
+        saturation_delay: seconds(
+            "HAKU_RETRY_SATURATION_DELAY_SECONDS",
+            defaults.saturation_delay,
+        )?,
+        window: Duration::from_secs(u64::from(window_days) * SECONDS_PER_DAY),
+    };
+    ensure!(
+        policy.first_delay <= policy.max_delay,
+        "HAKU_RETRY_MAX_DELAY_SECONDS must not be shorter than HAKU_RETRY_FIRST_DELAY_SECONDS"
+    );
+    Ok(policy)
 }
 
 /// Passwords stay in memory alongside the public settings they apply to.
@@ -308,5 +354,60 @@ fn optional_setting(name: &str) -> Result<Option<String>> {
         Ok(value) if !value.is_empty() => Ok(Some(value)),
         Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
         Err(env::VarError::NotUnicode(_)) => bail!("{name} must be valid UTF-8"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use haku_jobs::retry::RetryPolicy;
+
+    use super::retry_policy;
+
+    fn read(settings: &[(&str, &str)]) -> anyhow::Result<RetryPolicy> {
+        retry_policy(|name| {
+            Ok(settings
+                .iter()
+                .find(|(setting, _)| *setting == name)
+                .map(|(_, value)| (*value).to_owned()))
+        })
+    }
+
+    #[test]
+    fn every_part_of_the_retry_policy_is_configurable() -> anyhow::Result<()> {
+        assert_eq!(read(&[])?, RetryPolicy::default());
+        assert_eq!(
+            read(&[
+                ("HAKU_RETRY_FIRST_DELAY_SECONDS", "2"),
+                ("HAKU_RETRY_MAX_DELAY_SECONDS", "8"),
+                ("HAKU_RETRY_SATURATION_DELAY_SECONDS", "1"),
+                ("HAKU_MAX_RETRY_WINDOW_DAYS", "3"),
+            ])?,
+            RetryPolicy {
+                first_delay: Duration::from_secs(2),
+                max_delay: Duration::from_secs(8),
+                saturation_delay: Duration::from_secs(1),
+                window: Duration::from_hours(72),
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_unusable_retry_setting_stops_the_start_and_is_named() {
+        for (name, value) in [
+            ("HAKU_RETRY_FIRST_DELAY_SECONDS", "0"),
+            ("HAKU_RETRY_MAX_DELAY_SECONDS", "4h"),
+            // Shorter than the default first delay.
+            ("HAKU_RETRY_MAX_DELAY_SECONDS", "60"),
+            ("HAKU_RETRY_SATURATION_DELAY_SECONDS", "-1"),
+            ("HAKU_MAX_RETRY_WINDOW_DAYS", "+5"),
+        ] {
+            assert!(
+                read(&[(name, value)]).is_err_and(|error| error.to_string().contains(name)),
+                "{name}={value}"
+            );
+        }
     }
 }

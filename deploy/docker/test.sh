@@ -33,6 +33,9 @@ export HAKU_IMAP_PORT=${HAKU_IMAP_PORT:-1143}
 export HAKU_IMAPS_PORT=${HAKU_IMAPS_PORT:-1993}
 export HAKU_JMAP_PORT=${HAKU_JMAP_PORT:-8080}
 export HAKU_EDGE_JMAP_ORIGIN=https://127.0.0.1:$HAKU_JMAP_PORT
+# Retries within seconds, through the same settings a deployment has.
+export HAKU_RETRY_FIRST_DELAY_SECONDS=2
+export HAKU_RETRY_MAX_DELAY_SECONDS=4
 HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 HAKU_SENDING_DIRECTORY=$(mktemp -d)
@@ -225,7 +228,8 @@ python3 deploy/docker/test-submission.py after-activation
 # The two SMTP replies acknowledge acceptance before delivery may have happened.
 for ((waited = 0; waited < 30; waited++)); do
   completed=$(registry_query "SELECT count(*) FROM completed_jobs c JOIN jobs j USING (job_id)
-    WHERE j.message_object IS NULL AND j.recipients #>> '{last_attempt,outcome}' = 'accepted_by_remote'")
+    WHERE j.message_object IS NULL AND jsonb_path_query_array(j.recipients, '\$.progress[*].outcome')
+      = '[\"accepted_by_remote\", \"accepted_by_remote\"]'")
   if [ "$completed" = 2 ]; then
     break
   fi
@@ -233,6 +237,9 @@ for ((waited = 0; waited < 30; waited++)); do
 done
 test "$completed" = 2
 echo "Compose setup accepted SMTP Submission on 465 and 587, delivered both, and saved a client Sent copy"
+# Runs before the sign-in throttling checks, which lock this Mail Account out.
+check_retries
+echo "Compose setup retried only the remaining recipients after a temporary failure and a lost reply"
 
 python3 - <<'PYTHON'
 import base64
@@ -303,8 +310,10 @@ with sqlite3.connect((data / f"{instance}.sqlite3").as_uri() + "?mode=ro", uri=T
     )
     assert (uid, name) == (1, "INBOX")
     prepared = [
-        (data / "messages" / instance / object_key).read_bytes()
+        message
         for (object_key,) in db.execute("SELECT message_object FROM submissions")
+        if b"Subject: Compose SMTP submission\r\n"
+        in (message := (data / "messages" / instance / object_key).read_bytes())
     ]
     assert len(prepared) == 2, len(prepared)
     assert db.execute("SELECT count(*) FROM outbox").fetchone() == (0,)

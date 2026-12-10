@@ -1,18 +1,23 @@
 //! Streams prepared Submissions to the active external SMTP connection.
 
-use std::{path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use haku_core::email_address::EmailAddress;
 use haku_delivery::{
-    BatchOutcome, DeliveryAdapter, DeliveryBatch, RecipientOutcome,
+    BatchOutcome, DeliveryAdapter, DeliveryBatch,
     external_smtp::{ExternalSmtp, SmtpCredentials},
 };
 use haku_jobs::{
     activation::{ActivationRegistryError, ActivationVerifier, BatchActivation},
-    submission::{AttemptOutcome, DeliveryClaim, DeliveryQueue, QUEUE_CHANNEL},
+    progress::{RecipientProgress, TerminalReason},
+    submission::{
+        AttemptOutcome, Checkpointed, Completion, DeliveryClaim, DeliveryQueue, QUEUE_CHANNEL,
+        Retry,
+    },
     test_send::JobRegistryError,
 };
 use haku_storage::MessageStorage;
+use haku_telemetry::redact::ReplyStage;
 use secrecy::SecretString;
 use sqlx::{PgPool, postgres::PgListener};
 use tokio::{
@@ -103,6 +108,7 @@ impl SubmissionDelivery {
                 }
                 outcome = &mut delivery => outcome,
             };
+            log_attempt(&claim, &outcome);
             checkpoint(queue, &claim, &outcome).await;
         }
         .instrument(span)
@@ -143,10 +149,10 @@ impl SubmissionDelivery {
             SmtpCredentials::new(SecretString::from(username.clone()), password.clone());
         let adapter = tokio::select! {
             biased;
-            () = authority.cancellation.cancelled() => return held("claim_lost"),
+            () = authority.cancellation.cancelled() => return failed(ReplyStage::Connect, "claim_lost"),
             result = external_smtp::connect(host, *port, *tls, credentials) => match result {
                 Ok(adapter) => adapter,
-                Err(SmtpSetupError(_stage, reason)) => return held(reason),
+                Err(SmtpSetupError(stage, reason)) => return failed(stage, reason),
             },
         };
         self.exchange(queue, claim, &adapter, authority).await
@@ -186,7 +192,7 @@ impl SubmissionDelivery {
         authority: &Authority,
     ) -> AttemptOutcome {
         let Ok(sender) = claim.envelope_sender.parse() else {
-            return held("invalid_envelope_sender");
+            return failed(ReplyStage::Mail, "invalid_envelope_sender");
         };
         let Ok(recipients) = claim
             .recipients
@@ -194,17 +200,17 @@ impl SubmissionDelivery {
             .map(|address| address.parse::<EmailAddress>())
             .collect::<Result<Vec<_>, _>>()
         else {
-            return held("invalid_envelope_recipient");
+            return failed(ReplyStage::Rcpt, "invalid_envelope_recipient");
         };
         let (Ok(key), Ok(message_length)) = (
             claim.message_object.parse(),
             u64::try_from(claim.message_size),
         ) else {
-            return held("invalid_message_object_reference");
+            return failed(ReplyStage::Data, "invalid_message_object_reference");
         };
         let path = self.storage.object_path(claim.instance_id.into(), &key);
         let Ok(mut message) = tokio::fs::File::open(path).await else {
-            return held("message_object_unavailable");
+            return failed(ReplyStage::Data, "message_object_unavailable");
         };
         let batch = DeliveryBatch {
             envelope_sender: Some(&sender),
@@ -222,8 +228,8 @@ impl SubmissionDelivery {
             cancellation: &authority.cancellation,
         };
         match adapter.deliver(batch).await {
-            BatchOutcome::Recipients(outcomes) => summarize(outcomes, recipients.len()),
-            BatchOutcome::RelaySaturated => held("relay_saturated"),
+            BatchOutcome::Recipients(outcomes) => AttemptOutcome::Recipients(outcomes),
+            BatchOutcome::RelaySaturated => AttemptOutcome::RelaySaturated,
         }
     }
 }
@@ -257,33 +263,78 @@ async fn record_handoff(
     }
 }
 
-fn summarize(outcomes: Vec<RecipientOutcome>, recipient_count: usize) -> AttemptOutcome {
-    if recipient_count > 0
-        && outcomes.len() == recipient_count
-        && outcomes
-            .iter()
-            .all(|outcome| *outcome == RecipientOutcome::Accepted)
-    {
-        tracing::info!(
-            event = "delivery.attempt",
-            outcome = "accepted_by_remote",
-            recipient_count,
-            "remote SMTP accepted the Submission"
-        );
-        AttemptOutcome::Delivered
-    } else {
-        AttemptOutcome::Held {
-            reason: "delivery_incomplete",
-            outcomes,
+fn failed(stage: ReplyStage, reason: &'static str) -> AttemptOutcome {
+    AttemptOutcome::Failed { stage, reason }
+}
+
+/// Ends the Jobs whose retry window closed while they waited.
+pub(crate) async fn expire(queue: &DeliveryQueue<'_>) {
+    let expired = match queue.expire().await {
+        Ok(expired) => expired,
+        Err(error) => {
+            tracing::warn!(
+                event = "job.expiry_failed",
+                sqlstate = error.sqlstate().as_deref(),
+                "could not end expired Submission deliveries"
+            );
+            return;
         }
+    };
+    for job in expired {
+        let _span = tracing::info_span!(
+            "submission_delivery",
+            job_id = %job.job_id,
+            submission_id = %job.job_id,
+            instance_id = %job.instance_id,
+        )
+        .entered();
+        log_completed(&job.completion);
     }
 }
 
-fn held(reason: &'static str) -> AttemptOutcome {
-    AttemptOutcome::Held {
-        reason,
-        outcomes: Vec::new(),
+/// Reports an exchange as one event for each distinct result, however many recipients share it.
+fn log_attempt(claim: &DeliveryClaim, outcome: &AttemptOutcome) {
+    match outcome {
+        AttemptOutcome::Recipients(_) | AttemptOutcome::Failed { .. } => {
+            for (progress, recipient_count) in groups(claim.assess(outcome)) {
+                log_group(&progress, recipient_count);
+            }
+        }
+        // No exchange ran. The checkpoint reports these as deferrals.
+        AttemptOutcome::DeferredNotReady { .. } | AttemptOutcome::RelaySaturated => {}
     }
+}
+
+/// Counts recipients with the same result. Reply text varies by recipient, so it is left out.
+fn groups(progress: Vec<RecipientProgress>) -> Vec<(RecipientProgress, usize)> {
+    let mut groups = BTreeMap::new();
+    for mut recipient in progress {
+        recipient.diagnostic.smtp_reply_summary = None;
+        let key = (
+            recipient.outcome.as_str(),
+            recipient.diagnostic.stage.clone(),
+            recipient.diagnostic.smtp_code,
+            recipient.diagnostic.enhanced_status.clone(),
+            recipient.diagnostic.reason.clone(),
+        );
+        groups.entry(key).or_insert((recipient, 0)).1 += 1;
+    }
+    groups.into_values().collect()
+}
+
+fn log_group(progress: &RecipientProgress, recipient_count: usize) {
+    tracing::info!(
+        event = "delivery.attempt",
+        outcome = progress.outcome.as_str(),
+        delivery_uncertain = progress.delivery_uncertain,
+        terminal_reason = progress.terminal_reason.map(TerminalReason::as_str),
+        stage = progress.diagnostic.stage.as_deref(),
+        smtp_code = progress.diagnostic.smtp_code,
+        enhanced_status = progress.diagnostic.enhanced_status.as_deref(),
+        reason = progress.diagnostic.reason.as_deref(),
+        recipient_count,
+        "attempted Submission delivery"
+    );
 }
 
 async fn checkpoint(queue: &DeliveryQueue<'_>, claim: &DeliveryClaim, outcome: &AttemptOutcome) {
@@ -294,8 +345,10 @@ async fn checkpoint(queue: &DeliveryQueue<'_>, claim: &DeliveryClaim, outcome: &
         result = queue.checkpoint(claim, outcome).await;
     }
     match result {
-        Ok(true) => log_checkpoint(outcome, claim.recipients.len()),
-        Ok(false) => tracing::warn!(event = "job.claim_lost", "Submission checkpoint was fenced"),
+        Ok(Some(Checkpointed::Scheduled(retry))) => log_deferred(outcome, &retry),
+        Ok(Some(Checkpointed::Completed(completion))) => log_completed(&completion),
+        Ok(Some(Checkpointed::Repeated)) => log_repeated(),
+        Ok(None) => tracing::warn!(event = "job.claim_lost", "Submission checkpoint was fenced"),
         Err(error) => log_checkpoint_error(&error),
     }
 }
@@ -308,38 +361,41 @@ fn log_checkpoint_error(error: &JobRegistryError) {
     );
 }
 
-fn log_checkpoint(outcome: &AttemptOutcome, recipient_count: usize) {
-    match outcome {
-        AttemptOutcome::Delivered => log_completed(recipient_count),
-        AttemptOutcome::DeferredNotReady { reason } => log_deferred(reason),
-        AttemptOutcome::Held {
-            reason,
-            outcomes: _,
-        } => log_held(reason),
-    }
+fn log_repeated() {
+    tracing::info!(
+        event = "job.checkpointed",
+        "an earlier checkpoint had saved the Submission delivery"
+    );
 }
 
-fn log_completed(recipient_count: usize) {
+fn log_completed(completion: &Completion) {
     tracing::info!(
         event = "job.completed",
-        accepted_by_remote = recipient_count,
+        accepted_by_remote = completion.accepted_by_remote,
+        confirmed_failed = completion.confirmed_failed,
+        retry_exhausted = completion.retry_exhausted,
+        unconfirmed = completion.unconfirmed,
+        queue_age_ms = completion.queue_age_ms,
         "completed Submission delivery"
     );
 }
 
-fn log_deferred(reason: &str) {
+fn log_deferred(outcome: &AttemptOutcome, retry: &Retry) {
+    // A deferral applies to the whole batch. Attempt results are reported by `delivery.attempt`.
+    let (deferral, reason) = match outcome {
+        AttemptOutcome::DeferredNotReady { reason } => (Some("deferred_not_ready"), Some(*reason)),
+        AttemptOutcome::RelaySaturated => (Some("relay_saturated"), None),
+        AttemptOutcome::Recipients(_) | AttemptOutcome::Failed { .. } => (None, None),
+    };
     tracing::info!(
         event = "job.deferred",
-        outcome = "deferred_not_ready",
+        outcome = deferral,
         reason,
+        next_retry_at = retry.next_retry_at,
+        retry_delay_s = retry.retry_delay.as_secs(),
+        expires_at = retry.expires_at,
+        queue_age_ms = retry.queue_age_ms,
+        recipient_count = retry.eligible_recipients,
         "deferred Submission delivery"
-    );
-}
-
-fn log_held(reason: &str) {
-    tracing::warn!(
-        event = "job.delivery_held",
-        reason,
-        "held Submission delivery"
     );
 }

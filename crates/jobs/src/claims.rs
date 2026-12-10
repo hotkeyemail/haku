@@ -18,6 +18,16 @@ pub(crate) enum JobKind {
     Submission,
 }
 
+/// What decides whether a Job may start now. The default is the database clock and the Job's
+/// own expiry. Claim expiry always follows the database clock.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Eligibility {
+    /// An injected current time, in microseconds since the Unix epoch.
+    pub(crate) now: Option<i64>,
+    /// Seconds after submission when no further attempt may start.
+    pub(crate) window: Option<f64>,
+}
+
 /// Picks a Job that looked eligible without locking it. This is only a hint: [`reserve`]
 /// decides whether it can still be claimed.
 pub(crate) async fn candidate(
@@ -25,13 +35,18 @@ pub(crate) async fn candidate(
     skipped: &[Uuid],
     instance_limit: i64,
     kind: JobKind,
+    eligibility: Eligibility,
 ) -> Result<Option<(Uuid, Uuid)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT j.job_id, j.instance_id FROM jobs AS j
          WHERE (CASE WHEN $3 THEN j.test_id IS NOT NULL
                      ELSE j.submission_id IS NOT NULL AND j.format_version = 1 END)
            AND j.completed_at IS NULL AND j.claimed_by IS NULL
-           AND j.due_at <= clock_timestamp() AND j.expires_at > clock_timestamp()
+           AND j.due_at <= coalesce('epoch'::timestamptz + $4::bigint * interval '1 microsecond',
+                                    clock_timestamp())
+           AND LEAST(j.expires_at, j.created_at + make_interval(secs => $5::double precision))
+               > coalesce('epoch'::timestamptz + $4::bigint * interval '1 microsecond',
+                          clock_timestamp())
            AND j.instance_id <> ALL($2)
            AND (SELECT count(*) FROM jobs AS live WHERE live.instance_id = j.instance_id
                  AND live.completed_at IS NULL AND live.claim_expires_at > clock_timestamp()) < $1
@@ -40,6 +55,8 @@ pub(crate) async fn candidate(
     .bind(instance_limit)
     .bind(skipped)
     .bind(matches!(kind, JobKind::TestSend))
+    .bind(eligibility.now)
+    .bind(eligibility.window)
     .fetch_optional(&mut **tx)
     .await
 }
@@ -51,6 +68,7 @@ pub(crate) async fn reserve(
     tx: &mut Transaction<'_, Postgres>,
     job_id: Uuid,
     instance: Uuid,
+    eligibility: Eligibility,
 ) -> Result<bool, sqlx::Error> {
     // All allocators for one Instance acquire this lock before the Job's row lock and
     // recount live claims with a fresh snapshot after locking.
@@ -67,10 +85,16 @@ pub(crate) async fn reserve(
     Ok(sqlx::query(
         "SELECT job_id FROM jobs WHERE job_id = $1 AND claimed_by IS NULL
            AND completed_at IS NULL
-           AND due_at <= clock_timestamp() AND expires_at > clock_timestamp()
+           AND due_at <= coalesce('epoch'::timestamptz + $2::bigint * interval '1 microsecond',
+                                  clock_timestamp())
+           AND LEAST(expires_at, created_at + make_interval(secs => $3::double precision))
+               > coalesce('epoch'::timestamptz + $2::bigint * interval '1 microsecond',
+                          clock_timestamp())
          FOR UPDATE SKIP LOCKED",
     )
     .bind(job_id)
+    .bind(eligibility.now)
+    .bind(eligibility.window)
     .fetch_optional(&mut **tx)
     .await?
     .is_some())
@@ -97,7 +121,7 @@ mod tests {
     use sqlx::{AssertSqlSafe, PgPool, postgres::PgConnectOptions};
     use uuid::Uuid;
 
-    use super::{JobKind, candidate, reserve};
+    use super::{Eligibility, JobKind, candidate, reserve};
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -125,6 +149,7 @@ mod tests {
             "due_at = 'infinity', claimed_by = NULL, claim_expires_at = NULL",
             "due_at = clock_timestamp() + interval '30 minutes'",
             "expires_at = clock_timestamp()",
+            "created_at = clock_timestamp() - interval '2 hours'",
         ] {
             let (job, instance) = (Uuid::new_v4(), Uuid::new_v4());
             sqlx::query(
@@ -138,8 +163,12 @@ mod tests {
             .bind(instance)
             .execute(&registry)
             .await?;
+            let eligibility = Eligibility {
+                now: None,
+                window: Some(3600.0),
+            };
             let mut tx = registry.begin().await?;
-            let picked = candidate(&mut tx, &[], 1, JobKind::Submission).await?;
+            let picked = candidate(&mut tx, &[], 1, JobKind::Submission, eligibility).await?;
             assert_eq!(picked, Some((job, instance)), "{change}");
             sqlx::query(AssertSqlSafe(format!(
                 "UPDATE jobs SET {change} WHERE job_id = $1"
@@ -147,7 +176,10 @@ mod tests {
             .bind(job)
             .execute(&registry)
             .await?;
-            assert!(!reserve(&mut tx, job, instance).await?, "{change}");
+            assert!(
+                !reserve(&mut tx, job, instance, eligibility).await?,
+                "{change}"
+            );
             tx.rollback().await?;
             sqlx::query("DELETE FROM jobs").execute(&registry).await?;
         }

@@ -97,6 +97,11 @@ services:
       HAKU_MESSAGE_DIRECTORY: /var/lib/haku/messages
       HAKU_SENDING_CONFIG: /sending/connections.json
       HAKU_WORKER_INSTANCE_CLAIM_LIMIT: ${HAKU_WORKER_INSTANCE_CLAIM_LIMIT:-}
+      # The retry window is shared with Compute's DKIM retention.
+      HAKU_MAX_RETRY_WINDOW_DAYS: ${HAKU_MAX_RETRY_WINDOW_DAYS:-}
+      HAKU_RETRY_FIRST_DELAY_SECONDS: ${HAKU_RETRY_FIRST_DELAY_SECONDS:-}
+      HAKU_RETRY_MAX_DELAY_SECONDS: ${HAKU_RETRY_MAX_DELAY_SECONDS:-}
+      HAKU_RETRY_SATURATION_DELAY_SECONDS: ${HAKU_RETRY_SATURATION_DELAY_SECONDS:-}
     networks: [default, relay]
     volumes:
       - type: volume

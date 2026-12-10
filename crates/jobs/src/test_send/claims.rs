@@ -3,7 +3,7 @@
 use sqlx::{Postgres, Row, Transaction, types::Json};
 use uuid::Uuid;
 
-use crate::claims::{BUSY_INSTANCE_LIMIT, JobKind, candidate, claim_seconds, reserve};
+use crate::claims::{BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, reserve};
 
 use super::{JobRegistryError, RECOVERY_BATCH, TestClaim, TestQueue};
 
@@ -20,8 +20,14 @@ impl TestQueue<'_> {
         // Instances this pass cannot claim from, so a busy one doesn't hold up the others.
         let mut busy = Vec::new();
         while busy.len() < BUSY_INSTANCE_LIMIT {
-            let Some((job, instance)) =
-                candidate(&mut tx, &busy, self.instance_claim_limit, JobKind::TestSend).await?
+            let Some((job, instance)) = candidate(
+                &mut tx,
+                &busy,
+                self.instance_claim_limit,
+                JobKind::TestSend,
+                Eligibility::default(),
+            )
+            .await?
             else {
                 break;
             };
@@ -41,7 +47,7 @@ impl TestQueue<'_> {
         job: Uuid,
         instance: Uuid,
     ) -> Result<Option<TestClaim>, sqlx::Error> {
-        if !reserve(tx, job, instance).await? {
+        if !reserve(tx, job, instance, Eligibility::default()).await? {
             return Ok(None);
         }
         match self.allocate(tx, job, instance).await {

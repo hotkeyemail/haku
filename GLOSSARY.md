@@ -61,6 +61,14 @@ The native interface **Worker** calls to hand off a prepared **Message** batch a
 **Handoff Permission**:
 **Worker**'s authorization to release the bytes that can complete delivery after it durably records the recipients that might receive the **Message**.
 
+**Delivery outcome**:
+Where one envelope recipient of a **Submission** stands, one of a closed set that keeps confirmed failure apart from delivery that may have happened.
+_Avoid_: Delivery status (except JMAP's `deliveryStatus`), bounce state
+
+**Retry window**:
+The time after a **Submission** is accepted during which **Worker** can start another delivery attempt.
+_Avoid_: TTL, queue lifetime
+
 **Sending Connection**:
 A named way for **Worker** to hand off outbound mail, either through an external SMTP provider or through **Relay**, declared in deployment configuration.
 _Avoid_: Smart host, transport, provider config
