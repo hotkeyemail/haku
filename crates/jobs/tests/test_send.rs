@@ -223,6 +223,40 @@ async fn credential_or_generation_changes_prevent_activation() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn an_instance_being_claimed_elsewhere_does_not_hold_up_the_others() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let queue = TestQueue::new(
+        &fixture.registry,
+        fixture.worker,
+        DEFAULT_INSTANCE_CLAIM_LIMIT,
+    );
+    let later = Uuid::new_v4();
+    fixture
+        .insert_test(later, fixture.other_instance, "other.example.test")
+        .await?;
+    // Another claim allocator holds the Instance whose Test Send is due first.
+    let mut allocator = fixture.registry.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 147))")
+        .bind(fixture.instance)
+        .execute(&mut *allocator)
+        .await?;
+
+    let claim = queue
+        .claim()
+        .await?
+        .ok_or("the other Instance's Test Send")?;
+    assert_eq!(claim.test_id, later);
+    assert!(queue.claim().await?.is_none());
+
+    allocator.rollback().await?;
+    let claim = queue.claim().await?.ok_or("the first Test Send")?;
+    assert_eq!(claim.test_id, fixture.test_id);
+    fixture.cleanup().await
+}
+
 struct Fixture {
     registry: PgPool,
     instance: Uuid,
@@ -285,11 +319,6 @@ impl Fixture {
             .bind(self.other_instance)
             .execute(&self.registry)
             .await?;
-        sqlx::query("INSERT INTO domains (name, instance_id) VALUES ($1, $2)")
-            .bind(&self.domain)
-            .bind(self.instance)
-            .execute(&self.registry)
-            .await?;
         sqlx::query(
             "INSERT INTO sending_catalog (connections, assignments, worker_id, refreshed_at)
              VALUES (jsonb_build_object('provider', $1::jsonb), '{}', $2, clock_timestamp())",
@@ -298,14 +327,25 @@ impl Fixture {
         .bind(self.worker)
         .execute(&self.registry)
         .await?;
+        self.insert_test(self.test_id, self.instance, &self.domain)
+            .await
+    }
+
+    /// Queues a Test Send of a Domain that the Instance owns.
+    async fn insert_test(&self, test_id: Uuid, instance: Uuid, domain: &str) -> Result<()> {
+        sqlx::query("INSERT INTO domains (name, instance_id) VALUES ($1, $2)")
+            .bind(domain)
+            .bind(instance)
+            .execute(&self.registry)
+            .await?;
         sqlx::query(
             "INSERT INTO test_send_results (test_id, domain, instance_id, connection_name,
                                             connection_kind, connection_settings)
              VALUES ($1, $2, $3, 'provider', 'external_smtp', $4::jsonb)",
         )
-        .bind(self.test_id)
-        .bind(&self.domain)
-        .bind(self.instance)
+        .bind(test_id)
+        .bind(domain)
+        .bind(instance)
         .bind(SETTINGS)
         .execute(&self.registry)
         .await?;
@@ -314,7 +354,7 @@ impl Fixture {
                                message_size, envelope_sender, recipients, expires_at)
              VALUES ($1, $2, $3, 'synthetic', $1, 'object', 12, 'from@jobs.example.test',
                      '[\"one@example.net\"]', clock_timestamp() + interval '15 minutes')",
-        ).bind(self.test_id).bind(self.instance).bind(&self.domain).execute(&self.registry).await?;
+        ).bind(test_id).bind(instance).bind(domain).execute(&self.registry).await?;
         Ok(())
     }
 
