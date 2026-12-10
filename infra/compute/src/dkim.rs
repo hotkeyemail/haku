@@ -18,8 +18,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use haku_auth::dkim::{
-    KeyBinding, KeyEncryptionKey, KeyError, RecordRejection, SelectorName, TxtResolver,
-    generate_rsa_2048, record_name, record_value, seal_private_key, verify_record,
+    GeneratedKey, KeyBinding, KeyEncryptionKey, KeyError, RecordRejection, SelectorName,
+    TxtResolver, generate_rsa_2048, record_name, record_value, seal_private_key, verify_record,
 };
 use haku_contract::{
     DkimDisposition, DkimDomainMode, DkimDomainResponse, DkimErrorResponse, DkimRequest,
@@ -77,6 +77,8 @@ pub(crate) enum DkimFailure {
     InvalidSelectorName,
     /// A key could not be generated, sealed or opened.
     Key(KeyError),
+    /// The task that generated a key did not finish.
+    KeyTask(tokio::task::JoinError),
     /// The selector's record is still published, so it cannot be marked removed.
     DnsRecordPresent,
     /// The published record does not authorise the staged key.
@@ -98,6 +100,7 @@ impl std::error::Error for DkimFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Key(cause) => Some(cause),
+            Self::KeyTask(cause) => Some(cause),
             Self::Database(cause) => Some(cause),
             Self::KeyEncryptionKeyMissing
             | Self::Conflict(_)
@@ -253,7 +256,7 @@ impl<R: TxtResolver> DkimService<R> {
             None => SelectorName::generated(&utc_date_stamp(moment.now), moment.random)
                 .map_err(|_invalid| DkimFailure::InvalidSelectorName)?,
         };
-        let generated = generate_rsa_2048()?;
+        let generated = generate_key().await?;
         let sealed = seal_private_key(
             kek,
             KeyBinding {
@@ -398,6 +401,14 @@ impl<R: TxtResolver> DkimService<R> {
             KeyEncryptionKeyReadiness::Ready
         })
     }
+}
+
+/// Generates a key pair on the blocking pool: RSA key generation is far too slow for a thread that
+/// serves requests.
+async fn generate_key() -> Result<GeneratedKey, DkimFailure> {
+    Ok(tokio::task::spawn_blocking(generate_rsa_2048)
+        .await
+        .map_err(DkimFailure::KeyTask)??)
 }
 
 fn parse_name(text: &str) -> Result<SelectorName, DkimFailure> {
@@ -585,7 +596,7 @@ impl DkimFailure {
                 );
             }
             Self::DnsUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "dns_unavailable"),
-            Self::Key(_) => (StatusCode::INTERNAL_SERVER_ERROR, "key_failure"),
+            Self::Key(_) | Self::KeyTask(_) => (StatusCode::INTERNAL_SERVER_ERROR, "key_failure"),
             Self::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "database_failure"),
         };
         (status, reason.to_owned())
@@ -596,6 +607,7 @@ impl DkimFailure {
 fn log_server_failure(failure: &DkimFailure) {
     match failure {
         DkimFailure::Key(cause) => log_key_failure(cause),
+        DkimFailure::KeyTask(cause) => log_key_task_failure(cause),
         DkimFailure::Database(cause) => log_database_failure(cause),
         DkimFailure::KeyEncryptionKeyMissing
         | DkimFailure::Conflict(_)
@@ -608,6 +620,10 @@ fn log_server_failure(failure: &DkimFailure) {
 
 fn log_key_failure(cause: &KeyError) {
     tracing::error!(%cause, "DKIM key operation failed");
+}
+
+fn log_key_task_failure(cause: &tokio::task::JoinError) {
+    tracing::error!(%cause, "DKIM key generation task failed");
 }
 
 fn log_database_failure(cause: &sqlx::Error) {
@@ -626,13 +642,19 @@ fn refusal(status: StatusCode, reason: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, sync::Mutex};
+    use std::{
+        collections::HashMap,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
 
     use haku_auth::dkim::{DnsLookupError, KeyEncryptionKey, TxtResolver, record_value};
     use haku_contract::{DkimDisposition, DkimRequest, KeyEncryptionKeyReadiness};
     use haku_storage::{InstanceDatabases, InstanceId};
 
-    use super::{DkimFailure, DkimService, Moment, utc_date_stamp};
+    use super::{DkimFailure, DkimService, Moment, generate_key, utc_date_stamp};
     use haku_storage::DkimConflict;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -839,6 +861,21 @@ mod tests {
             .iter()
             .find(|selector| selector.name == name)
             .map(|selector| selector.state)
+    }
+
+    #[tokio::test]
+    async fn generating_a_key_leaves_the_runtime_free_for_other_requests() -> TestResult {
+        // The test runtime has one thread, so the other task runs before the key is ready only if
+        // generation does not hold that thread.
+        let ran = Arc::new(AtomicBool::new(false));
+        let other = tokio::spawn({
+            let ran = Arc::clone(&ran);
+            async move { ran.store(true, Ordering::SeqCst) }
+        });
+        generate_key().await?;
+        assert!(ran.load(Ordering::SeqCst));
+        other.await?;
+        Ok(())
     }
 
     #[test]
