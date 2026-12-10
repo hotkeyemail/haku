@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 /// Printed in place of every redacted value.
 const REDACTED: &str = "[redacted]";
 
@@ -86,7 +88,8 @@ impl RedactedEmail {
 }
 
 /// The SMTP stage a reply belongs to, which decides whether its text may be logged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReplyStage {
     /// Reading the greeting after connecting.
     Connect,

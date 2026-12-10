@@ -31,6 +31,7 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 haku-auth = { path = "crates/auth" }
 haku-core = { path = "crates/core" }
+haku-delivery = { path = "crates/delivery" }
 haku-contract = { path = "crates/contract" }
 haku-protocol = { path = "crates/protocol" }
 haku-storage = { path = "crates/storage" }

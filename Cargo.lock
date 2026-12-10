@@ -783,6 +783,7 @@ dependencies = [
  "rcgen",
  "rustls",
  "secrecy",
+ "serde",
  "smtp-proto",
  "thiserror",
  "tokio",
@@ -838,10 +839,26 @@ dependencies = [
 name = "haku-relay"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "axum",
+ "futures-util",
  "getrandom 0.4.3",
+ "haku-contract",
+ "haku-core",
+ "haku-delivery",
+ "haku-telemetry",
  "hickory-resolver",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "subtle",
  "thiserror",
  "tokio",
+ "tokio-rustls",
+ "tokio-util",
  "tracing",
 ]
 
@@ -862,6 +879,7 @@ dependencies = [
 name = "haku-telemetry"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
  "thiserror",
  "tracing",

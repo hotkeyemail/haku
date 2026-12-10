@@ -90,7 +90,7 @@ Constraints:
 | HTTP client | reqwest for Edge's calls to Compute, or a target-specific fetch adapter | Direction |
 | TLS | rustls with the aws-lc-rs provider, for Compute’s PostgreSQL connection and, through tokio-rustls, Edge’s protocol services | Direction |
 | Test certificates | rcgen 0.13, in tests only; 0.14 would add a second `base64` | Direction |
-| Serialization | serde and JSON for the internal Compute API | Direction |
+| Serialization | serde and JSON for the internal Compute and Relay APIs | Direction |
 | Credential cache fingerprints | HMAC-SHA-256 from RustCrypto in Compute | Direction |
 | Errors | thiserror in libraries, anyhow in services | Direction |
 | Logging and tracing | tracing, tracing-subscriber (`json` and `env-filter`), set up by `crates/telemetry` | Direction |

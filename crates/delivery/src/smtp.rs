@@ -8,8 +8,10 @@ use mail_send::{Error, SmtpClient};
 use smtp_proto::{EXT_8BIT_MIME, EXT_SIZE, EhloResponse};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader},
+    net::TcpStream,
     time::timeout,
 };
+use tokio_rustls::{TlsConnector, client::TlsStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -79,6 +81,49 @@ pub(super) async fn greeting<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
+pub(super) async fn ehlo<S: AsyncRead + AsyncWrite + Unpin>(
+    client: &mut SmtpClient<S>,
+    name: &str,
+    cancellation: &CancellationToken,
+    diagnostics: &Diagnostics<'_>,
+) -> Result<EhloResponse<String>, RecipientOutcome> {
+    pre_handoff(
+        cancellation,
+        ReplyStage::Connect,
+        diagnostics,
+        client.ehlo(name),
+    )
+    .await
+}
+
+pub(super) async fn start_tls(
+    mut client: SmtpClient<TcpStream>,
+    connector: &TlsConnector,
+    server_name: &str,
+    cancellation: &CancellationToken,
+    diagnostics: &Diagnostics<'_>,
+) -> Result<SmtpClient<TlsStream<TcpStream>>, RecipientOutcome> {
+    let response = pre_handoff(
+        cancellation,
+        ReplyStage::Tls,
+        diagnostics,
+        client.cmd(b"STARTTLS\r\n"),
+    )
+    .await?;
+    if response.code() != 220 {
+        let outcome = diagnostics.rejection(ReplyStage::Tls, &response);
+        close_after_rejection(&mut client, &outcome).await;
+        return Err(outcome);
+    }
+    pre_handoff(
+        cancellation,
+        ReplyStage::Tls,
+        diagnostics,
+        client.into_tls(connector, server_name),
+    )
+    .await
+}
+
 async fn transact<S: AsyncRead + AsyncWrite + Unpin>(
     client: &mut SmtpClient<S>,
     capabilities: &EhloResponse<String>,
@@ -141,26 +186,40 @@ fn mail_command(
     capabilities: &EhloResponse<String>,
     batch: &DeliveryBatch<'_>,
 ) -> Result<String, RecipientOutcome> {
-    let size = capabilities.size as u64;
+    capability_check(capabilities, batch).map_err(RecipientOutcome::Permanent)?;
     let mut command = format!(
         "MAIL FROM:<{}>",
         batch.envelope_sender.map_or("", EmailAddress::as_str)
     );
     if capabilities.has_capability(EXT_SIZE) {
-        // RFC 1870 §3 reserves zero to mean no fixed maximum.
-        if size != 0 && batch.message_length > size {
-            return Err(capability_failure(DeliveryReason::SizeLimit(size)));
-        }
         write!(&mut command, " SIZE={}", batch.message_length).expect("formatting into String");
     }
     if batch.has_8bit_body {
-        if !capabilities.has_capability(EXT_8BIT_MIME) {
-            return Err(capability_failure(DeliveryReason::EightBitMimeUnavailable));
-        }
         command.push_str(" BODY=8BITMIME");
     }
     command.push_str("\r\n");
     Ok(command)
+}
+
+pub(super) fn capability_check(
+    capabilities: &EhloResponse<String>,
+    batch: &DeliveryBatch<'_>,
+) -> Result<(), DeliveryFailure> {
+    let size = capabilities.size as u64;
+    // RFC 1870 §3 reserves zero to mean no fixed maximum.
+    if capabilities.has_capability(EXT_SIZE) && size != 0 && batch.message_length > size {
+        return Err(DeliveryFailure::new(
+            ReplyStage::Mail,
+            DeliveryReason::SizeLimit(size),
+        ));
+    }
+    if batch.has_8bit_body && !capabilities.has_capability(EXT_8BIT_MIME) {
+        return Err(DeliveryFailure::new(
+            ReplyStage::Mail,
+            DeliveryReason::EightBitMimeUnavailable,
+        ));
+    }
+    Ok(())
 }
 
 async fn send_recipients<S: AsyncRead + AsyncWrite + Unpin>(
@@ -314,10 +373,6 @@ pub(super) async fn pre_handoff<T>(
 
 pub(super) fn temporary(stage: ReplyStage, reason: DeliveryReason) -> RecipientOutcome {
     RecipientOutcome::Temporary(DeliveryFailure::new(stage, reason))
-}
-
-fn capability_failure(reason: DeliveryReason) -> RecipientOutcome {
-    RecipientOutcome::Permanent(DeliveryFailure::new(ReplyStage::Mail, reason))
 }
 
 fn data_reason(error: &DataError) -> DeliveryReason {

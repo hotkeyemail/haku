@@ -134,15 +134,11 @@ impl ExternalSmtp {
         )
         .await?;
 
-        if self.mode == ExternalTls::StartTls {
+        let tls_name = self.endpoint.tls_name.to_str();
+        let ehlo_name = self.endpoint.ehlo_name.as_ref();
+        let mut client = if self.mode == ExternalTls::StartTls {
             greeting(&mut client, cancellation, diagnostics).await?;
-            let cleartext = pre_handoff(
-                cancellation,
-                ReplyStage::Connect,
-                diagnostics,
-                client.ehlo(self.endpoint.ehlo_name.as_ref()),
-            )
-            .await?;
+            let cleartext = smtp::ehlo(&mut client, ehlo_name, cancellation, diagnostics).await?;
             if !cleartext.has_capability(EXT_START_TLS) {
                 quit(&mut client).await;
                 return Err(temporary(
@@ -150,38 +146,29 @@ impl ExternalSmtp {
                     DeliveryReason::StartTlsUnavailable,
                 ));
             }
-            let response = pre_handoff(
+            smtp::start_tls(
+                client,
+                &self.connector,
+                &tls_name,
+                cancellation,
+                diagnostics,
+            )
+            .await?
+        } else {
+            pre_handoff(
                 cancellation,
                 ReplyStage::Tls,
                 diagnostics,
-                client.cmd(b"STARTTLS\r\n"),
+                client.into_tls(&self.connector, &tls_name),
             )
-            .await?;
-            if response.code() != 220 {
-                let outcome = diagnostics.rejection(ReplyStage::Tls, &response);
-                close_after_rejection(&mut client, &outcome).await;
-                return Err(outcome);
-            }
-        }
-
-        let mut client = pre_handoff(
-            cancellation,
-            ReplyStage::Tls,
-            diagnostics,
-            client.into_tls(&self.connector, &self.endpoint.tls_name.to_str()),
-        )
-        .await?;
+            .await?
+        };
         if self.mode == ExternalTls::Implicit {
             greeting(&mut client, cancellation, diagnostics).await?;
         }
         // RFC 3207 §4.2 discards all capabilities learned before the handshake.
-        let mut capabilities = pre_handoff(
-            cancellation,
-            ReplyStage::Connect,
-            diagnostics,
-            client.ehlo(self.endpoint.ehlo_name.as_ref()),
-        )
-        .await?;
+        let mut capabilities =
+            smtp::ehlo(&mut client, ehlo_name, cancellation, diagnostics).await?;
         // mail-send advertises support for MD5 mechanisms in its selection logic
         // even when their implementations are disabled at build time.
         capabilities.auth_mechanisms &= AUTH_PLAIN | AUTH_LOGIN;

@@ -4,11 +4,14 @@ use std::{fmt, future::Future, pin::Pin};
 
 use haku_core::email_address::EmailAddress;
 use haku_telemetry::redact::ReplyStage;
+use serde::{Deserialize, Serialize};
 use tokio::io::AsyncRead;
 use tokio_util::sync::CancellationToken;
 
 mod data;
+pub mod direct_smtp;
 pub mod external_smtp;
+pub mod relay;
 mod reply;
 mod smtp;
 
@@ -69,7 +72,8 @@ pub enum BatchOutcome {
 }
 
 /// The result for one recipient in a delivery attempt.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum RecipientOutcome {
     /// The remote server confirmed acceptance of the Message.
     Accepted,
@@ -82,7 +86,7 @@ pub enum RecipientOutcome {
 }
 
 /// A bounded diagnostic for an unsuccessful attempt.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct DeliveryFailure {
     /// The SMTP stage where the failure occurred.
     pub stage: ReplyStage,
@@ -97,8 +101,23 @@ pub struct DeliveryFailure {
 }
 
 /// A safe classification of an unsuccessful attempt.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DeliveryReason {
+    /// The destination's DNS answers were temporarily unavailable.
+    DnsUnavailable,
+    /// The destination domain does not exist.
+    NoSuchDomain,
+    /// The destination advertised that it accepts no mail.
+    NullMx,
+    /// The destination did not resolve to a usable address.
+    NoUsableAddress,
+    /// The destination had no address in the configured address families.
+    NoAddressForFamily,
+    /// All resolved addresses were ineligible for public delivery.
+    DestinationNotPublic,
+    /// No eligible address yielded a usable SMTP session.
+    AllCandidatesFailed,
     /// The server rejected the command or Message.
     Rejected,
     /// The server response was incomplete or invalid.

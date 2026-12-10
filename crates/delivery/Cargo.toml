@@ -12,6 +12,7 @@ haku-telemetry.workspace = true
 mail-send.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
+serde.workspace = true
 smtp-proto.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

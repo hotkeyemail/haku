@@ -155,6 +155,43 @@ A reported desired connection shows `pending_test` until an Administrator
 activates it with a passing Test Send. Test Send and delivery are being added in
 the [sending milestone](https://github.com/hotkeyemail/haku/milestone/3).
 
+## Opt-in direct-to-MX Relay
+
+Enable the Relay on a host that can reach destination MX servers on TCP port 25
+and has reverse DNS for its sending IP. Set `HAKU_RELAY_SECRET` to a separate
+32-byte random credential in hexadecimal (`openssl rand -hex 32`). Set
+`HAKU_RELAY_HOSTNAME` to the host name the Relay should send in SMTP EHLO.
+Compose defaults it to `HAKU_EDGE_HOSTNAME`.
+
+```sh
+docker compose --profile relay up -d
+```
+
+The Relay listens at `http://relay:8082` on a dedicated Compose network shared
+with Worker. Its HTTP port is private. The Relay runs without storage mounts or
+database credentials. The default Compose deployment starts without Relay
+settings. Declare a `haku_relay` Sending Connection and activate the Domain
+through a passing Test Send before routing outbound mail to the Relay.
+Worker integration and the Test Send command are tracked in the
+[sending milestone](https://github.com/hotkeyemail/haku/milestone/3).
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `HAKU_RELAY_GLOBAL_CONCURRENCY` | `16` | Simultaneous delivery attempts across all destinations. |
+| `HAKU_RELAY_PER_DOMAIN_CONCURRENCY` | `2` | Simultaneous delivery attempts to one destination domain. |
+| `HAKU_RELAY_ADDRESS_FAMILIES` | `both` | Select `ipv4`, `ipv6` or `both`. |
+| `HAKU_RELAY_MAX_MX_HOSTS` | `5` | Maximum MX hosts considered per attempt. |
+| `HAKU_RELAY_MAX_ADDRESSES` | `10` | Maximum addresses tried per attempt. |
+| `HAKU_RELAY_STATIC_ROUTES` | empty | Comma-separated routes such as `example.test=receiver:2525,other.test=[2001:db8::5]:25`. |
+| `HAKU_MAX_MESSAGE_SIZE` | 25 MiB | Shared submission size limit in bytes. Relay also allows 8 KiB for added headers. |
+
+Static routes permit the configured destination to use a private receiver.
+Relay reports these routes at startup. An authenticated `GET /status` on the
+private network reports the concurrency limits, address-family setting and
+configured routes. Restart the Relay to apply settings changes. A standalone
+Relay defaults to `127.0.0.1:8082` and accepts a different bind address through
+`HAKU_RELAY_BIND`.
+
 ## Outgoing mail workaround
 
 To send mail from clients configured against Haku (Thunderbird, Apple Mail,

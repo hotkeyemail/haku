@@ -94,6 +94,7 @@ services:
       HAKU_WORKER_SECRET: ${HAKU_WORKER_SECRET:?set HAKU_WORKER_SECRET}
       HAKU_MESSAGE_DIRECTORY: /var/lib/haku/messages
       HAKU_SENDING_CONFIG: /sending/connections.json
+    networks: [default, relay]
     volumes:
       - type: volume
         source: compute-data
@@ -112,6 +113,34 @@ services:
         condition: service_completed_successfully
       compute:
         condition: service_healthy
+    restart: unless-stopped
+
+  relay:
+    profiles: [relay]
+    build:
+      context: .
+      dockerfile: deploy/docker/services.Dockerfile
+      target: relay
+    image: ${COMPOSE_PROJECT_NAME:-haku}-relay
+    networks: [relay]
+    environment:
+      HAKU_RELAY_BIND: 0.0.0.0:8082
+      HAKU_RELAY_HOSTNAME: ${HAKU_RELAY_HOSTNAME:-${HAKU_EDGE_HOSTNAME}}
+      HAKU_RELAY_SECRET: ${HAKU_RELAY_SECRET:-}
+      HAKU_RELAY_GLOBAL_CONCURRENCY: ${HAKU_RELAY_GLOBAL_CONCURRENCY:-}
+      HAKU_RELAY_PER_DOMAIN_CONCURRENCY: ${HAKU_RELAY_PER_DOMAIN_CONCURRENCY:-}
+      HAKU_RELAY_ADDRESS_FAMILIES: ${HAKU_RELAY_ADDRESS_FAMILIES:-}
+      HAKU_RELAY_MAX_MX_HOSTS: ${HAKU_RELAY_MAX_MX_HOSTS:-}
+      HAKU_RELAY_MAX_ADDRESSES: ${HAKU_RELAY_MAX_ADDRESSES:-}
+      HAKU_RELAY_STATIC_ROUTES: ${HAKU_RELAY_STATIC_ROUTES:-}
+      HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
+      HAKU_LOG_FORMAT: ${HAKU_LOG_FORMAT:-}
+      RUST_LOG: ${RUST_LOG:-}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck", "127.0.0.1:8082"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
     restart: unless-stopped
 
   seed:
@@ -180,6 +209,9 @@ services:
       timeout: 10s
       retries: 30
     restart: unless-stopped
+
+networks:
+  relay:
 
 volumes:
   registry-data:

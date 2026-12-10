@@ -45,8 +45,8 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Tests
         run: cargo test --locked --workspace --all-features
-      - name: Build Edge, Compute and Worker
-        run: cargo build --locked --bin haku-edge --bin haku-compute --bin haku-worker
+      - name: Build Edge, Compute, Worker and Relay
+        run: cargo build --locked --bin haku-edge --bin haku-compute --bin haku-worker --bin haku-relay
       - name: Build the portable crates for WebAssembly
         run: cargo build --locked --target wasm32-unknown-unknown -p haku-core -p haku-protocol --all-features
 
