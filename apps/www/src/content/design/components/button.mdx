@@ -10,6 +10,30 @@ import buttonStatesSource from "../../../demos/button/states.tsx?raw";
 
 Start an action. Use the default variant for the one main action in a view and outline for the rest.
 
+## Variants
+
+The primary action, an outline, a destructive action and a link.
+
+<Demo label="Variants" source={buttonVariantsSource}>
+  <ButtonVariants />
+</Demo>
+
+## Sizes
+
+Three text sizes and two icon-only sizes, each icon button named by its `aria-label`.
+
+<Demo label="Sizes" source={buttonSizesSource}>
+  <ButtonSizes />
+</Demo>
+
+## States
+
+A disabled button keeps its variant and does not respond.
+
+<Demo label="Disabled" source={buttonStatesSource}>
+  <ButtonStates />
+</Demo>
+
 ## When to use
 
 - For an action the user takes: add, check, refresh, copy, remove.
@@ -24,21 +48,3 @@ Start an action. Use the default variant for the one main action in a view and o
 - Not for a `ghost` or `secondary` button. Those variants do not exist; use `outline`.
 - Not for a deletion that cannot be undone without asking first. Confirm it with `AlertDialog`.
 - Not for an icon-only control without an `aria-label`. The name is what a screen reader reads.
-
-## Variants
-
-<Demo label="Variants" source={buttonVariantsSource}>
-  <ButtonVariants />
-</Demo>
-
-## Sizes
-
-<Demo label="Sizes" source={buttonSizesSource}>
-  <ButtonSizes />
-</Demo>
-
-## States
-
-<Demo label="Disabled" source={buttonStatesSource}>
-  <ButtonStates />
-</Demo>

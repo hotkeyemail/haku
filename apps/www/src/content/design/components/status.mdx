@@ -6,6 +6,14 @@ import statusStatesSource from "../../../demos/status/states.tsx?raw";
 
 Show a resource's state: a square dot that glows, and a label that says what it is. The dot does not pulse. The component is based on the Kibo UI registry (`@kibo-ui`).
 
+## States
+
+Online, degraded, offline and maintenance.
+
+<Demo label="States" source={statusStatesSource}>
+  <StatusStates />
+</Demo>
+
 ## When to use
 
 - For the state of a resource in a list or a header: online, degraded, offline, maintenance.
@@ -15,9 +23,3 @@ Show a resource's state: a square dot that glows, and a label that says what it 
 
 - Not in a sentence or a table cell. Use `StatusMark` for a state inline in text.
 - Not as a bare coloured dot. The label carries the meaning, so a dot never stands alone.
-
-## States
-
-<Demo label="States" source={statusStatesSource}>
-  <StatusStates />
-</Demo>

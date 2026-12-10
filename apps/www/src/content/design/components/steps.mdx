@@ -8,6 +8,22 @@ import stepsVerticalSource from "../../../demos/steps/vertical.tsx?raw";
 
 Show where the reader is in a flow with a fixed order, such as setting up a domain. Done steps are marked `[✓]`, the current one is filled, and the rest are muted. The current step has `aria-current="step"`. Steps are numbered `01`, `02`, `03`, horizontal or vertical, with descriptions when the vertical list needs them.
 
+## Horizontal
+
+A domain setup on its second step.
+
+<Demo label="Horizontal" source={stepsHorizontalSource}>
+  <StepsHorizontal />
+</Demo>
+
+## Vertical
+
+The same flow on its third step, with a description under each.
+
+<Demo label="Vertical, with descriptions" source={stepsVerticalSource}>
+  <StepsVertical />
+</Demo>
+
 ## When to use
 
 - For a flow the reader goes through in order, such as adding a domain, publishing its records and verifying it.
@@ -17,15 +33,3 @@ Show where the reader is in a flow with a fixed order, such as setting up a doma
 
 - Not to navigate. Steps does not link anywhere; the page decides what happens on each step.
 - Not for a list the reader ticks off in any order. Use `Checklist`, or `Checkbox` for an input.
-
-## Horizontal
-
-<Demo label="Horizontal" source={stepsHorizontalSource}>
-  <StepsHorizontal />
-</Demo>
-
-## Vertical
-
-<Demo label="Vertical, with descriptions" source={stepsVerticalSource}>
-  <StepsVertical />
-</Demo>

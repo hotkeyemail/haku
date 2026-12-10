@@ -1,6 +1,4 @@
-import { CodeBlock } from "@haku/ui/components/code-block";
-
-import { Demo } from "../../../design/demo";
+import { Demo, Source } from "../../../design/demo";
 import { ConsoleShell } from "../../../demos/console/shell";
 import consoleShellSource from "../../../demos/console/shell.tsx?raw";
 import consoleSource from "../../../examples/console.tsx?raw";
@@ -13,10 +11,12 @@ Reference code. The console copies it and never imports it. It is removed from t
 
 ## Live
 
+The whole shell in a frame of its own. Its sidebar moves between the views.
+
 <Demo label="Console shell" source={consoleShellSource}>
   <ConsoleShell />
 </Demo>
 
 ## Source
 
-<CodeBlock code={consoleSource} language="tsx" filename="examples/console.tsx" />
+<Source code={consoleSource} filename="examples/console.tsx" />

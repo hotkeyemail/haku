@@ -6,6 +6,14 @@ import tooltipIconButtonSource from "../../../demos/tooltip/icon-button.tsx?raw"
 
 Name an icon-only control, or add a short hint on hover or focus.
 
+## Icon button
+
+Hover or focus the button to read what it does.
+
+<Demo label="On an icon button" source={tooltipIconButtonSource}>
+  <TooltipIconButton />
+</Demo>
+
 ## When to use
 
 - On an icon-only button, to say what it does in words. The button still needs its `aria-label`.
@@ -15,9 +23,3 @@ Name an icon-only control, or add a short hint on hover or focus.
 
 - Not for information the reader needs in order to use the page. Put it on the page.
 - Not in place of a name. A tooltip appears only on hover or focus, so it cannot name a control on its own.
-
-## Icon button
-
-<Demo label="On an icon button" source={tooltipIconButtonSource}>
-  <TooltipIconButton />
-</Demo>

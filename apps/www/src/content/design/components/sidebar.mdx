@@ -8,6 +8,22 @@ import sidebarLoadingSource from "../../../demos/sidebar/loading.tsx?raw";
 
 The console's navigation: the page links of an instance, with the current page marked and counts beside the links it has. It holds the instance dropdown, a search, the page links with a `›` caret on the current page and `SidebarMenuBadge` counts, and the signed-in user.
 
+## Menu
+
+The current page carries the caret, and two links carry counts.
+
+<Demo label="Active item with a caret, and counts" source={sidebarMenuSource}>
+  <SidebarMenuDemo />
+</Demo>
+
+## Loading
+
+Skeleton rows hold the place of links that are still loading.
+
+<Demo label="Loading" source={sidebarLoadingSource}>
+  <SidebarLoading />
+</Demo>
+
 ## When to use
 
 - For the navigation of the console shell, once, beside the page.
@@ -17,15 +33,3 @@ The console's navigation: the page links of an instance, with the current page m
 
 - Not for moving between views of one resource. Use `Tabs`.
 - Not for a list of resources. Use `Ledger`.
-
-## Menu
-
-<Demo label="Active item with a caret, and counts" source={sidebarMenuSource}>
-  <SidebarMenuDemo />
-</Demo>
-
-## Loading
-
-<Demo label="Loading" source={sidebarLoadingSource}>
-  <SidebarLoading />
-</Demo>

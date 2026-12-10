@@ -6,6 +6,14 @@ import statusMarkStatesSource from "../../../demos/status-mark/states.tsx?raw";
 
 A state inline in text or a row: a bracketed mark such as `[✓]`, and a word. While the state is pending, the mark is a spinner.
 
+## States
+
+Verified, checking, missing and information, each with its word.
+
+<Demo label="States" source={statusMarkStatesSource}>
+  <StatusMarkStates />
+</Demo>
+
 ## When to use
 
 - In a row of a table or a ledger, beside the value it describes, such as a DNS record that is checked.
@@ -15,9 +23,3 @@ A state inline in text or a row: a bracketed mark such as `[✓]`, and a word. W
 
 - Not without a word. Colour and the mark are not enough on their own; write the state, such as `Verified`.
 - Not for the state of a whole resource. Use `Status`.
-
-## States
-
-<Demo label="States" source={statusMarkStatesSource}>
-  <StatusMarkStates />
-</Demo>

@@ -6,6 +6,14 @@ import ledgerRowsSource from "../../../demos/ledger/rows.tsx?raw";
 
 The default list for resources: text rows on a shared grid. The selected row has a background and a `›` caret, with no coloured edge. Actions show on hover.
 
+## Rows
+
+Domains with their state and record count, the first row selected.
+
+<Demo label="Rows, with the first one selected" source={ledgerRowsSource}>
+  <LedgerRows />
+</Demo>
+
 ## When to use
 
 - For a list of resources, such as domains, accounts or messages.
@@ -15,9 +23,3 @@ The default list for resources: text rows on a shared grid. The selected row has
 
 - Not for dense data that people compare column by column across many rows. Use `Table`.
 - Not without a header row when the columns mean different things.
-
-## Rows
-
-<Demo label="Rows, with the first one selected" source={ledgerRowsSource}>
-  <LedgerRows />
-</Demo>

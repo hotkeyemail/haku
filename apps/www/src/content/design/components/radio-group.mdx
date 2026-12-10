@@ -6,6 +6,14 @@ import radioOptionsSource from "../../../demos/radio-group/options.tsx?raw";
 
 Choose exactly one of a few options that all deserve to be visible. It is drawn in ASCII, `( )` and `(•)`, with the same hover and focus as `Checkbox`, a fixed cell so nothing shifts, and no hover preview.
 
+## Options
+
+Two choices and one that is not configured, so it is disabled.
+
+<Demo label="With labels, and a disabled option" source={radioOptionsSource}>
+  <RadioOptions />
+</Demo>
+
 ## When to use
 
 - For two to about five options, each with a label, where the user compares them.
@@ -15,9 +23,3 @@ Choose exactly one of a few options that all deserve to be visible. It is drawn 
 
 - Not for two options that are on or off. Use `Switch`.
 - Not for a longer list. Use `Select`.
-
-## Options
-
-<Demo label="With labels, and a disabled option" source={radioOptionsSource}>
-  <RadioOptions />
-</Demo>

@@ -1,6 +1,4 @@
-import { CodeBlock } from "@haku/ui/components/code-block";
-
-import { Demo } from "../../../design/demo";
+import { Demo, Source } from "../../../design/demo";
 import { MessageViewerHtml } from "../../../demos/message-viewer/html";
 import messageViewerHtmlSource from "../../../demos/message-viewer/html.tsx?raw";
 import { MessageViewerPlainText } from "../../../demos/message-viewer/plain-text";
@@ -13,11 +11,17 @@ Read one message: the headers, who authenticated it, the body as text, HTML or r
 
 Reference code. The console copies it and never imports it. It is removed from this site once the console ships its own version, tracked in [#176](https://github.com/hotkeyemail/haku/issues/176).
 
-## Variants
+## With HTML and attachments
+
+A message with an HTML body, attachments and a failing check.
 
 <Demo label="With HTML, attachments and a failing check" source={messageViewerHtmlSource}>
   <MessageViewerHtml />
 </Demo>
+
+## Plain text
+
+A message with a text body only and no checks recorded.
 
 <Demo label="Plain text only, no checks recorded" source={messageViewerPlainTextSource}>
   <MessageViewerPlainText />
@@ -25,4 +29,4 @@ Reference code. The console copies it and never imports it. It is removed from t
 
 ## Source
 
-<CodeBlock code={messageViewerSource} language="tsx" filename="examples/message-viewer.tsx" />
+<Source code={messageViewerSource} filename="examples/message-viewer.tsx" />

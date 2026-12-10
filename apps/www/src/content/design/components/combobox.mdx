@@ -6,6 +6,14 @@ import comboboxBasicSource from "../../../demos/combobox/basic.tsx?raw";
 
 A searchable select. The user types to filter the list, and arrow keys and Enter choose. The highlighted option is marked with `›` and the selected one with a check. The list fades and scales like `Select`, and `ComboboxEmpty` shows when nothing matches.
 
+## Domain
+
+Type to filter the domains, and clear the field to start again.
+
+<Demo label="Pick from a long list by typing" source={comboboxBasicSource}>
+  <ComboboxBasic />
+</Demo>
+
 ## When to use
 
 - For a choice from a long list, such as domains, where typing finds the item faster.
@@ -16,9 +24,3 @@ A searchable select. The user types to filter the list, and arrow keys and Enter
 - Not for a short list. Use `Select`.
 - Not for free text the user types. Use `Input`.
 - Not without a label. Give the field a `FieldLabel`.
-
-## Domain
-
-<Demo label="Pick from a long list by typing" source={comboboxBasicSource}>
-  <ComboboxBasic />
-</Demo>

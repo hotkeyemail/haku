@@ -6,6 +6,14 @@ import tableAccountsSource from "../../../demos/table/accounts.tsx?raw";
 
 Show dense, comparable data in columns: one row for each item, one column for each value.
 
+## Basic
+
+Mail accounts with their size and last sign-in, inside a card.
+
+<Demo label="Inside a card" source={tableAccountsSource}>
+  <TableAccounts />
+</Demo>
+
 ## When to use
 
 - For data the reader compares across rows, such as sizes and dates for many accounts.
@@ -15,9 +23,3 @@ Show dense, comparable data in columns: one row for each item, one column for ea
 
 - Not for an ordinary list of resources. Use `Ledger`, the default list.
 - Not as a layout for a few fields. Use a `Card` or a `Field` group.
-
-## Basic
-
-<Demo label="Inside a card" source={tableAccountsSource}>
-  <TableAccounts />
-</Demo>

@@ -8,6 +8,22 @@ import logoLabelledSource from "../../../demos/logo/labelled.tsx?raw";
 
 The Haku mark as an inline SVG. It is filled with the current text colour, so it follows the theme around it in both light and dark.
 
+## Sizes and colour
+
+Three sizes, and the mark taking the colour of the text around it.
+
+<Demo label="Sizes, and the text colour it takes" source={logoSizesSource}>
+  <LogoSizes />
+</Demo>
+
+## Labelled
+
+With a `label`, the mark has an accessible name.
+
+<Demo label="With an accessible name" source={logoLabelledSource}>
+  <LogoLabelled />
+</Demo>
+
 ## When to use
 
 - For the mark wherever the brand appears, such as the header lockup.
@@ -18,15 +34,3 @@ The Haku mark as an inline SVG. It is filled with the current text colour, so it
 
 - Not to show a state. Use `StatusGlyph`.
 - Not in a colour of its own. Set the colour of the text around it, because the mark takes it.
-
-## Sizes and colour
-
-<Demo label="Sizes, and the text colour it takes" source={logoSizesSource}>
-  <LogoSizes />
-</Demo>
-
-## Labelled
-
-<Demo label="With an accessible name" source={logoLabelledSource}>
-  <LogoLabelled />
-</Demo>

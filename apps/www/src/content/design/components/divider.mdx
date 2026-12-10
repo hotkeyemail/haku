@@ -10,6 +10,30 @@ import dividerVerticalSource from "../../../demos/divider/vertical.tsx?raw";
 
 Separate two groups of content with a rule whose ends fade out in dither. Use it sparingly; a `Separator` is enough most of the time. It is derived from dithercn (MIT); see `packages/ui/THIRD_PARTY_NOTICES.md`.
 
+## Horizontal
+
+A rule in the foreground colour, and one in a state colour.
+
+<Demo label="Horizontal" source={dividerHorizontalSource}>
+  <DividerHorizontal />
+</Demo>
+
+## With a label
+
+A word sits in the middle of the rule.
+
+<Demo label="With a label" source={dividerLabelSource}>
+  <DividerLabel />
+</Demo>
+
+## Vertical
+
+A rule between two items of a row.
+
+<Demo label="Vertical" source={dividerVerticalSource}>
+  <DividerVertical />
+</Demo>
+
 ## When to use
 
 - For a break between two groups of content that a `Separator` does not mark well enough.
@@ -20,21 +44,3 @@ Separate two groups of content with a rule whose ends fade out in dither. Use it
 
 - Not as the default separator. Use `Separator`.
 - Not to decorate a page. A rule that has no job is noise.
-
-## Horizontal
-
-<Demo label="Horizontal" source={dividerHorizontalSource}>
-  <DividerHorizontal />
-</Demo>
-
-## With a label
-
-<Demo label="With a label" source={dividerLabelSource}>
-  <DividerLabel />
-</Demo>
-
-## Vertical
-
-<Demo label="Vertical" source={dividerVerticalSource}>
-  <DividerVertical />
-</Demo>

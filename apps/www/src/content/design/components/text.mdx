@@ -10,6 +10,38 @@ import textTonesSource from "../../../demos/text/tones.tsx?raw";
 
 Set every piece of text through one scale: a variant for its role, a fixed size and a tone. Reach for it before writing text classes by hand.
 
+## Variants
+
+Each role at its default size.
+
+<Demo label="Variants" source={textVariantsSource}>
+  <TextVariants />
+</Demo>
+
+## Sizes
+
+The sizes `Text` takes, from `xs` to `xl`.
+
+<Demo label="Sizes" source={textSizesSource}>
+  <TextSizes />
+</Demo>
+
+## Tones
+
+The colours that carry a meaning.
+
+<Demo label="Tones" source={textTonesSource}>
+  <TextTones />
+</Demo>
+
+## Elements
+
+- `heading` and `kicker` render `<h1>` to `<h6>`, by `level`.
+- `body` and `muted` render `<p>`, and `code` renders `<code>`.
+- `label`, `caption` and `stat` render `<span>`.
+- `size` and `tone` adjust any of them.
+- Layout classes such as `truncate`, `tabular-nums` and alignment are still allowed on `Text`. Other components build their text from `textVariants`, so text classes are not written by hand.
+
 ## When to use
 
 - For every visible string in an app or a page.
@@ -22,29 +54,3 @@ Set every piece of text through one scale: a variant for its role, a fixed size 
 - Not for a `<p>` or `<span>` with text classes written by hand. Use a variant.
 - Not for `as`. `Text` has no `as` prop; `render` replaces the element.
 - Not for a colour outside the tones. Pick the tone that carries the meaning.
-
-## Elements
-
-- `heading` and `kicker` render `<h1>` to `<h6>`, by `level`.
-- `body` and `muted` render `<p>`, and `code` renders `<code>`.
-- `label`, `caption` and `stat` render `<span>`.
-- `size` and `tone` adjust any of them.
-- Layout classes such as `truncate`, `tabular-nums` and alignment are still allowed on `Text`. Other components build their text from `textVariants`, so text classes are not written by hand.
-
-## Variants
-
-<Demo label="Variants" source={textVariantsSource}>
-  <TextVariants />
-</Demo>
-
-## Sizes
-
-<Demo label="Sizes" source={textSizesSource}>
-  <TextSizes />
-</Demo>
-
-## Tones
-
-<Demo label="Tones" source={textTonesSource}>
-  <TextTones />
-</Demo>

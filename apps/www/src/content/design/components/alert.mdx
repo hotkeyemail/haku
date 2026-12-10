@@ -12,6 +12,30 @@ Tell the user about a problem or a fact that affects what they are doing, with a
 
 The variants are `info`, `success`, `warning`, `destructive` and `default` (neutral `[·]`). Every alert shows its `StatusGlyph`. `AlertAction` adds one button.
 
+## Variants
+
+One alert of each variant, each with its own mark.
+
+<Demo label="Variants" source={alertVariantsSource}>
+  <AlertVariants />
+</Demo>
+
+## With an action
+
+An `AlertAction` puts one button on the right for what to do about the notice.
+
+<Demo label="With an action" source={alertActionsSource}>
+  <AlertActions />
+</Demo>
+
+## Titles and lists
+
+A title can stand alone, or lead a short list of what was found.
+
+<Demo label="Title only, and with a list" source={alertTitlesSource}>
+  <AlertTitles />
+</Demo>
+
 ## When to use
 
 - For a fact that changes what the user should do next, such as a missing DNS record.
@@ -24,21 +48,3 @@ The variants are `info`, `success`, `warning`, `destructive` and `default` (neut
 - Not for a question that needs an answer. Use `Dialog`, or `AlertDialog` for a destructive action.
 - Not for more than one action. Keep to one `AlertAction`.
 - Not with a custom icon. Every alert shows its `StatusGlyph`.
-
-## Variants
-
-<Demo label="Variants" source={alertVariantsSource}>
-  <AlertVariants />
-</Demo>
-
-## With an action
-
-<Demo label="With an action" source={alertActionsSource}>
-  <AlertActions />
-</Demo>
-
-## Titles and lists
-
-<Demo label="Title only, and with a list" source={alertTitlesSource}>
-  <AlertTitles />
-</Demo>

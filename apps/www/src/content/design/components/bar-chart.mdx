@@ -10,25 +10,17 @@ import barChartTexturesSource from "../../../demos/bar-chart/textures.tsx?raw";
 
 Show how a count, such as mail, moves over time. The bars are dither cells, built on `Chart`. Hover a bar for its values; the chart is focusable with arrow keys, and its figure carries a summary label. Bars grow on mount, never under reduced motion.
 
-## When to use
-
-- For a count that moves over time, such as mail received per day or per hour.
-- For several outcomes of one count, stacked bottom-up, such as delivered, deferred and bounced.
-- For a summary that the reader can hover or focus, since each bar has its values in a tooltip.
-
-## When not to use
-
-- Not for a single number. Use `Card` with a `stat` figure.
-- Not for a continuous value. Use `Chart` with a line.
-- Not for a series with no order, such as one count per domain. Use a `Ledger` or a `Table`.
-
 ## One series
+
+Mail received on each of the last seven days.
 
 <Demo label="Mail received per day, one series" source={barChartSingleSeriesSource}>
   <BarChartSingleSeries />
 </Demo>
 
 ## Stacked
+
+Delivered, deferred and bounced mail stacked for each of the last 24 hours.
 
 <Demo label="Stacked by outcome, last 24 hours" source={barChartStackedSource}>
   <BarChartStacked />
@@ -41,3 +33,15 @@ Show how a count, such as mail, moves over time. The bars are dither cells, buil
 <Demo label="Dotted and solid" source={barChartTexturesSource}>
   <BarChartTextures />
 </Demo>
+
+## When to use
+
+- For a count that moves over time, such as mail received per day or per hour.
+- For several outcomes of one count, stacked bottom-up, such as delivered, deferred and bounced.
+- For a summary that the reader can hover or focus, since each bar has its values in a tooltip.
+
+## When not to use
+
+- Not for a single number. Use `Card` with a `stat` figure.
+- Not for a continuous value. Use `Chart` with a line.
+- Not for a series with no order, such as one count per domain. Use a `Ledger` or a `Table`.

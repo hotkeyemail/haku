@@ -8,6 +8,22 @@ import fieldGroupSource from "../../../demos/field/group.tsx?raw";
 
 Collect text or a choice, with a label, a hint and an error. A red border and a message show what is wrong.
 
+## States
+
+A field with a hint, and an invalid one with its error.
+
+<Demo label="Default and invalid" source={fieldStatesSource}>
+  <FieldStates />
+</Demo>
+
+## Group
+
+Related fields spaced by a `FieldGroup`.
+
+<Demo label="A group of fields" source={fieldGroupSource}>
+  <FieldGroupDemo />
+</Demo>
+
 ## When to use
 
 - For every input in a form: the label names it, the control takes the value, and the hint says what to enter.
@@ -18,15 +34,3 @@ Collect text or a choice, with a label, a hint and an error. A red border and a 
 
 - Not for a value that is only read and copied. Use `CopyField`.
 - Not for a control with no label. Every control needs a name a screen reader can read.
-
-## States
-
-<Demo label="Default and invalid" source={fieldStatesSource}>
-  <FieldStates />
-</Demo>
-
-## Group
-
-<Demo label="A group of fields" source={fieldGroupSource}>
-  <FieldGroupDemo />
-</Demo>

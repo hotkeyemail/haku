@@ -6,6 +6,14 @@ import labelWithInputSource from "../../../demos/label/with-input.tsx?raw";
 
 The name of a form control, joined to it by `htmlFor`. Inside a `Field`, use `FieldLabel`, which is a `Label`.
 
+## With an input
+
+The label is joined to the input by `htmlFor`.
+
+<Demo label="A label above an input" source={labelWithInputSource}>
+  <LabelWithInput />
+</Demo>
+
 ## When to use
 
 - For a control that is not inside a `Field`, with `htmlFor` set to the control's `id`.
@@ -15,9 +23,3 @@ The name of a form control, joined to it by `htmlFor`. Inside a `Field`, use `Fi
 
 - Not inside a `Field`. `FieldLabel` already names the control.
 - Not for a name on a value that is only read. Use `Text` with the `label` variant.
-
-## With an input
-
-<Demo label="A label above an input" source={labelWithInputSource}>
-  <LabelWithInput />
-</Demo>

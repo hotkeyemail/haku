@@ -10,6 +10,30 @@ import codeBlockBareSource from "../../../demos/code-block/bare.tsx?raw";
 
 Show source, a command or a config file that the reader will copy. Colours follow the theme. An outline icon button copies the source, and its icon turns into a check. Syntax is highlighted with Shiki. The component is based on the Kibo UI registry (`@kibo-ui`), rewritten to use only Shiki.
 
+## With a filename and line numbers
+
+The header names the file, and each line is numbered.
+
+<Demo label="With a filename and line numbers" source={codeBlockFilenameSource}>
+  <CodeBlockFilename />
+</Demo>
+
+## Shell command
+
+A command to paste into a terminal, with the language in the header.
+
+<Demo label="Shell command" source={codeBlockShellSource}>
+  <CodeBlockShell />
+</Demo>
+
+## Bare, for a one-line snippet
+
+Without the header there is no copy button either.
+
+<Demo label="Bare, for a one-line snippet" source={codeBlockBareSource}>
+  <CodeBlockBare />
+</Demo>
+
 ## When to use
 
 - For source, a shell command or a config file that the reader copies.
@@ -20,21 +44,3 @@ Show source, a command or a config file that the reader will copy. Colours follo
 
 - Not for prose or a value on its own. Use `Text`, or `CopyField` for a single value.
 - Not for a secret. Use `CopyField` with `secret`.
-
-## With a filename and line numbers
-
-<Demo label="With a filename and line numbers" source={codeBlockFilenameSource}>
-  <CodeBlockFilename />
-</Demo>
-
-## Shell command
-
-<Demo label="Shell command" source={codeBlockShellSource}>
-  <CodeBlockShell />
-</Demo>
-
-## Bare, for a one-line snippet
-
-<Demo label="Bare, for a one-line snippet" source={codeBlockBareSource}>
-  <CodeBlockBare />
-</Demo>

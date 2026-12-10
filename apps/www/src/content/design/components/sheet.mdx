@@ -6,6 +6,14 @@ import sheetBasicSource from "../../../demos/sheet/basic.tsx?raw";
 
 A panel that slides in from an edge of the window over the page, with a close button. It holds detail, or a short form, that needs more room than a popover.
 
+## Basic
+
+A button opens the details of one mail account from the right.
+
+<Demo label="From the right" source={sheetBasicSource}>
+  <SheetBasic />
+</Demo>
+
 ## When to use
 
 - For the details of a record the reader has picked from a list, which they can dismiss to go back to the list.
@@ -15,9 +23,3 @@ A panel that slides in from an edge of the window over the page, with a close bu
 
 - Not for a question that must be answered, or a deletion. Use `AlertDialog`.
 - Not for a few controls beside their trigger. Use `Popover`.
-
-## Basic
-
-<Demo label="From the right" source={sheetBasicSource}>
-  <SheetBasic />
-</Demo>

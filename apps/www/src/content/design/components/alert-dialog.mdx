@@ -8,19 +8,9 @@ import alertDialogTypeToConfirmSource from "../../../demos/alert-dialog/type-to-
 
 Ask before something destructive or irreversible. It interrupts the user and is not dismissed by clicking outside.
 
-## When to use
-
-- For a destructive or irreversible action, such as revoking a key.
-- For the worst cases, with `confirmText` and `AlertDialogConfirmField`, so the user types the name of the resource first.
-- For the action as the `destructive` button, with the cancel as `outline`.
-
-## When not to use
-
-- Not for a form or any other content. Use `Dialog`.
-- Not for an action that is easy to undo. Use a plain `Button`.
-- Not for an error message. Use `Alert`.
-
 ## Confirm
+
+A destructive trigger opens the question, with a cancel and the action that goes through with it.
 
 <Demo label="Confirm" source={alertDialogConfirmSource}>
   <AlertDialogConfirm />
@@ -36,3 +26,15 @@ The action stays disabled until the name matches exactly, and Enter confirms.
 >
   <AlertDialogTypeToConfirm />
 </Demo>
+
+## When to use
+
+- For a destructive or irreversible action, such as revoking a key.
+- For the worst cases, with `confirmText` and `AlertDialogConfirmField`, so the user types the name of the resource first.
+- For the action as the `destructive` button, with the cancel as `outline`.
+
+## When not to use
+
+- Not for a form or any other content. Use `Dialog`.
+- Not for an action that is easy to undo. Use a plain `Button`.
+- Not for an error message. Use `Alert`.

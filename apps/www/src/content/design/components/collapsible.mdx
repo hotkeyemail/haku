@@ -8,6 +8,22 @@ import collapsibleOpenSource from "../../../demos/collapsible/open.tsx?raw";
 
 Hide detail most people do not need, such as advanced settings or raw headers. The trigger keeps its place, and the panel opens under it. The trigger leads with a `›` caret that turns to point down while open, not `[+]` or `[-]`, so it matches the sidebar and the ledger. The panel's height eases open, none under reduced motion.
 
+## Closed by default
+
+The settings stay out of the way until the trigger is used.
+
+<Demo label="Closed by default" source={collapsibleClosedSource}>
+  <CollapsibleClosed />
+</Demo>
+
+## Open by default
+
+Raw headers that start open and can be folded away.
+
+<Demo label="Open by default" source={collapsibleOpenSource}>
+  <CollapsibleOpen />
+</Demo>
+
 ## When to use
 
 - For settings or detail that most people skip.
@@ -17,15 +33,3 @@ Hide detail most people do not need, such as advanced settings or raw headers. T
 
 - Not for content people need on every visit.
 - Not to hide an error or a warning. Use `Alert`.
-
-## Closed by default
-
-<Demo label="Closed by default" source={collapsibleClosedSource}>
-  <CollapsibleClosed />
-</Demo>
-
-## Open by default
-
-<Demo label="Open by default" source={collapsibleOpenSource}>
-  <CollapsibleOpen />
-</Demo>

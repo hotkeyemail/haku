@@ -6,6 +6,14 @@ import sonnerVariantsSource from "../../../demos/sonner/variants.tsx?raw";
 
 Confirm a quick action, or report a failure that needs no decision. A toast fades by itself; it does not hold the reader's attention. It is Sonner, with the `StatusGlyph` marks `[✓]`, `[×]`, `[!]` and `[i]`, and a braille `Spinner` in brackets for `toast.loading` and `toast.promise`.
 
+## Variants
+
+Each button raises one kind of toast; the loading and promise toasts resolve into a result.
+
+<Demo label="Success, message, error, loading and promise" source={sonnerVariantsSource}>
+  <ToastVariants />
+</Demo>
+
 ## When to use
 
 - To confirm an action the reader took, such as a copy: "Copied MX value".
@@ -17,9 +25,3 @@ Confirm a quick action, or report a failure that needs no decision. A toast fade
 - Not for a failure the reader must act on. Show it on the page, in an `Alert`, with what to do next.
 - Not for a question. Use `AlertDialog`.
 - Not for information the reader must read to continue. Toasts disappear.
-
-## Variants
-
-<Demo label="Success, message, error, loading and promise" source={sonnerVariantsSource}>
-  <ToastVariants />
-</Demo>

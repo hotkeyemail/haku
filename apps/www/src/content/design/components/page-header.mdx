@@ -6,6 +6,14 @@ import pageHeaderActionsSource from "../../../demos/page-header/actions.tsx?raw"
 
 The top of every console page: a breadcrumb, the title, one line of description and the page's actions on the right.
 
+## With an action
+
+A breadcrumb, the title, a description and one action.
+
+<Demo label="Breadcrumb, title, description and an action" source={pageHeaderActionsSource}>
+  <PageHeaderActionsDemo />
+</Demo>
+
 ## When to use
 
 - At the top of every console page, once.
@@ -15,9 +23,3 @@ The top of every console page: a breadcrumb, the title, one line of description 
 
 - Not for a section inside a page. Use a `kicker` `Text`.
 - Not with more than one title on the page.
-
-## With an action
-
-<Demo label="Breadcrumb, title, description and an action" source={pageHeaderActionsSource}>
-  <PageHeaderActionsDemo />
-</Demo>

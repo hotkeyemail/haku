@@ -96,7 +96,7 @@ Width, height, `size` and max and min sizes take any whole step (`w-72`, `size-5
 
 ## Components
 
-Every component has a page in the design section of `apps/www` (`/design`), with its usage notes, live demos and the source of each demo. [`/design/components`](../apps/www/src/routes/design/components/index.tsx) lists them all, and the sidebar lists them under Components; both read the page list in [`nav.ts`](../apps/www/src/design/nav.ts). The usage notes are the files in [components/](../apps/www/src/content/design/components/), one `.mdx` page each.
+Every component has a page in the design section of `apps/www` (`/design`), with its live demos, the source of each demo behind "Show code", and its usage notes. [`/design/components`](../apps/www/src/routes/design/components/index.tsx) lists them all, and the sidebar lists them under Components; both read the page list in [`nav.ts`](../apps/www/src/design/nav.ts). The usage notes are the files in [components/](../apps/www/src/content/design/components/), one `.mdx` page each.
 
 Keyboard use stays ordinary: ⌘K, arrow keys, Enter and Esc. The console never shows the state of Haku's own services; they stay transparent to the user.
 

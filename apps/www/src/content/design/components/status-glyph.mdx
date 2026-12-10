@@ -6,6 +6,14 @@ import statusGlyphKindsSource from "../../../demos/status-glyph/kinds.tsx?raw";
 
 The one set of bracketed marks for a state: `[✓]`, `[×]`, `[!]`, `[i]`, `[·]`, and a spinner in brackets while work is pending.
 
+## Kinds
+
+`[✓]` is success, `[×]` error, `[!]` warning, `[i]` info and `[·]` neutral. Loading is a `Spinner` in brackets.
+
+<Demo label="Kinds" source={statusGlyphKindsSource}>
+  <StatusGlyphKinds />
+</Demo>
+
 ## When to use
 
 - Inside `Alert`, `Toast` and `StatusMark`, which already use it.
@@ -15,11 +23,3 @@ The one set of bracketed marks for a state: `[✓]`, `[×]`, `[!]`, `[i]`, `[·]
 
 - Not alone. The mark is hidden from assistive technology, so the state must also be written in words.
 - Not as a custom icon. An alert shows its own `StatusGlyph`; there is no other mark for a state.
-
-## Kinds
-
-`[✓]` is success, `[×]` error, `[!]` warning, `[i]` info and `[·]` neutral. Loading is a `Spinner` in brackets.
-
-<Demo label="Kinds" source={statusGlyphKindsSource}>
-  <StatusGlyphKinds />
-</Demo>

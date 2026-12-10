@@ -6,6 +6,14 @@ import dialogConfirmSource from "../../../demos/dialog/confirm.tsx?raw";
 
 Ask for a decision or a short form without leaving the page.
 
+## Confirmation
+
+A button opens a short question with its two answers in the footer.
+
+<Demo label="Confirmation" source={dialogConfirmSource}>
+  <DialogConfirm />
+</Demo>
+
 ## When to use
 
 - For a decision the user makes without leaving the page.
@@ -15,9 +23,3 @@ Ask for a decision or a short form without leaving the page.
 
 - Not for a destructive or irreversible action. Use `AlertDialog`, which cannot be dismissed by clicking outside.
 - Not for a long form or a page of content. Give it a page.
-
-## Confirmation
-
-<Demo label="Confirmation" source={dialogConfirmSource}>
-  <DialogConfirm />
-</Demo>

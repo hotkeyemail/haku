@@ -6,6 +6,14 @@ import commandInlineSource from "../../../demos/command/inline.tsx?raw";
 
 The ⌘K menu: go to a page or run an action by typing. Use it inline on a page, or as `CommandDialog` over the page.
 
+## Inline
+
+Pages and actions in groups, with shortcuts and the keys that drive the list.
+
+<Demo label="Inline" source={commandInlineSource}>
+  <CommandInline />
+</Demo>
+
 ## When to use
 
 - For going to a page or running an action from the keyboard.
@@ -16,9 +24,3 @@ The ⌘K menu: go to a page or run an action by typing. Use it inline on a page,
 
 - Not for choosing a value in a form. Use `Combobox` or `Select`.
 - Not as the only way to reach a page. The sidebar stays.
-
-## Inline
-
-<Demo label="Inline" source={commandInlineSource}>
-  <CommandInline />
-</Demo>

@@ -12,6 +12,30 @@ Hold the place of content that is still loading. Drawn in dither; it sweeps a ba
 
 It replaces shadcn's plain skeleton. It is derived from dithercn (MIT); see `packages/ui/THIRD_PARTY_NOTICES.md`.
 
+## Shapes
+
+A block, lines of text and a circle.
+
+<Demo label="Block, text lines and circle" source={skeletonShapesSource}>
+  <SkeletonShapes />
+</Demo>
+
+## Colours
+
+The dither takes a theme colour.
+
+<Demo label="Colours" source={skeletonColoursSource}>
+  <SkeletonColours />
+</Demo>
+
+## Still
+
+`animation="none"` draws the shape without the sweep.
+
+<Demo label="No animation" source={skeletonStillSource}>
+  <SkeletonStill />
+</Demo>
+
 ## When to use
 
 - While content loads, in the shape of what will appear: a block for a heading or a figure, `text` for lines, `circle` for an avatar.
@@ -21,21 +45,3 @@ It replaces shadcn's plain skeleton. It is derived from dithercn (MIT); see `pac
 
 - Not for work the user waits on. Use `Spinner` for that.
 - Not for content that will never load. Use `Empty` to say there is nothing, and what to do next.
-
-## Shapes
-
-<Demo label="Block, text lines and circle" source={skeletonShapesSource}>
-  <SkeletonShapes />
-</Demo>
-
-## Colours
-
-<Demo label="Colours" source={skeletonColoursSource}>
-  <SkeletonColours />
-</Demo>
-
-## Still
-
-<Demo label="No animation" source={skeletonStillSource}>
-  <SkeletonStill />
-</Demo>

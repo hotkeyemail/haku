@@ -8,6 +8,22 @@ import scrollBothSource from "../../../demos/scroll-area/both.tsx?raw";
 
 Long content in a box of fixed height, with a thin scrollbar in the theme's colours. The thumb is border-coloured on a bordered track, and the viewport reserves a gutter for the scrollbar on an axis that overflows, so content never sits under it. `CodeBlock` uses it, so long lines scroll sideways. Arrow keys scroll it when it overflows.
 
+## A long ledger
+
+Thirty rows scroll inside a box of fixed height.
+
+<Demo label="Thirty rows in a fixed-height box" source={scrollLongSource}>
+  <ScrollLong />
+</Demo>
+
+## Both directions
+
+Wide content scrolls sideways as well as down.
+
+<Demo label="Wide content scrolls sideways too" source={scrollBothSource}>
+  <ScrollBoth />
+</Demo>
+
 ## When to use
 
 - For a long ledger or source that should not stretch the page.
@@ -17,15 +33,3 @@ Long content in a box of fixed height, with a thin scrollbar in the theme's colo
 
 - Not for a page that scrolls normally. Let the page scroll.
 - Not without an `aria-label`. The viewport is a tab stop when it overflows.
-
-## A long ledger
-
-<Demo label="Thirty rows in a fixed-height box" source={scrollLongSource}>
-  <ScrollLong />
-</Demo>
-
-## Both directions
-
-<Demo label="Wide content scrolls sideways too" source={scrollBothSource}>
-  <ScrollBoth />
-</Demo>

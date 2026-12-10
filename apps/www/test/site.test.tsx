@@ -95,6 +95,15 @@ function spokenText(element: HTMLElement) {
   return clone.textContent;
 }
 
+/** The "Show code" toggles on the page, one for each demo and example file. */
+function codeToggles() {
+  return Array.from(document.querySelectorAll('button[aria-label^="Show code for "]'));
+}
+
+function openAllCode() {
+  for (const toggle of codeToggles()) fireEvent.click(toggle);
+}
+
 /** The source each code block on the page shows, as text. */
 function shownSources() {
   return Array.from(document.querySelectorAll('[data-slot="code-block"] code')).map(
@@ -363,14 +372,37 @@ describe("component pages", () => {
     },
   );
 
+  it.each(componentPages)(
+    "gives each demo on /design/components/%s a title, a sentence and closed code",
+    async (component) => {
+      await renderAt(`/design/components/${component}`);
+      const demos = Array.from(document.querySelectorAll('[data-slot="demo"]'));
+      expect(demos).toHaveLength(demoFiles(component).length);
+      for (const demo of demos) {
+        expect(demo.previousElementSibling?.tagName).toBe("P");
+        expect(demo.previousElementSibling?.previousElementSibling?.tagName).toBe("H2");
+      }
+      const toggles = codeToggles();
+      expect(toggles).toHaveLength(demos.length);
+      expect(new Set(toggles.map((toggle) => toggle.getAttribute("aria-label"))).size).toBe(
+        toggles.length,
+      );
+      for (const toggle of toggles) expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      for (const { source } of demoFiles(component)) {
+        expect(shownSources()).not.toContain(source.replace(/\n$/, ""));
+      }
+    },
+  );
+
   it.each(
     componentPages.flatMap((component) =>
       demoFiles(component).map(({ file, source }) => ({ component, file, source })),
     ),
   )(
-    "shows the exact source of $component/$file beneath its demo",
+    "shows the exact source of $component/$file once its code is opened",
     async ({ component, source }) => {
       await renderAt(`/design/components/${component}`);
+      openAllCode();
       const expected = source.replace(/\n$/, "");
       await waitFor(() => expect(shownSources()).toContain(expected));
     },
@@ -393,6 +425,7 @@ describe("example pages", () => {
     "shows the exact source of the %s example and of each of its demos",
     async (name) => {
       await renderAt(`/design/examples/${name}`);
+      openAllCode();
       const sources = [
         readFileSync(resolve(examplesDir, `${name}.tsx`), "utf8"),
         ...demoFiles(name).map(({ source }) => source),

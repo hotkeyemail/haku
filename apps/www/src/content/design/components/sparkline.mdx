@@ -8,6 +8,22 @@ import sparklineColoursSource from "../../../demos/sparkline/colours.tsx?raw";
 
 Show a trend without axes: a solid line over a dithered fill. It is a glance, not a chart. It is built on the `Chart` primitive and Recharts, with a solid 1px line over a dither-pattern fill.
 
+## Interactive
+
+Fourteen days of mail, readable on hover or with the arrow keys.
+
+<Demo label="Mail received over 14 days" source={sparklineInteractiveSource}>
+  <SparklineInteractive />
+</Demo>
+
+## Colours
+
+Success, destructive, and a line without its fill.
+
+<Demo label="Colours" source={sparklineColoursSource}>
+  <SparklineColours />
+</Demo>
+
 ## When to use
 
 - In a stat tile or a table row, to show how a figure has moved over time.
@@ -18,15 +34,3 @@ Show a trend without axes: a solid line over a dithered fill. It is a glance, no
 
 - Not where the reader needs axes or exact values. Use `Chart` or `BarChart`.
 - Not for a single figure. Set the number with `Text variant="stat"`.
-
-## Interactive
-
-<Demo label="Mail received over 14 days" source={sparklineInteractiveSource}>
-  <SparklineInteractive />
-</Demo>
-
-## Colours
-
-<Demo label="Colours" source={sparklineColoursSource}>
-  <SparklineColours />
-</Demo>

@@ -6,6 +6,14 @@ import breadcrumbLevelsSource from "../../../demos/breadcrumb/levels.tsx?raw";
 
 Show where the current page sits, and let the user go back up.
 
+## Three levels
+
+An instance, its domains, and the domain being viewed as the current page.
+
+<Demo label="Three levels" source={breadcrumbLevelsSource}>
+  <BreadcrumbLevels />
+</Demo>
+
 ## When to use
 
 - For a page nested under others, such as a domain under its instance.
@@ -16,9 +24,3 @@ Show where the current page sits, and let the user go back up.
 - Not for a flat list of pages. Use `Sidebar`.
 - Not for a top-level page, where there is nothing to go back to.
 - Not as the only way back. Keep a link to the parent in the page as well.
-
-## Three levels
-
-<Demo label="Three levels" source={breadcrumbLevelsSource}>
-  <BreadcrumbLevels />
-</Demo>

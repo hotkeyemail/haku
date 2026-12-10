@@ -6,6 +6,14 @@ import cardStatSource from "../../../demos/card/stat.tsx?raw";
 
 Group one resource or task, or show one figure.
 
+## With a header, and as a stat
+
+One card with a title and a description, and one that leads with a figure and a `ProgressBar`.
+
+<Demo label="With a header, and as a stat" source={cardStatSource}>
+  <CardStat />
+</Demo>
+
 ## When to use
 
 - For one resource or task, with its title, description and content.
@@ -16,9 +24,3 @@ Group one resource or task, or show one figure.
 - Not for a long list of resources. Use `Ledger`.
 - Not around a whole page. A page has its own layout.
 - Not to box text that needs no grouping.
-
-## With a header, and as a stat
-
-<Demo label="With a header, and as a stat" source={cardStatSource}>
-  <CardStat />
-</Demo>

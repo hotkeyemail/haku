@@ -8,6 +8,22 @@ import contextMenuCheckboxSource from "../../../demos/context-menu/checkbox.tsx?
 
 A menu of actions on one thing, opened by right-click or the context-menu key. Every action in it must also be reachable another way.
 
+## Items
+
+Right-click the area for its actions, the destructive one last.
+
+<Demo label="Items" source={contextMenuBasicSource}>
+  <ContextMenuBasic />
+</Demo>
+
+## Checkbox items
+
+A view setting that stays checked between openings.
+
+<Demo label="Checkbox item" source={contextMenuCheckboxSource}>
+  <ContextMenuCheckbox />
+</Demo>
+
 ## When to use
 
 - For secondary actions on a specific thing, such as copying a value or deleting a row.
@@ -19,15 +35,3 @@ A menu of actions on one thing, opened by right-click or the context-menu key. E
 - Not for the main action of a view. Use `Button`.
 - Not for a menu opened by a visible control. Use `DropdownMenu`.
 - Not for a destructive action without confirmation. Confirm it with `AlertDialog`.
-
-## Items
-
-<Demo label="Items" source={contextMenuBasicSource}>
-  <ContextMenuBasic />
-</Demo>
-
-## Checkbox items
-
-<Demo label="Checkbox item" source={contextMenuCheckboxSource}>
-  <ContextMenuCheckbox />
-</Demo>

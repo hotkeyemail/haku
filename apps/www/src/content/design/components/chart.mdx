@@ -6,6 +6,18 @@ import chartLineSource from "../../../demos/chart/line.tsx?raw";
 
 The shadcn chart primitive, restyled to Haku: a Recharts chart in Haku's frame, with a tooltip and a legend that match `Tooltip`.
 
+## Line
+
+Two series over seven days, with a tooltip and a legend.
+
+<Demo label="Received and delivered, last 7 days" source={chartLineSource}>
+  <ChartLine />
+</Demo>
+
+## Styling
+
+Axis ticks are 10px CommitMono in muted text. The grid is a hairline dashed line in `--border`, and bars have square corners. The tooltip matches `Tooltip`: plain rows, a small square swatch, mono values and an optional total (`showTotal`). The legend is sentence case in mono, with square swatches.
+
 ## When to use
 
 - For a chart over time that is not a bar chart of mail, such as a line.
@@ -17,13 +29,3 @@ The shadcn chart primitive, restyled to Haku: a Recharts chart in Haku's frame, 
 - Not for mail volume. Use `BarChart`, which is built on this.
 - Not for a sparkline in a table or card. Use `Sparkline`.
 - Not with a palette colour. Pick a theme token, such as `var(--success)`.
-
-## Styling
-
-Axis ticks are 10px CommitMono in muted text. The grid is a hairline dashed line in `--border`, and bars have square corners. The tooltip matches `Tooltip`: plain rows, a small square swatch, mono values and an optional total (`showTotal`). The legend is sentence case in mono, with square swatches.
-
-## Line
-
-<Demo label="Received and delivered, last 7 days" source={chartLineSource}>
-  <ChartLine />
-</Demo>

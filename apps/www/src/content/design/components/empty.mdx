@@ -6,6 +6,14 @@ import emptyVariantsSource from "../../../demos/empty/variants.tsx?raw";
 
 Fill a list or page that has nothing in it yet, and say what to do next. `EmptyArt` draws ASCII art for the four causes of an empty view.
 
+## Variants
+
+No mail yet, no search results, a failed load and a first domain, each with its way forward.
+
+<Demo label="Mail, search, error and setup" source={emptyVariantsSource}>
+  <EmptyVariants />
+</Demo>
+
 ## When to use
 
 - For a list with no rows yet, with the action that fills it.
@@ -18,9 +26,3 @@ Fill a list or page that has nothing in it yet, and say what to do next. `EmptyA
 
 - Not for a list that is still loading. Show a `Skeleton` until the answer comes.
 - Not for a mistake in a form. Use `FieldError` beside the field.
-
-## Variants
-
-<Demo label="Mail, search, error and setup" source={emptyVariantsSource}>
-  <EmptyVariants />
-</Demo>
