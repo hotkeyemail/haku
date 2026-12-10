@@ -22,6 +22,7 @@ export const designNav: DesignNavGroup[] = [
     title: "Components",
     items: [
       { title: "Button", to: "/design/components/button" },
+      { title: "Context menu", to: "/design/components/context-menu" },
       { title: "Text", to: "/design/components/text" },
     ],
   },

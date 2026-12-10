@@ -44,7 +44,6 @@ const waitingForPage = [
   "collapsible",
   "combobox",
   "command",
-  "context-menu",
   "copy-field",
   "dialog",
   "divider",
@@ -150,7 +149,11 @@ describe("design section", () => {
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"))
       .filter((href) => href?.startsWith("/design/components/"));
-    expect(componentLinks).toEqual(["/design/components/button", "/design/components/text"]);
+    expect(componentLinks).toEqual([
+      "/design/components/button",
+      "/design/components/context-menu",
+      "/design/components/text",
+    ]);
     expect(within(nav).getByRole("link", { name: "Text" }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -171,19 +174,23 @@ describe("design section", () => {
 });
 
 describe("component pages", () => {
-  it.each(["button", "text"])(
+  const titles: Record<string, string> = {
+    button: "Button",
+    "context-menu": "Context menu",
+    text: "Text",
+  };
+
+  it.each(Object.keys(titles))(
     "shows usage notes and live demos on /design/components/%s",
     async (component) => {
       await renderAt(`/design/components/${component}`);
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-        component[0]!.toUpperCase() + component.slice(1),
-      );
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(titles[component]);
       expect(screen.getByText("When to use")).toBeTruthy();
     },
   );
 
   it.each(
-    ["button", "text"].flatMap((component) =>
+    Object.keys(titles).flatMap((component) =>
       demoFiles(component).map(({ file, source }) => ({ component, file, source })),
     ),
   )(

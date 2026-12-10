@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
 import { Route as DesignComponentsButtonRouteImport } from './routes/design/components/button'
+import { Route as DesignComponentsContextMenuRouteImport } from './routes/design/components/context-menu'
 import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
 
 const IndexRoute = IndexRouteImport.update({
@@ -35,6 +36,12 @@ const DesignComponentsButtonRoute = DesignComponentsButtonRouteImport.update({
   path: '/components/button',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsContextMenuRoute =
+  DesignComponentsContextMenuRouteImport.update({
+    id: '/components/context-menu',
+    path: '/components/context-menu',
+    getParentRoute: () => DesignRoute,
+  } as any)
 const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
   id: '/components/text',
   path: '/components/text',
@@ -46,12 +53,14 @@ export interface FileRoutesByFullPath {
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/context-menu': typeof DesignComponentsContextMenuRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/design': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/context-menu': typeof DesignComponentsContextMenuRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesById {
@@ -60,6 +69,7 @@ export interface FileRoutesById {
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/context-menu': typeof DesignComponentsContextMenuRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRouteTypes {
@@ -69,15 +79,22 @@ export interface FileRouteTypes {
     | '/design'
     | '/design/'
     | '/design/components/button'
+    | '/design/components/context-menu'
     | '/design/components/text'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/design' | '/design/components/button' | '/design/components/text'
+  to:
+    | '/'
+    | '/design'
+    | '/design/components/button'
+    | '/design/components/context-menu'
+    | '/design/components/text'
   id:
     | '__root__'
     | '/'
     | '/design'
     | '/design/'
     | '/design/components/button'
+    | '/design/components/context-menu'
     | '/design/components/text'
   fileRoutesById: FileRoutesById
 }
@@ -116,6 +133,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignComponentsButtonRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/context-menu': {
+      id: '/design/components/context-menu'
+      path: '/components/context-menu'
+      fullPath: '/design/components/context-menu'
+      preLoaderRoute: typeof DesignComponentsContextMenuRouteImport
+      parentRoute: typeof DesignRoute
+    }
     '/design/components/text': {
       id: '/design/components/text'
       path: '/components/text'
@@ -129,12 +153,14 @@ declare module '@tanstack/react-router' {
 interface DesignRouteChildren {
   DesignIndexRoute: typeof DesignIndexRoute
   DesignComponentsButtonRoute: typeof DesignComponentsButtonRoute
+  DesignComponentsContextMenuRoute: typeof DesignComponentsContextMenuRoute
   DesignComponentsTextRoute: typeof DesignComponentsTextRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
   DesignIndexRoute: DesignIndexRoute,
   DesignComponentsButtonRoute: DesignComponentsButtonRoute,
+  DesignComponentsContextMenuRoute: DesignComponentsContextMenuRoute,
   DesignComponentsTextRoute: DesignComponentsTextRoute,
 }
 
