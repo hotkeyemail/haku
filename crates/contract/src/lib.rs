@@ -15,6 +15,17 @@ pub const RELEASE_TEST_SEND_PATH: &str = "/internal/worker/sending/test/release"
 /// Isolates ephemeral Test Send objects from ordinary Message Objects.
 pub const TEST_SEND_DIRECTORY: &str = "test-sends";
 
+/// Refuses a Test Send for a Domain with Haku-managed DKIM, which cannot be signed yet.
+pub const HAKU_MANAGED_DKIM_UNSUPPORTED: &str = "haku_managed_dkim_unsupported";
+
+/// The body of a [`PrepareTestSendRequest`] refused for a reason that its status does not name. A
+/// request body that could not be read is answered without one.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct TestSendErrorResponse {
+    /// The stable reason, such as [`HAKU_MANAGED_DKIM_UNSUPPORTED`].
+    pub error: String,
+}
+
 /// Validated input for a Test Send, including its client-generated correlation ID.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

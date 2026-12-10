@@ -8,7 +8,9 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use haku_contract::{PrepareTestSendRequest, TestSendId};
+use haku_contract::{
+    HAKU_MANAGED_DKIM_UNSUPPORTED, PrepareTestSendRequest, TestSendErrorResponse, TestSendId,
+};
 use haku_storage::DkimMode;
 use sqlx::{Postgres, Transaction, types::Json as SqlJson};
 use uuid::Uuid;
@@ -24,13 +26,43 @@ const TEST_BODY: &str = "This is a Haku Test Send.\r\n.No reply is needed.";
 /// RFC 5321 §4.1.1.4 requires the final CRLF to be present in the prepared bytes.
 const CRLF: &str = "\r\n";
 
+/// Why a Test Send was not queued.
+pub(crate) enum Refusal {
+    /// The status alone describes the refusal.
+    Status(StatusCode),
+    /// The Domain needs a signature that Test Send cannot add yet.
+    HakuManagedDkim,
+}
+
+impl From<StatusCode> for Refusal {
+    fn from(status: StatusCode) -> Self {
+        Self::Status(status)
+    }
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Status(status) => status.into_response(),
+            Self::HakuManagedDkim => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(TestSendErrorResponse {
+                    error: HAKU_MANAGED_DKIM_UNSUPPORTED.to_owned(),
+                }),
+            )
+                .into_response(),
+        }
+    }
+}
+
 pub(crate) async fn prepare(
     State(compute): State<Arc<Compute>>,
     request: Result<Json<PrepareTestSendRequest>, JsonRejection>,
-) -> Result<Response, StatusCode> {
+) -> Result<Response, Refusal> {
+    // JSON rejection details can echo the rejected input, so only the status is returned.
     let Json(request) = request.map_err(|rejection| rejection.status())?;
     if !request.domain.eq_ignore_ascii_case(request.from.domain()) {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(StatusCode::BAD_REQUEST.into());
     }
     let test_id = request.test_id;
     match queue(&compute, request).await {
@@ -38,7 +70,7 @@ pub(crate) async fn prepare(
         Ok(Some(test_id)) => {
             Ok((StatusCode::CONFLICT, Json(TestSendId { test_id })).into_response())
         }
-        Err(status) => Err(status),
+        Err(refusal) => Err(refusal),
     }
 }
 
@@ -46,7 +78,7 @@ pub(crate) async fn prepare(
 async fn queue(
     compute: &Compute,
     request: PrepareTestSendRequest,
-) -> Result<Option<Uuid>, StatusCode> {
+) -> Result<Option<Uuid>, Refusal> {
     let domain = request.from.domain();
     let mut tx = compute
         .registry
@@ -67,7 +99,7 @@ async fn queue(
         .ok_or(StatusCode::NOT_FOUND)?;
 
     if owner != request.expected_instance_id {
-        return Err(StatusCode::PRECONDITION_FAILED);
+        return Err(StatusCode::PRECONDITION_FAILED.into());
     }
     if let Some(existing_id) = existing_test(&mut tx, &request, owner).await? {
         return Ok((existing_id != request.test_id).then_some(existing_id));
@@ -89,7 +121,7 @@ async fn store_job(
     tx: &mut Transaction<'_, Postgres>,
     request: &PrepareTestSendRequest,
     owner: Uuid,
-) -> Result<(), StatusCode> {
+) -> Result<(), Refusal> {
     let credential = compute
         .databases
         .mail_account_credential(owner.into(), &request.from)
@@ -102,7 +134,7 @@ async fn store_job(
         .await
         .map_err(|error| internal_error_caused_by("cannot read the Domain's DKIM mode", error))?;
     if dkim.mode == DkimMode::HakuManaged {
-        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        return Err(Refusal::HakuManagedDkim);
     }
 
     reserve_result(tx, request, owner).await?;
@@ -265,4 +297,123 @@ fn registry_error(error: &sqlx::Error) -> StatusCode {
         "Test Send registry operation failed"
     );
     StatusCode::INTERNAL_SERVER_ERROR
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        Json,
+        body::{Body, to_bytes},
+        extract::{FromRequest, Request, State},
+        http::{StatusCode, header::CONTENT_TYPE},
+        response::{IntoResponse, Response},
+    };
+    use haku_contract::PrepareTestSendRequest;
+    use haku_storage::{DkimMode, InstanceId, NewSelector};
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    use super::prepare;
+
+    async fn answer(response: Response) -> anyhow::Result<(StatusCode, Vec<u8>)> {
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 4096).await?;
+        Ok((status, body.to_vec()))
+    }
+
+    #[tokio::test]
+    async fn haku_managed_dkim_is_refused_with_its_own_code() -> anyhow::Result<()> {
+        let Ok(url) = std::env::var("HAKU_TEST_REGISTRY_URL") else {
+            return Ok(());
+        };
+        let (_directory, compute) = crate::delivery::tests::test_compute(1024).await?;
+        let mut compute = std::sync::Arc::into_inner(compute).expect("the only handle");
+        compute.registry = PgPool::connect(&url).await?;
+        let owner = Uuid::new_v4();
+        let instance = InstanceId::from(owner);
+        let domain = format!("dkim-{}.example.test", owner.simple());
+        let from: haku_core::email_address::EmailAddress = format!("sender@{domain}").parse()?;
+        compute
+            .databases
+            .create_mail_account(instance, &from, "hash")
+            .await?;
+        let selector = NewSelector {
+            name: "mail".to_owned(),
+            public_key_spki_der: vec![1; 32],
+            private_key_nonce: vec![2; 12],
+            private_key_ciphertext: vec![3; 64],
+            kek_id: "kek".to_owned(),
+        };
+        compute
+            .databases
+            .dkim_stage(instance, &domain, &selector, 1)
+            .await?;
+        compute
+            .databases
+            .dkim_activate(instance, &domain, "mail", "kek", 2, 0)
+            .await?;
+        compute
+            .databases
+            .dkim_set_mode(instance, &domain, DkimMode::HakuManaged, "kek", 3, 0)
+            .await?;
+        sqlx::query("INSERT INTO instances (id) VALUES ($1)")
+            .bind(owner)
+            .execute(&compute.registry)
+            .await?;
+        sqlx::query("INSERT INTO domains (name, instance_id) VALUES ($1, $2)")
+            .bind(&domain)
+            .bind(owner)
+            .execute(&compute.registry)
+            .await?;
+        let registry = compute.registry.clone();
+
+        let request = PrepareTestSendRequest {
+            test_id: Uuid::new_v4(),
+            expected_instance_id: owner,
+            domain: domain.clone(),
+            from,
+            to: "recipient@example.net".parse()?,
+            connection: "provider".to_owned(),
+        };
+        let response = prepare(State(std::sync::Arc::new(compute)), Ok(Json(request)))
+            .await
+            .into_response();
+        let (status, body) = answer(response).await?;
+
+        sqlx::query("DELETE FROM domains WHERE name = $1")
+            .bind(&domain)
+            .execute(&registry)
+            .await?;
+        sqlx::query("DELETE FROM instances WHERE id = $1")
+            .bind(owner)
+            .execute(&registry)
+            .await?;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body)?,
+            serde_json::json!({"error": "haku_managed_dkim_unsupported"})
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_rejected_request_body_carries_no_refusal_code() -> anyhow::Result<()> {
+        let (_directory, compute) = crate::delivery::tests::test_compute(1024).await?;
+        // The same status as the DKIM refusal, so only the body tells them apart.
+        let request = Request::builder()
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))?;
+        let rejection = Json::<PrepareTestSendRequest>::from_request(request, &()).await;
+        let rejection = rejection.expect_err("an empty object is not a request");
+
+        let response = prepare(State(compute), Err(rejection))
+            .await
+            .into_response();
+
+        assert_eq!(
+            answer(response).await?,
+            (StatusCode::UNPROCESSABLE_ENTITY, Vec::new())
+        );
+        Ok(())
+    }
 }

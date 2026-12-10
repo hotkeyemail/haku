@@ -25,6 +25,7 @@ const testArguments = Schema.Struct({
 
 const testIdSchema = Schema.String.check(Schema.isUUID());
 const ticket = Schema.Struct({ test_id: testIdSchema });
+const computeRefusal = Schema.Struct({ error: Schema.String });
 const externalSettings = Schema.Struct({
   kind: Schema.Literal("external_smtp"),
   host: Schema.String,
@@ -158,6 +159,36 @@ const selectCandidate = Effect.fn("selectCandidate")(function* (
   return { instanceId: row.instanceId, connection: row.candidate };
 });
 
+/**
+ * Explains why Compute queued nothing. Compute names a refusal that its status does not, so a
+ * status shared with a rejected request body is never read as that refusal.
+ */
+const refused = Effect.fn("refused")(function* (
+  testId: string,
+  response: HttpClientResponse.HttpClientResponse,
+) {
+  const code = yield* HttpClientResponse.schemaBodyJson(computeRefusal)(response).pipe(
+    Effect.map(({ error }) => error),
+    Effect.orElseSucceed(() => null),
+  );
+  if (code === "haku_managed_dkim_unsupported") {
+    return yield* new TestSendFailed({
+      message: "Test Send for Domains with Haku-managed DKIM isn't supported yet",
+    });
+  }
+  if (response.status === 404) {
+    return yield* new TestSendFailed({ message: "Domain or sending Mail Account was not found" });
+  }
+  if (response.status === 412) {
+    return yield* new TestSendFailed({
+      message: "The Domain owner or external SMTP connection changed before queueing",
+    });
+  }
+  return yield* new TestSendFailed({
+    message: `Compute could not queue Test Send ${testId} (HTTP ${response.status})`,
+  });
+});
+
 const queueTest = Effect.fn("queueTest")(function* (
   configuration: Effect.Success<typeof controlPlaneConfig>,
   input: {
@@ -190,23 +221,8 @@ const queueTest = Effect.fn("queueTest")(function* (
         }),
     ),
   );
-  if (response.status === 404) {
-    return yield* new TestSendFailed({ message: "Domain or sending Mail Account was not found" });
-  }
-  if (response.status === 412) {
-    return yield* new TestSendFailed({
-      message: "The Domain owner or external SMTP connection changed before queueing",
-    });
-  }
-  if (response.status === 422) {
-    return yield* new TestSendFailed({
-      message: "This Domain requires Haku-managed DKIM signing for Test Send",
-    });
-  }
   if (response.status !== 202 && response.status !== 409) {
-    return yield* new TestSendFailed({
-      message: `Compute could not queue Test Send ${input.test_id} (HTTP ${response.status})`,
-    });
+    return yield* refused(input.test_id, response);
   }
   const { test_id: id } = yield* HttpClientResponse.schemaBodyJson(ticket)(response).pipe(
     Effect.mapError(

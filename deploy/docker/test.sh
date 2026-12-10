@@ -393,7 +393,7 @@ unsigned = subprocess.run(
     capture_output=True,
     text=True,
 )
-assert unsigned.returncode != 0 and "requires Haku-managed DKIM signing" in unsigned.stderr + unsigned.stdout
+assert unsigned.returncode != 0 and "Haku-managed DKIM isn't supported yet" in unsigned.stderr + unsigned.stdout
 switched = dkim_ok(*in_domain("mode", "--mode", "provider"))
 assert switched["mode"] == "provider_managed", switched
 assert selector(switched, "mail-2026")["state"] == "retiring", switched

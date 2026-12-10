@@ -159,7 +159,9 @@ username in `connections.json`. Use the provider's SMTP credential in the
 password file. Worker verifies the provider's certificate and authenticates
 over implicit TLS or required STARTTLS. Test Send currently uses
 provider-managed DKIM. Configure signing with the provider and publish the
-DNS records it supplies.
+DNS records it supplies. A Test Send for a Domain in Haku-managed DKIM mode
+is refused until signing is supported
+([#160](https://github.com/hotkeyemail/haku/issues/160)).
 
 Run a Test Send from an existing Mail Account to a mailbox you can check.
 
