@@ -14,18 +14,28 @@ afterEach(cleanup);
 // jsdom does not implement scrolling, and the router scrolls on every navigation.
 window.scrollTo = () => undefined;
 
-// jsdom does not implement media queries; the console reads them for motion and layout.
+// jsdom has no media queries (the reduced-motion check reads one), no ResizeObserver (Recharts
+// and cmdk observe their size), no scrollIntoView (cmdk scrolls the highlighted item) and no
+// Web Animations (Base UI waits on open and close animations). None of them is drawn here, so an
+// inert stand-in is enough.
+Element.prototype.scrollIntoView = () => undefined;
+Element.prototype.getAnimations = () => [];
 window.matchMedia = (query: string) =>
   ({
     matches: false,
     media: query,
     onchange: null,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
     addListener: () => undefined,
     removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
     dispatchEvent: () => false,
-  }) as MediaQueryList;
+  }) as unknown as MediaQueryList;
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
 
 /** Loads `path` in the real router and renders the site at it, as the browser would. */
 async function renderAt(path: string) {
@@ -43,13 +53,14 @@ const components = readdirSync(componentsDir)
   .map((file) => basename(file, ".tsx"))
   .sort();
 
-/** Components that still wait for a page under /design/components. Each migration ticket removes its entries. */
-const waitingForPage = [
+/** The component pages that exist under /design/components, in sidebar order. */
+const componentPages = [
   "alert",
   "alert-dialog",
   "badge",
   "bar-chart",
   "breadcrumb",
+  "button",
   "card",
   "chart",
   "checkbox",
@@ -61,6 +72,11 @@ const waitingForPage = [
   "copy-field",
   "dialog",
   "divider",
+  "text",
+];
+
+/** Components that still wait for a page under /design/components. Each migration ticket removes its entries. */
+const waitingForPage = [
   "dropdown-menu",
   "empty",
   "field",
@@ -188,7 +204,9 @@ describe("design section", () => {
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"))
       .filter((href) => href?.startsWith("/design/components/"));
-    expect(componentLinks).toEqual(["/design/components/button", "/design/components/text"]);
+    expect(componentLinks).toEqual(
+      componentPages.map((component) => `/design/components/${component}`),
+    );
     expect(within(nav).getByRole("link", { name: "Text" }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -302,19 +320,20 @@ describe("words page", () => {
 });
 
 describe("component pages", () => {
-  it.each(["button", "text"])(
+  it.each(componentPages)(
     "shows usage notes and live demos on /design/components/%s",
     async (component) => {
       await renderAt(`/design/components/${component}`);
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-        component[0]!.toUpperCase() + component.slice(1),
-      );
+      const title = designNav
+        .flatMap((group) => group.items)
+        .find((item) => item.to === `/design/components/${component}`)?.title;
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
       expect(screen.getByText("When to use")).toBeTruthy();
     },
   );
 
   it.each(
-    ["button", "text"].flatMap((component) =>
+    componentPages.flatMap((component) =>
       demoFiles(component).map(({ file, source }) => ({ component, file, source })),
     ),
   )(

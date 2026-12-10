@@ -1,0 +1,25 @@
+import { Demo } from "../../../design/demo";
+import { CheckboxStates } from "../../../demos/checkbox/states";
+import checkboxStatesSource from "../../../demos/checkbox/states.tsx?raw";
+
+# Checkbox
+
+Let the user turn one option on or off in a form. It is drawn as `[ ]` and `[x]`.
+
+## When to use
+
+- For one option in a form that the user turns on or off.
+- For several independent options, one checkbox each.
+- For a mixed state, as `[-]`, when some of a group are on.
+
+## When not to use
+
+- Not for one choice out of several. Use `RadioGroup`.
+- Not for a setting that takes effect at once. Use `Switch`.
+- Not for a read-only list of steps. Use `Checklist`.
+
+## Checked, unchecked and disabled
+
+<Demo label="Checked, unchecked and disabled" source={checkboxStatesSource}>
+  <CheckboxStates />
+</Demo>

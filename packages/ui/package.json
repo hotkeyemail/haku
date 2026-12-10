@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     "./globals.css": "./src/styles/globals.css",
+    "./lib/dither": "./src/lib/dither/index.ts",
+    "./lib/dither/fill": "./src/lib/dither/fill.tsx",
+    "./lib/dither/pattern": "./src/lib/dither/pattern.tsx",
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
     "./hooks/*": "./src/hooks/*.ts"
