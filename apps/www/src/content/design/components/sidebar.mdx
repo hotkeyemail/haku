@@ -1,0 +1,31 @@
+import { Demo } from "../../../design/demo";
+import { SidebarMenuDemo } from "../../../demos/sidebar/menu";
+import sidebarMenuSource from "../../../demos/sidebar/menu.tsx?raw";
+import { SidebarLoading } from "../../../demos/sidebar/loading";
+import sidebarLoadingSource from "../../../demos/sidebar/loading.tsx?raw";
+
+# Sidebar
+
+The console's navigation: the page links of an instance, with the current page marked and counts beside the links it has.
+
+## When to use
+
+- For the navigation of the console shell, once, beside the page.
+- For a count beside a link, such as the domains that need attention.
+
+## When not to use
+
+- Not for moving between views of one resource. Use `Tabs`.
+- Not for a list of resources. Use `Ledger`.
+
+## Menu
+
+<Demo label="Active item with a caret, and counts" source={sidebarMenuSource}>
+  <SidebarMenuDemo />
+</Demo>
+
+## Loading
+
+<Demo label="Loading" source={sidebarLoadingSource}>
+  <SidebarLoading />
+</Demo>

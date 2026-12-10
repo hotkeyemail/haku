@@ -1,0 +1,39 @@
+import { Demo } from "../../../design/demo";
+import { SkeletonShapes } from "../../../demos/skeleton/shapes";
+import skeletonShapesSource from "../../../demos/skeleton/shapes.tsx?raw";
+import { SkeletonColours } from "../../../demos/skeleton/colours";
+import skeletonColoursSource from "../../../demos/skeleton/colours.tsx?raw";
+import { SkeletonStill } from "../../../demos/skeleton/still";
+import skeletonStillSource from "../../../demos/skeleton/still.tsx?raw";
+
+# Skeleton
+
+Hold the place of content that is still loading. Drawn in dither; it sweeps a band across, and holds still under reduced motion.
+
+## When to use
+
+- While content loads, in the shape of what will appear: a block for a heading or a figure, `text` for lines, `circle` for an avatar.
+- In a colour from the theme, such as `var(--success)`, only when the colour carries a meaning.
+
+## When not to use
+
+- Not for work the user waits on. Use `Spinner` for that.
+- Not for content that will never load. Use `Empty` to say there is nothing, and what to do next.
+
+## Shapes
+
+<Demo label="Block, text lines and circle" source={skeletonShapesSource}>
+  <SkeletonShapes />
+</Demo>
+
+## Colours
+
+<Demo label="Colours" source={skeletonColoursSource}>
+  <SkeletonColours />
+</Demo>
+
+## Still
+
+<Demo label="No animation" source={skeletonStillSource}>
+  <SkeletonStill />
+</Demo>

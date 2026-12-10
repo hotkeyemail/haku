@@ -1,0 +1,32 @@
+import { Demo } from "../../../design/demo";
+import { LogoSizes } from "../../../demos/logo/sizes";
+import logoSizesSource from "../../../demos/logo/sizes.tsx?raw";
+import { LogoLabelled } from "../../../demos/logo/labelled";
+import logoLabelledSource from "../../../demos/logo/labelled.tsx?raw";
+
+# Logo
+
+The Haku mark as an inline SVG. It is filled with the current text colour, so it follows the theme around it in both light and dark.
+
+## When to use
+
+- For the mark wherever the brand appears, such as the header lockup.
+- Sized with `className`, keeping it square.
+- Decorative by default. Pass a `label` when the mark is the only thing that names Haku.
+
+## When not to use
+
+- Not to show a state. Use `StatusGlyph`.
+- Not in a colour of its own. Set the colour of the text around it, because the mark takes it.
+
+## Sizes and colour
+
+<Demo label="Sizes, and the text colour it takes" source={logoSizesSource}>
+  <LogoSizes />
+</Demo>
+
+## Labelled
+
+<Demo label="With an accessible name" source={logoLabelledSource}>
+  <LogoLabelled />
+</Demo>

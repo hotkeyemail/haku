@@ -1,0 +1,23 @@
+import { Demo } from "../../../design/demo";
+import { SelectInstance } from "../../../demos/select/instance";
+import selectInstanceSource from "../../../demos/select/instance.tsx?raw";
+
+# Select
+
+Pick one value from a short list in a form, such as an instance.
+
+## When to use
+
+- In a `Field`, for a list of a handful of values that the user chooses once.
+- For a list with a default, set with `defaultValue`.
+
+## When not to use
+
+- Not for a long list the user should search. Use `Combobox`.
+- Not for two or three options that should all stay visible. Use `RadioGroup`.
+
+## Instance
+
+<Demo label="In a field" source={selectInstanceSource}>
+  <SelectInstance />
+</Demo>

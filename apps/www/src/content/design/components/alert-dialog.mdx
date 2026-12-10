@@ -1,0 +1,36 @@
+import { Demo } from "../../../design/demo";
+import { AlertDialogConfirm } from "../../../demos/alert-dialog/confirm";
+import alertDialogConfirmSource from "../../../demos/alert-dialog/confirm.tsx?raw";
+import { AlertDialogTypeToConfirm } from "../../../demos/alert-dialog/type-to-confirm";
+import alertDialogTypeToConfirmSource from "../../../demos/alert-dialog/type-to-confirm.tsx?raw";
+
+# Alert dialog
+
+Ask before something destructive or irreversible. It interrupts the user and is not dismissed by clicking outside.
+
+## When to use
+
+- For a destructive or irreversible action, such as revoking a key.
+- For the worst cases, with `confirmText` and `AlertDialogConfirmField`, so the user types the name of the resource first.
+- For the action as the `destructive` button, with the cancel as `outline`.
+
+## When not to use
+
+- Not for a form or any other content. Use `Dialog`.
+- Not for an action that is easy to undo. Use a plain `Button`.
+- Not for an error message. Use `Alert`.
+
+## Confirm
+
+<Demo label="Confirm" source={alertDialogConfirmSource}>
+  <AlertDialogConfirm />
+</Demo>
+
+## Type to confirm
+
+<Demo
+  label="Type to confirm: the action stays disabled until the name matches"
+  source={alertDialogTypeToConfirmSource}
+>
+  <AlertDialogTypeToConfirm />
+</Demo>

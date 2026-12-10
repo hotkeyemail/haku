@@ -1,0 +1,23 @@
+import { Demo } from "../../../design/demo";
+import { TextareaNote } from "../../../demos/textarea/note";
+import textareaNoteSource from "../../../demos/textarea/note.tsx?raw";
+
+# Textarea
+
+Collect text of more than a line. It grows with what is typed, and takes the same border and focus ring as `Input`.
+
+## When to use
+
+- For a note, a message or a description that runs to more than a line.
+- Inside a `Field`, with a label and, when useful, a hint.
+
+## When not to use
+
+- Not for one line. Use `Input`.
+- Not without a label. A placeholder disappears as soon as the reader types, so it cannot name the field.
+
+## Note
+
+<Demo label="In a field" source={textareaNoteSource}>
+  <TextareaNote />
+</Demo>

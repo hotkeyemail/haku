@@ -1,0 +1,23 @@
+import { Demo } from "../../../design/demo";
+import { RadioOptions } from "../../../demos/radio-group/options";
+import radioOptionsSource from "../../../demos/radio-group/options.tsx?raw";
+
+# Radio group
+
+Choose exactly one of a few options that all deserve to be visible.
+
+## When to use
+
+- For two to about five options, each with a label, where the user compares them.
+- For an option that cannot be chosen, with `disabled` and a label that says why.
+
+## When not to use
+
+- Not for two options that are on or off. Use `Switch`.
+- Not for a longer list. Use `Select`.
+
+## Options
+
+<Demo label="With labels, and a disabled option" source={radioOptionsSource}>
+  <RadioOptions />
+</Demo>

@@ -1,0 +1,40 @@
+import { Demo } from "../../../design/demo";
+import { DividerHorizontal } from "../../../demos/divider/horizontal";
+import dividerHorizontalSource from "../../../demos/divider/horizontal.tsx?raw";
+import { DividerLabel } from "../../../demos/divider/label";
+import dividerLabelSource from "../../../demos/divider/label.tsx?raw";
+import { DividerVertical } from "../../../demos/divider/vertical";
+import dividerVerticalSource from "../../../demos/divider/vertical.tsx?raw";
+
+# Divider
+
+Separate two groups of content with a rule whose ends fade out in dither. Use it sparingly; a `Separator` is enough most of the time.
+
+## When to use
+
+- For a break between two groups of content that a `Separator` does not mark well enough.
+- With a short `label`, such as "or", in the middle of the rule.
+- Vertically, between two items in a row.
+
+## When not to use
+
+- Not as the default separator. Use `Separator`.
+- Not to decorate a page. A rule that has no job is noise.
+
+## Horizontal
+
+<Demo label="Horizontal" source={dividerHorizontalSource}>
+  <DividerHorizontal />
+</Demo>
+
+## With a label
+
+<Demo label="With a label" source={dividerLabelSource}>
+  <DividerLabel />
+</Demo>
+
+## Vertical
+
+<Demo label="Vertical" source={dividerVerticalSource}>
+  <DividerVertical />
+</Demo>

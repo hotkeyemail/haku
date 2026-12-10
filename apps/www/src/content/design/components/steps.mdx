@@ -1,0 +1,31 @@
+import { Demo } from "../../../design/demo";
+import { StepsHorizontal } from "../../../demos/steps/horizontal";
+import stepsHorizontalSource from "../../../demos/steps/horizontal.tsx?raw";
+import { StepsVertical } from "../../../demos/steps/vertical";
+import stepsVerticalSource from "../../../demos/steps/vertical.tsx?raw";
+
+# Steps
+
+Show where the reader is in a flow with a fixed order, such as setting up a domain. Done steps are marked `[✓]`, the current one is filled, and the rest are muted.
+
+## When to use
+
+- For a flow the reader goes through in order, such as adding a domain, publishing its records and verifying it.
+- To show progress through that flow.
+
+## When not to use
+
+- Not to navigate. Steps does not link anywhere; the page decides what happens on each step.
+- Not for a list the reader ticks off in any order. Use `Checklist`, or `Checkbox` for an input.
+
+## Horizontal
+
+<Demo label="Horizontal" source={stepsHorizontalSource}>
+  <StepsHorizontal />
+</Demo>
+
+## Vertical
+
+<Demo label="Vertical, with descriptions" source={stepsVerticalSource}>
+  <StepsVertical />
+</Demo>

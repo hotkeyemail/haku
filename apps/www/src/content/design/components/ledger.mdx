@@ -1,0 +1,23 @@
+import { Demo } from "../../../design/demo";
+import { LedgerRows } from "../../../demos/ledger/rows";
+import ledgerRowsSource from "../../../demos/ledger/rows.tsx?raw";
+
+# Ledger
+
+The default list for resources: text rows on a shared grid. The selected row has a background and a `›` caret, and actions show on hover.
+
+## When to use
+
+- For a list of resources, such as domains, accounts or messages.
+- For a row that can be opened, with the caret marking the one under the pointer or focus.
+
+## When not to use
+
+- Not for dense data that people compare column by column across many rows. Use `Table`.
+- Not without a header row when the columns mean different things.
+
+## Rows
+
+<Demo label="Rows, with the first one selected" source={ledgerRowsSource}>
+  <LedgerRows />
+</Demo>

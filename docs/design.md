@@ -4,6 +4,8 @@ How Haku's interfaces look and read. The console comes first; the tokens are mea
 
 ## Feel
 
+The visuals are on the [Overview](../apps/www/src/content/design/overview.mdx), [Brand](../apps/www/src/content/design/brand.mdx) and [Glow](../apps/www/src/content/design/glow.mdx) pages in `apps/www` (`/design`).
+
 Technical, between Render and PlanetScale, closest to OpenStatus. Unkey is the reference for backgrounds.
 
 - Monochrome with cool greys. No accent colour: colour only carries meaning (success, warning, error, info).
@@ -14,6 +16,8 @@ Technical, between Render and PlanetScale, closest to OpenStatus. Unkey is the r
 - Glow is rare: status dots, a faintly lit panel edge, and the hover of a primary button.
 
 ## Words
+
+The visuals are on the [Words page](../apps/www/src/content/design/words.mdx) (`/design/words`).
 
 - Sentence case, no exclamation marks.
 - Use [GLOSSARY.md](../GLOSSARY.md) terms.
@@ -35,7 +39,7 @@ Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn'
 ## Vocabulary
 
 - **Component:** one primitive, such as a button, a field or a ledger. It lives in `packages/ui/src/components/`.
-- **Block:** a piece of product UI composed from components, with a shape of its own. Blocks are reference code, not part of the package ([Blocks](#blocks)).
+- **Example:** a piece of product UI composed from components, with a shape of its own, shown as reference code. Examples are copied, not part of the package, and are removed once the console ships its own version ([Examples](#examples)).
 - **Variant:** a named look of one component, chosen with the `variant` prop (`outline`, `destructive`).
 - **Tone:** the meaning a colour carries, chosen with the `tone` prop of `Text` (foreground, muted, inverse, success, warning, destructive, info). `inverse` is text on a solid primary fill.
 - **Primary action:** the one thing a view most wants the user to do. It gets the one filled `default` button; everything else is `outline`.
@@ -45,6 +49,8 @@ Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn'
 Every value comes from the theme in `src/styles/globals.css`. Nothing is written as a raw value in a component.
 
 ### Colour
+
+Every token is shown in both themes on the [Colors page](../apps/www/src/content/design/colors.mdx) (`/design/colors`).
 
 Both themes define the same names, so use the token and never a palette colour. Dark is the main theme.
 
@@ -63,17 +69,25 @@ Both themes define the same names, so use the token and never a palette colour. 
 
 ### Radius and shadow
 
+The rare glow is shown on the [Glow page](../apps/www/src/content/design/glow.mdx) (`/design/glow`).
+
 Corners are square: `--radius` is `0` and the theme has no `rounded-*` utilities. There are no shadows; separate things with a border. The only glow is the rare one named in [Feel](#feel), and it comes from utilities (`status-glow`, `lit-edge`, `glow-hover`), never from `shadow-*`.
 
 ### Type
+
+The sizes and tones are shown on the [Typography page](../apps/www/src/content/design/typography.mdx) (`/design/typography`), and icons on the [Icons page](../apps/www/src/content/design/icons.mdx) (`/design/icons`).
 
 CommitMono is the only typeface. There are five text sizes: `xs`, `sm`, `base`, `lg` and `2xl`. `Text` writes them; no other file does. A component sets its text through `textVariants` (`size`, `tone`). Only a library component may set a colour outside `Text`: one that changes with state (`hover:fg-foreground`, `data-active:fg-foreground`) or reaches a child (`[&>svg]:fg-foreground`) uses `fg-<colour token>`, a utility that sets `color` and nothing else, and takes an opacity like any colour (`fg-muted-foreground/60`). The lint rejects `fg-*` outside `packages/ui/src/components`. An app colours text with `<Text tone>`, and colours an icon by placing it inside a `Text` (`<Text render={<span />} tone="muted"><Icon /></Text>`), since icons draw in `currentColor`. A state colour an app needs for one of its own screens is a named utility in that app's stylesheet, like the playground's `nav-link`.
 
 ### Spacing
 
+The steps are shown on the [Density and spacing page](../apps/www/src/content/design/spacing.mdx) (`/design/spacing`).
+
 Padding, margin, gap, space and inset use these steps and no others: 0, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 10, 12 and 16. Spacing stays numeric (`p-4`, not `p-md`).
 
 ### Sizing
+
+The root size and the sizing step are on the [Density and spacing page](../apps/www/src/content/design/spacing.mdx) (`/design/spacing`).
 
 Width, height, `size` and max and min sizes take any whole step (`w-72`, `size-5`), a fraction such as `w-1/2`, `full`, or `px` for a 1px hairline. Never a fractional step (`size-3.5`, `h-2.5`) and never an arbitrary value such as `w-[13px]`. The lint covers the `svg-<n>` utility too. A value that recurs becomes a named utility in `globals.css` (`w-ch`, `bg-skeleton`), and so does a selector Tailwind cannot name, such as the markup of Recharts or cmdk (`chart-frame`, `command-group`). A value set by an outside constraint, or a 1px hairline, may be written with a lint suppression that gives the reason.
 
@@ -118,13 +132,15 @@ Width, height, `size` and max and min sizes take any whole step (`w-72`, `size-5
 
 Keyboard use stays ordinary: ⌘K, arrow keys, Enter and Esc. The console never shows the state of Haku's own services; they stay transparent to the user.
 
-## Blocks
+## Examples
 
-A component is one primitive: a button, a field, a ledger. A block is a piece of product UI composed from components, with a shape of its own: it takes data, not just children.
+A component is one primitive: a button, a field, a ledger. An example is a piece of product UI composed from components, with a shape of its own: it takes data, not just children.
 
-Blocks are reference code. They live in the playground, `packages/ui/preview-app/blocks/`, and are shown on `?page=blocks`. The package does not export them. Copy one into the app and adapt it; never import it. A component never depends on a block.
+Examples are reference code. They live in `apps/www/src/examples/` and are shown live under `/design/examples`, each with its source. The package does not export them. Copy one into the app and adapt it; never import it. A component never depends on an example.
 
-| Block | Use |
+Each example is removed from the site once the console implements it, so the site never shows a stale second version of console UI. The examples still waiting for that are tracked in [#176](https://github.com/hotkeyemail/haku/issues/176).
+
+| Example | Use |
 | --- | --- |
 | `StatTile` | A headline figure on an overview, built on `Card`: sentence-case label (or `kicker`), `Text` `stat` value, a signed delta (`+12%`) coloured good or bad (`deltaGood` flips it for bounces), an optional `Sparkline`, small print and `children` (such as a `ProgressBar`). `loading` shows skeletons of the same size. |
 | `MessageViewer` | The mail reader, composed from other components: subject, a key/value block of the headers (From, To, Cc, Date, Message-ID), SPF, DKIM and DMARC as `StatusGlyph` marks, a `Collapsible` of raw headers, then `Tabs` for Text, HTML and Raw (in a `ScrollArea` with a `CodeBlock`), and the attachments. HTML mail is untrusted: it renders in an `iframe` with `sandbox=""` (no scripts, forms, popups or same-origin) and a Content-Security-Policy that blocks every request except `data:` images, so tracking pixels never load. Keep both when you copy it. |

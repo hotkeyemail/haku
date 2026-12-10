@@ -1,0 +1,25 @@
+import { Demo } from "../../../design/demo";
+import { ToastVariants } from "../../../demos/sonner/variants";
+import sonnerVariantsSource from "../../../demos/sonner/variants.tsx?raw";
+
+# Toast
+
+Confirm a quick action, or report a failure that needs no decision. A toast fades by itself; it does not hold the reader's attention.
+
+## When to use
+
+- To confirm an action the reader took, such as a copy: "Copied MX value".
+- To report a failure that needs no decision from the reader.
+- For work that takes a while, with `loading`, then the result in the same toast.
+
+## When not to use
+
+- Not for a failure the reader must act on. Show it on the page, in an `Alert`, with what to do next.
+- Not for a question. Use `AlertDialog`.
+- Not for information the reader must read to continue. Toasts disappear.
+
+## Variants
+
+<Demo label="Success, message, error, loading and promise" source={sonnerVariantsSource}>
+  <ToastVariants />
+</Demo>

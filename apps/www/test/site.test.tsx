@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { colorTokens } from "../src/design/color-tokens";
 import { designNav } from "../src/design/nav";
 import { getRouter } from "../src/router";
 
@@ -12,6 +13,29 @@ afterEach(cleanup);
 
 // jsdom does not implement scrolling, and the router scrolls on every navigation.
 window.scrollTo = () => undefined;
+
+// jsdom has no media queries (the reduced-motion check reads one), no ResizeObserver (Recharts
+// and cmdk observe their size), no scrollIntoView (cmdk scrolls the highlighted item) and no
+// Web Animations (Base UI waits on open and close animations). None of them is drawn here, so an
+// inert stand-in is enough.
+Element.prototype.scrollIntoView = () => undefined;
+Element.prototype.getAnimations = () => [];
+window.matchMedia = (query: string) =>
+  ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }) as unknown as MediaQueryList;
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
 
 /** Loads `path` in the real router and renders the site at it, as the browser would. */
 async function renderAt(path: string) {
@@ -30,57 +54,28 @@ const components = readdirSync(componentsDir)
   .sort();
 
 /** Components that still wait for a page under /design/components. Each migration ticket removes its entries. */
-const waitingForPage = [
-  "alert",
-  "alert-dialog",
-  "badge",
-  "bar-chart",
-  "breadcrumb",
-  "card",
-  "chart",
-  "checkbox",
-  "checklist",
-  "code-block",
-  "collapsible",
-  "combobox",
-  "command",
-  "copy-field",
-  "dialog",
-  "divider",
-  "dropdown-menu",
-  "empty",
-  "field",
-  "input",
-  "input-group",
-  "kbd",
-  "label",
-  "ledger",
-  "logo",
-  "page-header",
-  "pagination",
-  "popover",
-  "progress-bar",
-  "radio-group",
-  "scroll-area",
-  "segmented-control",
-  "select",
-  "separator",
-  "sheet",
-  "sidebar",
-  "skeleton",
-  "sonner",
-  "sparkline",
-  "spinner",
-  "status",
-  "status-glyph",
-  "status-mark",
-  "steps",
-  "switch",
-  "table",
-  "tabs",
-  "textarea",
-  "tooltip",
-];
+const waitingForPage: string[] = [];
+
+/** The module names of the component pages, in sidebar order, as the nav config lists them. */
+const componentPages = designNav
+  .filter((group) => group.title === "Components")
+  .flatMap((group) => group.items)
+  .map((item) => item.to.replace("/design/components/", ""));
+
+/** A component page's title, as the sidebar names it. */
+function titleOf(component: string) {
+  const item = designNav
+    .flatMap((group) => group.items)
+    .find((entry) => entry.to === `/design/components/${component}`);
+  return item!.title;
+}
+
+/** The examples: reference code in `src/examples`, one page each. A `.tsx` file there is an example. */
+const examplesDir = resolve(here, "../src/examples");
+const examples = readdirSync(examplesDir)
+  .filter((file) => file.endsWith(".tsx"))
+  .map((file) => basename(file, ".tsx"))
+  .sort();
 
 /** Every demo module of a component, grouped in a folder named after it. */
 const demosDir = resolve(here, "../src/demos");
@@ -142,18 +137,32 @@ describe("design section", () => {
     );
   });
 
-  it("lists the component pages alphabetically and marks the current one", async () => {
+  it("lists the foundations in sidebar order", async () => {
+    await renderAt("/design");
+    const sidebar = screen.getByRole("navigation", { name: "Design guidelines" });
+    const titles = within(sidebar)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(titles.slice(0, 8)).toEqual([
+      "Brand",
+      "Overview",
+      "Colors",
+      "Typography",
+      "Icons",
+      "Density and spacing",
+      "Glow",
+      "Words",
+    ]);
+  });
+
+  it("lists the component pages in the sidebar and marks the current one", async () => {
     await renderAt("/design/components/text");
     const nav = screen.getByRole("navigation", { name: "Design guidelines" });
     const componentLinks = within(nav)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"))
       .filter((href) => href?.startsWith("/design/components/"));
-    expect(componentLinks).toEqual([
-      "/design/components/button",
-      "/design/components/context-menu",
-      "/design/components/text",
-    ]);
+    expect(componentLinks).toEqual(componentPages.map((name) => `/design/components/${name}`));
     expect(within(nav).getByRole("link", { name: "Text" }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -162,35 +171,128 @@ describe("design section", () => {
     );
   });
 
+  it("keeps the component pages in alphabetical order", () => {
+    const titles = componentPages.map(titleOf);
+    expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b)));
+  });
+
   it.each(designNav.flatMap((group) => group.items))(
     "renders $title at $to without throwing",
-    async ({ to }) => {
+    async ({ title, to }) => {
       const router = await renderAt(to);
       expect(router.state.location.pathname).toBe(to);
       expect(router.state.matches.map((match) => match.status)).not.toContain("error");
-      expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 1, name: title })).toBeTruthy();
     },
   );
 });
 
-describe("component pages", () => {
-  const titles: Record<string, string> = {
-    button: "Button",
-    "context-menu": "Context menu",
-    text: "Text",
-  };
+describe("brand page", () => {
+  it("offers logo.svg for download and says clear space and minimum size are not decided", async () => {
+    await renderAt("/design/brand");
+    const download = screen.getByRole("link", { name: "Download logo.svg" });
+    expect(download.getAttribute("href")).toBe("/brand/logo.svg");
+    expect(download.hasAttribute("download")).toBe(true);
+    expect(screen.getByText(/clear space and minimum size are not yet decided/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "#175" }).getAttribute("href")).toBe(
+      "https://github.com/hotkeyemail/haku/issues/175",
+    );
+  });
+});
 
-  it.each(Object.keys(titles))(
+describe("colors page", () => {
+  it("shows every colour token in dark and light, with its meaning", async () => {
+    await renderAt("/design/colors");
+    const table = screen.getByRole("table", { name: "Colour tokens" });
+    expect(within(table).getByRole("columnheader", { name: "Dark" })).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Light (provisional)" })).toBeTruthy();
+    expect(within(table).getAllByRole("rowheader")).toHaveLength(colorTokens.length);
+    for (const token of colorTokens) {
+      const row = within(table).getByRole("rowheader", { name: token.name }).closest("tr");
+      expect(row?.textContent).toContain(token.meaning);
+      expect(row?.querySelectorAll("td")).toHaveLength(3);
+    }
+  });
+
+  it("labels light mode as provisional and links to #166", async () => {
+    await renderAt("/design/colors");
+    expect(screen.getByRole("link", { name: "#166" }).getAttribute("href")).toBe(
+      "https://github.com/hotkeyemail/haku/issues/166",
+    );
+  });
+});
+
+describe("typography page", () => {
+  it("shows the five text sizes and every tone of Text", async () => {
+    await renderAt("/design/typography");
+    for (const size of ["xs", "sm", "base", "lg", "2xl"]) {
+      expect(screen.getByText(size, { exact: true })).toBeTruthy();
+    }
+    for (const tone of [
+      "foreground",
+      "muted",
+      "inverse",
+      "success",
+      "warning",
+      "destructive",
+      "info",
+    ]) {
+      expect(screen.getByText(tone, { exact: true })).toBeTruthy();
+    }
+  });
+});
+
+describe("icons page", () => {
+  it("names the icon library and shows icons in the colour of their text", async () => {
+    await renderAt("/design/icons");
+    expect(screen.getByText(/Remix Icon/)).toBeTruthy();
+    expect(screen.getByText(/Icons take the colour of the text around them\./)).toBeTruthy();
+  });
+});
+
+describe("spacing page", () => {
+  it("states the single medium density and the sizing step above shadcn", async () => {
+    await renderAt("/design/spacing");
+    expect(screen.getByRole("heading", { level: 2, name: "Density" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Sizing" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Spacing" })).toBeTruthy();
+    expect(screen.getByText(/112\.5%/)).toBeTruthy();
+  });
+});
+
+describe("glow page", () => {
+  it("says where glow is allowed and where it is not", async () => {
+    await renderAt("/design/glow");
+    expect(screen.getByRole("heading", { level: 2, name: "Where glow is allowed" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Where glow is not" })).toBeTruthy();
+  });
+});
+
+describe("words page", () => {
+  it("covers sentence case, uppercase headings, error wording and glossary terms", async () => {
+    await renderAt("/design/words");
+    for (const name of ["Sentence case", "Headings", "Error wording", "Glossary terms"]) {
+      expect(screen.getByRole("heading", { level: 2, name })).toBeTruthy();
+    }
+    expect(screen.getByRole("link", { name: "GLOSSARY.md" }).getAttribute("href")).toBe(
+      "https://github.com/hotkeyemail/haku/blob/main/GLOSSARY.md",
+    );
+  });
+});
+
+describe("component pages", () => {
+  it.each(componentPages)(
     "shows usage notes and live demos on /design/components/%s",
     async (component) => {
       await renderAt(`/design/components/${component}`);
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(titles[component]);
+      // The page title comes first. A demo may render a heading of its own, such as PageHeaderTitle.
+      expect(screen.getAllByRole("heading", { level: 1 })[0]!.textContent).toBe(titleOf(component));
       expect(screen.getByText("When to use")).toBeTruthy();
     },
   );
 
   it.each(
-    Object.keys(titles).flatMap((component) =>
+    componentPages.flatMap((component) =>
       demoFiles(component).map(({ file, source }) => ({ component, file, source })),
     ),
   )(
@@ -199,6 +301,34 @@ describe("component pages", () => {
       await renderAt(`/design/components/${component}`);
       const expected = source.replace(/\n$/, "");
       await waitFor(() => expect(shownSources()).toContain(expected));
+    },
+  );
+});
+
+describe("example pages", () => {
+  it.each(examples)(
+    "says %s is reference code, removed once the console implements it, linking #176",
+    async (name) => {
+      await renderAt(`/design/examples/${name}`);
+      expect(screen.getByText(/Reference code\./)).toBeTruthy();
+      expect(screen.getByRole("link", { name: "#176" }).getAttribute("href")).toBe(
+        "https://github.com/hotkeyemail/haku/issues/176",
+      );
+    },
+  );
+
+  it.each(examples)(
+    "shows the exact source of the %s example and of each of its demos",
+    async (name) => {
+      await renderAt(`/design/examples/${name}`);
+      const sources = [
+        readFileSync(resolve(examplesDir, `${name}.tsx`), "utf8"),
+        ...demoFiles(name).map(({ source }) => source),
+      ].map((source) => source.replace(/\n$/, ""));
+      await waitFor(() => {
+        const shown = shownSources();
+        for (const source of sources) expect(shown).toContain(source);
+      });
     },
   );
 });
@@ -215,5 +345,10 @@ describe("component coverage", () => {
   it("keeps the waiting list to components that exist and have no page yet", () => {
     const stale = waitingForPage.filter((name) => !components.includes(name) || hasPage(name));
     expect(stale).toEqual([]);
+  });
+
+  it("gives every example a page", () => {
+    const missing = examples.filter((name) => !routePaths.has(`/design/examples/${name}`));
+    expect(missing).toEqual([]);
   });
 });
