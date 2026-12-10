@@ -115,7 +115,7 @@ Each example is removed from the site once the console implements it, so the sit
 
 ## Accessibility
 
-- One `h1` per page, from `PageHeader`. Headings never skip a level.
+- One `h1` per page, from `PageHeader`; on the site's home page the centred callout is the `h1`. Headings never skip a level.
 - An icon-only button has an accessible name (`aria-label`).
 - Colour is never the only carrier of meaning: pair it with a word or a `StatusGlyph`.
 - Focus is always visible. Keep the `ring` outline.

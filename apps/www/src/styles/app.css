@@ -1,6 +1,11 @@
 @import "@haku/ui/globals.css";
 @source "../**/*.{ts,tsx,mdx}";
 
+/* The room under the site header, which is h-14: a full page, or a column that scrolls on its own. */
+@utility min-h-under-header {
+  min-height: calc(100dvh - --spacing(14));
+}
+
 /* Example layout: one-off grid tracks, heights and the paper colour of a mail body, which the
    reference examples use. Removed with the examples. */
 @utility grid-cols-msg-row {

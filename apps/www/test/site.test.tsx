@@ -93,13 +93,13 @@ function shownSources() {
 }
 
 describe("home page", () => {
-  it("shows one sentence and links to GitHub and the design guidelines", async () => {
+  it("leads with one callout and links to GitHub and the design guidelines", async () => {
     await renderAt("/");
-    expect(screen.getByRole("heading", { level: 1, name: "Haku" })).toBeTruthy();
     expect(
-      screen.getByText(
-        "Haku is an open-source platform that makes creating and managing email infrastructure as simple as creating a database or deploying an application.",
-      ),
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Email infrastructure, without the infrastructure.",
+      }),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "GitHub" }).getAttribute("href")).toBe(
       "https://github.com/hotkeyemail/haku",
@@ -107,6 +107,11 @@ describe("home page", () => {
     expect(screen.getByRole("link", { name: "Design guidelines" }).getAttribute("href")).toBe(
       "/design",
     );
+  });
+
+  it("leaves the lockup to the header", async () => {
+    await renderAt("/");
+    expect(screen.getByRole("main").querySelector('[data-slot="logo"]')).toBeNull();
   });
 });
 

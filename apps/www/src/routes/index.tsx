@@ -1,32 +1,37 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { Button } from "@haku/ui/components/button";
-import { Logo } from "@haku/ui/components/logo";
-import { PageHeader, PageHeaderTitle } from "@haku/ui/components/page-header";
+import { buttonVariants } from "@haku/ui/components/button";
 import { Text } from "@haku/ui/components/text";
 
 export const Route = createFileRoute("/")({
   component: Home,
 });
 
+/**
+ * One callout, centred in the viewport, and the links at the bottom. The links row is as tall as
+ * the header above, so the space between them centres on the viewport, not just on `main`.
+ */
 function Home() {
   return (
-    <main className="flex flex-col gap-4 px-4 py-8">
-      <PageHeader>
-        <PageHeaderTitle aria-label="Haku">
-          <Logo className="size-10" />
-          <Text render={<span />} size="xl" tone="foreground" className="font-bold">
-            haku.
-          </Text>
-        </PageHeaderTitle>
-      </PageHeader>
-      <Text size="lg">
-        Haku is an open-source platform that makes creating and managing email infrastructure as
-        simple as creating a database or deploying an application.
-      </Text>
-      <div className="flex gap-4">
-        <Button variant="link" render={<a href="https://github.com/hotkeyemail/haku">GitHub</a>} />
-        <Button variant="link" render={<Link to="/design">Design guidelines</Link>} />
+    <main className="flex min-h-under-header flex-col items-center">
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center">
+        <Text variant="heading" level={1} size="xl" className="max-w-xl text-balance">
+          Email infrastructure, without the infrastructure.
+        </Text>
+        <Text variant="muted" className="text-balance">
+          Open source. Isolated by design. On demand.
+        </Text>
       </div>
+      <nav aria-label="Haku links" className="flex h-14 items-center justify-center gap-6">
+        <a
+          className={buttonVariants({ variant: "link" })}
+          href="https://github.com/hotkeyemail/haku"
+        >
+          GitHub
+        </a>
+        <Link className={buttonVariants({ variant: "link" })} to="/design">
+          Design guidelines
+        </Link>
+      </nav>
     </main>
   );
 }
