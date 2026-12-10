@@ -205,3 +205,79 @@ async fn header_values_that_cannot_make_valid_lines_are_refused() -> Result<()> 
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn body_values_may_be_null() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    compose(&fixture, json!({"subject": "Empty", "bodyValues": null})).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn empty_body_lists_make_an_empty_body() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    for draft in [json!({"textBody": []}), json!({"htmlBody": []})] {
+        let raw = compose(&fixture, draft).await?;
+        let message = MessageParser::new().parse(&raw).context("invalid MIME")?;
+        assert_eq!(message.body_text(0).as_deref(), Some(""));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_text_part_may_only_name_the_utf_8_charset() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    let draft = |charset: &str| {
+        json!({
+            "textBody": [{"partId": "text", "charset": charset}],
+            "bodyValues": {"text": {"value": "é"}},
+        })
+    };
+    for charset in ["utf-8", "UTF-8"] {
+        let raw = compose(&fixture, draft(charset)).await?;
+        let message = MessageParser::new().parse(&raw).context("invalid MIME")?;
+        assert_eq!(message.body_text(0).as_deref(), Some("é"));
+    }
+    let response = create(&fixture, draft("iso-8859-1")).await?;
+    let refusal = &response["notCreated"]["draft"];
+    assert_eq!(refusal["type"], "invalidProperties", "{response}");
+    assert_eq!(refusal["properties"], json!(["charset"]), "{response}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn media_types_are_compared_without_regard_to_case() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    let values = json!({"text": {"value": "é"}, "html": {"value": "<p>é</p>"}});
+    for draft in [
+        json!({
+            "textBody": [{"partId": "text", "type": "Text/Plain"}],
+            "htmlBody": [{"partId": "html", "type": "TEXT/HTML"}],
+            "bodyValues": values,
+        }),
+        json!({
+            "bodyStructure": {"type": "Multipart/Alternative", "subParts": [
+                {"partId": "text", "type": "TEXT/plain"},
+                {"partId": "html", "type": "Text/HTML"},
+            ]},
+            "bodyValues": values,
+        }),
+    ] {
+        let raw = compose(&fixture, draft).await?;
+        let message = MessageParser::new().parse(&raw).context("invalid MIME")?;
+        assert_eq!(message.body_text(0).as_deref(), Some("é"));
+        assert_eq!(message.body_html(0).as_deref(), Some("<p>é</p>"));
+    }
+    // A multipart type cannot describe a leaf, however it is spelled.
+    let blob = seed_upload(&fixture, b"leaf").await?;
+    let response = create(
+        &fixture,
+        json!({"bodyStructure": {"blobId": blob, "type": "MULTIPART/MIXED"}}),
+    )
+    .await?;
+    assert_eq!(
+        response["notCreated"]["draft"]["type"], "invalidProperties",
+        "{response}"
+    );
+    Ok(())
+}

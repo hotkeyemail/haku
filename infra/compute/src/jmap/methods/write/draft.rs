@@ -51,7 +51,7 @@ pub(super) struct Draft {
     text_body: Option<Vec<Part>>,
     html_body: Option<Vec<Part>>,
     attachments: Option<Vec<Part>>,
-    body_values: std::collections::BTreeMap<String, BodyValue>,
+    body_values: Option<std::collections::BTreeMap<String, BodyValue>>,
 }
 
 #[derive(Deserialize)]
@@ -207,14 +207,14 @@ impl Draft {
             ("textBody", "text/plain", &self.text_body),
             ("htmlBody", "text/html", &self.html_body),
         ] {
-            if let Some(parts) = parts {
+            if let Some(parts) = parts.as_ref().filter(|parts| !parts.is_empty()) {
                 let [part] = parts.as_slice() else {
                     return Err(invalid(property, "expected one body part"));
                 };
                 if part
                     .media_type
                     .as_deref()
-                    .is_some_and(|media_type| media_type != kind)
+                    .is_some_and(|media_type| !media_type.eq_ignore_ascii_case(kind))
                 {
                     return Err(invalid(property, "unexpected body part media type"));
                 }
@@ -255,7 +255,7 @@ impl Draft {
         }
         if let Some(children) = &part.sub_parts {
             if children.is_empty()
-                || !kind.starts_with("multipart/")
+                || !is_of_type(kind, "multipart")
                 || !valid_media_type(kind)
                 || part.value_id.is_some()
                 || part.blob_id.is_some()
@@ -278,16 +278,23 @@ impl Draft {
         kind: &'a str,
         default_disposition: Option<&'a str>,
     ) -> Result<MimePart<'a>, ImportPrepError> {
-        if !valid_media_type(kind) || kind.starts_with("multipart/") || part.sub_parts.is_some() {
+        if !valid_media_type(kind) || is_of_type(kind, "multipart") || part.sub_parts.is_some() {
             return Err(invalid("bodyStructure", "invalid leaf media type"));
         }
         let mime = match (&part.value_id, &part.blob_id) {
-            (Some(id), None)
-                if part.charset.is_none() && part.size.is_none() && kind.starts_with("text/") =>
-            {
+            (Some(id), None) if part.size.is_none() && is_of_type(kind, "text") => {
+                // Body values are JSON strings, so UTF-8 is the only charset they can be in.
+                if part
+                    .charset
+                    .as_deref()
+                    .is_some_and(|charset| !charset.eq_ignore_ascii_case("utf-8"))
+                {
+                    return Err(invalid("charset", "a body value is always utf-8"));
+                }
                 let value = self
                     .body_values
-                    .get(id)
+                    .as_ref()
+                    .and_then(|values| values.get(id))
                     .filter(|value| !value.is_encoding_problem && !value.is_truncated)
                     .ok_or_else(|| invalid("bodyValues", "missing or incomplete body value"))?;
                 MimePart::new(kind, with_crlf_lines(&value.value))
@@ -459,6 +466,13 @@ fn valid_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>'))
+}
+
+/// Whether the media type has this top-level type, in any case (RFC 2045 section 5.1).
+fn is_of_type(media_type: &str, top_level: &str) -> bool {
+    media_type
+        .split_once('/')
+        .is_some_and(|(kind, _subtype)| kind.eq_ignore_ascii_case(top_level))
 }
 
 fn valid_media_type(value: &str) -> bool {
