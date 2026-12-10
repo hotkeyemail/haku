@@ -19,6 +19,7 @@ import { Route as DesignIconsRouteImport } from './routes/design/icons'
 import { Route as DesignSpacingRouteImport } from './routes/design/spacing'
 import { Route as DesignTypographyRouteImport } from './routes/design/typography'
 import { Route as DesignWordsRouteImport } from './routes/design/words'
+import { Route as DesignComponentsIndexRouteImport } from './routes/design/components/index'
 import { Route as DesignComponentsAlertRouteImport } from './routes/design/components/alert'
 import { Route as DesignComponentsAlertDialogRouteImport } from './routes/design/components/alert-dialog'
 import { Route as DesignComponentsBadgeRouteImport } from './routes/design/components/badge'
@@ -123,6 +124,11 @@ const DesignTypographyRoute = DesignTypographyRouteImport.update({
 const DesignWordsRoute = DesignWordsRouteImport.update({
   id: '/words',
   path: '/words',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsIndexRoute = DesignComponentsIndexRouteImport.update({
+  id: '/components/',
+  path: '/components/',
   getParentRoute: () => DesignRoute,
 } as any)
 const DesignComponentsAlertRoute = DesignComponentsAlertRouteImport.update({
@@ -492,6 +498,7 @@ export interface FileRoutesByFullPath {
   '/design/examples/console': typeof DesignExamplesConsoleRoute
   '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
   '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
+  '/design/components/': typeof DesignComponentsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -558,6 +565,7 @@ export interface FileRoutesByTo {
   '/design/examples/console': typeof DesignExamplesConsoleRoute
   '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
   '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
+  '/design/components': typeof DesignComponentsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -626,6 +634,7 @@ export interface FileRoutesById {
   '/design/examples/console': typeof DesignExamplesConsoleRoute
   '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
   '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
+  '/design/components/': typeof DesignComponentsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -695,6 +704,7 @@ export interface FileRouteTypes {
     | '/design/examples/console'
     | '/design/examples/message-viewer'
     | '/design/examples/stat-tile'
+    | '/design/components/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -761,6 +771,7 @@ export interface FileRouteTypes {
     | '/design/examples/console'
     | '/design/examples/message-viewer'
     | '/design/examples/stat-tile'
+    | '/design/components'
   id:
     | '__root__'
     | '/'
@@ -828,6 +839,7 @@ export interface FileRouteTypes {
     | '/design/examples/console'
     | '/design/examples/message-viewer'
     | '/design/examples/stat-tile'
+    | '/design/components/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -905,6 +917,13 @@ declare module '@tanstack/react-router' {
       path: '/words'
       fullPath: '/design/words'
       preLoaderRoute: typeof DesignWordsRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/': {
+      id: '/design/components/'
+      path: '/components'
+      fullPath: '/design/components/'
+      preLoaderRoute: typeof DesignComponentsIndexRouteImport
       parentRoute: typeof DesignRoute
     }
     '/design/components/alert': {
@@ -1359,6 +1378,7 @@ interface DesignRouteChildren {
   DesignExamplesConsoleRoute: typeof DesignExamplesConsoleRoute
   DesignExamplesMessageViewerRoute: typeof DesignExamplesMessageViewerRoute
   DesignExamplesStatTileRoute: typeof DesignExamplesStatTileRoute
+  DesignComponentsIndexRoute: typeof DesignComponentsIndexRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
@@ -1425,6 +1445,7 @@ const DesignRouteChildren: DesignRouteChildren = {
   DesignExamplesConsoleRoute: DesignExamplesConsoleRoute,
   DesignExamplesMessageViewerRoute: DesignExamplesMessageViewerRoute,
   DesignExamplesStatTileRoute: DesignExamplesStatTileRoute,
+  DesignComponentsIndexRoute: DesignComponentsIndexRoute,
 }
 
 const DesignRouteWithChildren =

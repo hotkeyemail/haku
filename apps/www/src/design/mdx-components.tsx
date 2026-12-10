@@ -1,15 +1,17 @@
 import type { ComponentType, ReactNode } from "react";
+import { PageHeader, PageHeaderTitle } from "@haku/ui/components/page-header";
 import { Text } from "@haku/ui/components/text";
 
 /**
  * How a design page's MDX draws its elements. Every visible string goes through `Text`, so the
- * page takes the same type scale as the rest of the site.
+ * page takes the same type scale as the rest of the site. The page's `h1` is its `PageHeader`
+ * title, so each page has one, from the same component as every console page.
  */
 export const mdxComponents: Record<string, ComponentType<{ children?: ReactNode }>> = {
   h1: ({ children }) => (
-    <Text variant="heading" level={1} size="xl">
-      {children}
-    </Text>
+    <PageHeader>
+      <PageHeaderTitle>{children}</PageHeaderTitle>
+    </PageHeader>
   ),
   h2: ({ children }) => (
     <Text variant="heading" level={2} size="lg">

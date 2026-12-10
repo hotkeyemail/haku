@@ -64,7 +64,8 @@ function titleOf(component: string) {
   const item = designNav
     .flatMap((group) => group.items)
     .find((entry) => entry.to === `/design/components/${component}`);
-  return item!.title;
+  if (item === undefined) throw new Error(`no sidebar entry for ${component}`);
+  return item.title;
 }
 
 /** The examples: reference code in `src/examples`, one page each. A `.tsx` file there is an example. */
@@ -94,6 +95,7 @@ function shownSources() {
 describe("home page", () => {
   it("shows one sentence and links to GitHub and the design guidelines", async () => {
     await renderAt("/");
+    expect(screen.getByRole("heading", { level: 1, name: "Haku" })).toBeTruthy();
     expect(
       screen.getByText(
         "Haku is an open-source platform that makes creating and managing email infrastructure as simple as creating a database or deploying an application.",
@@ -283,7 +285,9 @@ describe("component pages", () => {
     async (component) => {
       await renderAt(`/design/components/${component}`);
       // The page title comes first. A demo may render a heading of its own, such as PageHeaderTitle.
-      expect(screen.getAllByRole("heading", { level: 1 })[0]!.textContent).toBe(titleOf(component));
+      const [title] = screen.getAllByRole("heading", { level: 1 });
+      if (title === undefined) throw new Error(`no h1 on ${component}`);
+      expect(title.textContent).toBe(titleOf(component));
       expect(screen.getByText("When to use")).toBeTruthy();
     },
   );
@@ -330,9 +334,51 @@ describe("example pages", () => {
   );
 });
 
+/** Every page of the site: the home page, the components index and each page of the design nav. */
+const sitePaths = [
+  "/",
+  "/design/components",
+  ...designNav.flatMap((g) => g.items.map((i) => i.to)),
+];
+
+/**
+ * Pages whose demo renders a PageHeaderTitle of its own. The page title and the demo's title are
+ * both h1s there, so these two pages have two. Every other page has exactly one.
+ */
+const pagesWithDemoHeading = ["/design/components/page-header", "/design/examples/console"];
+
+describe("headings", () => {
+  it.each(sitePaths)(
+    "has one h1 on %s, unless its demo renders a title of its own",
+    async (path) => {
+      await renderAt(path);
+      const expected = pagesWithDemoHeading.includes(path) ? 2 : 1;
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(expected);
+    },
+  );
+});
+
+describe("components index", () => {
+  it("lists every component page, each linking to its page", async () => {
+    await renderAt("/design/components");
+    expect(screen.getByRole("heading", { level: 1, name: "Components" })).toBeTruthy();
+    const main = within(screen.getByRole("main"));
+    const hrefs = main
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href"))
+      .filter((href) => href?.startsWith("/design/components/"));
+    expect(hrefs).toEqual(componentPages.map((name) => `/design/components/${name}`));
+  });
+});
+
 describe("component coverage", () => {
   const routePaths = new Set(Object.keys(getRouter().routesByPath));
   const hasPage = (name: string) => routePaths.has(`/design/components/${name}`);
+
+  it("gives the components index a route", () => {
+    // The router keys a route without its trailing slash.
+    expect(routePaths.has("/design/components")).toBe(true);
+  });
 
   it("gives every @haku/ui component a page", () => {
     const uncovered = components.filter((name) => !hasPage(name));
