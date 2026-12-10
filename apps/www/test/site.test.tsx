@@ -31,6 +31,8 @@ window.matchMedia = (query: string) =>
     removeEventListener: () => undefined,
     dispatchEvent: () => false,
   }) as unknown as MediaQueryList;
+// jsdom has no canvas, so the home page's background draws nothing unless a test gives it one.
+HTMLCanvasElement.prototype.getContext = () => null;
 globalThis.ResizeObserver = class {
   observe() {}
   unobserve() {}
