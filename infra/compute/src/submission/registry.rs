@@ -45,19 +45,24 @@ pub(super) async fn flag(
     registry: &PgPool,
     instance: InstanceId,
     domain: &str,
+    closed_through: i64,
 ) -> Result<i64, SubmissionRejection> {
-    // The conflict update serializes reopening with a publisher clearing this row.
+    // Allocate under the row lock so the publisher's conditional clear cannot clear a reopened flag,
+    // even if it closed the old version in SQLite and has yet to clear it in PostgreSQL.
     sqlx::query_scalar(
         "INSERT INTO instance_outbox_flags AS flags (instance_id, flagged_at)
          SELECT instance_id, clock_timestamp() FROM domain_routes
          WHERE domain = $1 AND instance_id = $2
          ON CONFLICT (instance_id) DO UPDATE SET
-             version = CASE WHEN flags.flagged_at IS NULL THEN EXCLUDED.version ELSE flags.version END,
-             flagged_at = COALESCE(flags.flagged_at, EXCLUDED.flagged_at)
+             version = CASE WHEN flags.flagged_at IS NULL OR flags.version <= $3
+                            THEN nextval('outbox_flag_version') ELSE flags.version END,
+             flagged_at = CASE WHEN flags.flagged_at IS NULL OR flags.version <= $3
+                               THEN clock_timestamp() ELSE flags.flagged_at END
          RETURNING version",
     )
     .bind(domain)
     .bind(Uuid::from(instance))
+    .bind(closed_through)
     .fetch_optional(registry)
     .await
     .map_err(|_cause| dependency_failed("open_outbox_flag"))?

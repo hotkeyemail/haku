@@ -234,12 +234,22 @@ impl Compute {
         F: Fn(i64) -> Fut + Send,
         Fut: Future<Output = Result<(), RecordSubmissionError>> + Send,
     {
+        let mut closed_through = 0;
         for _attempt in 0..WRITE_ATTEMPTS {
-            let version =
-                registry::flag(&self.registry, instance_id, submission.sender.domain()).await?;
+            let version = registry::flag(
+                &self.registry,
+                instance_id,
+                submission.sender.domain(),
+                closed_through,
+            )
+            .await?;
             match write(version).await {
                 Ok(()) => return Ok(SubmissionOutcome::Accepted(submission.id)),
-                Err(RecordSubmissionError::ClosedFlag) => {}
+                Err(RecordSubmissionError::ClosedFlag {
+                    closed_through: closed,
+                }) => {
+                    closed_through = closed;
+                }
                 Err(RecordSubmissionError::Commit(_cause)) => {
                     match self
                         .databases
@@ -268,7 +278,7 @@ fn storage_refusal(error: &RecordSubmissionError) -> SubmissionRejection {
     match error {
         RecordSubmissionError::MailAccountChanged => SubmissionRejection::ForbiddenMailFrom,
         RecordSubmissionError::RateLimit => SubmissionRejection::RateLimit,
-        RecordSubmissionError::ClosedFlag
+        RecordSubmissionError::ClosedFlag { .. }
         | RecordSubmissionError::Commit(_)
         | RecordSubmissionError::Database(_) => dependency_failed("access_submission_database"),
     }

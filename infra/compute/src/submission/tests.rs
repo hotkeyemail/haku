@@ -237,21 +237,26 @@ async fn closing_a_flag_while_acceptance_is_in_flight_requires_a_new_version() -
     let first_flag = std::sync::OnceLock::new();
     let options = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(fixture.directory.path().join(format!("{instance}.sqlite3")));
-    let outcome = compute.record_submission(instance, &submission, |flag| {
-        let submission = &submission;
-        let first_flag = &first_flag;
-        let options = &options;
-        async move {
-            if first_flag.set(flag).is_ok() {
-                let mut sqlite = SqliteConnection::connect_with(options).await?;
-                sqlx::query("UPDATE outbox_state SET closed_through = ?")
-                    .bind(flag).execute(&mut sqlite).await?;
-                sqlx::query("UPDATE instance_outbox_flags SET flagged_at = NULL WHERE instance_id = $1 AND version = $2")
-                    .bind(Uuid::from(instance)).bind(flag).execute(&compute.registry).await?;
+    let outcome = compute
+        .record_submission(instance, &submission, |flag| {
+            let submission = &submission;
+            let first_flag = &first_flag;
+            let options = &options;
+            async move {
+                if first_flag.set(flag).is_ok() {
+                    let mut sqlite = SqliteConnection::connect_with(options).await?;
+                    sqlx::query("UPDATE outbox_state SET closed_through = ?")
+                        .bind(flag)
+                        .execute(&mut sqlite)
+                        .await?;
+                }
+                compute
+                    .databases
+                    .record_submission(instance, submission, flag, compute.sending_limits)
+                    .await
             }
-            compute.databases.record_submission(instance, submission, flag, compute.sending_limits).await
-        }
-    }).await;
+        })
+        .await;
     assert_eq!(outcome, Ok(SubmissionOutcome::Accepted(submission.id)));
     assert_eq!(fixture.committed().await?, 1);
     let mut sqlite = fixture.sqlite().await?;
@@ -259,6 +264,59 @@ async fn closing_a_flag_while_acceptance_is_in_flight_requires_a_new_version() -
         .fetch_one(&mut sqlite)
         .await?;
     assert!(recorded > *first_flag.get().context("first flag was not obtained")?);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn submission_recovers_after_a_publisher_closes_a_flag_without_clearing_it() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let recipients = ["blind@external.test".parse()?];
+    let accept = |id| {
+        fixture.compute.accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id,
+                sender: ADDRESS,
+                recipients: &recipients,
+            },
+            MESSAGE,
+            "",
+            NOW,
+        )
+    };
+    let first = Uuid::from_u128(1).into();
+    assert_eq!(accept(first).await, Ok(SubmissionOutcome::Accepted(first)));
+    let (version, flagged_at): (i64, String) =
+        sqlx::query_as("SELECT version, flagged_at::text FROM instance_outbox_flags")
+            .fetch_one(&fixture.compute.registry)
+            .await?;
+
+    let mut sqlite = fixture.sqlite().await?;
+    sqlx::query("UPDATE outbox_state SET closed_through = ?")
+        .bind(version)
+        .execute(&mut sqlite)
+        .await?;
+    let next = Uuid::from_u128(2).into();
+    assert_eq!(accept(next).await, Ok(SubmissionOutcome::Accepted(next)));
+    let next_version: i64 =
+        sqlx::query_scalar("SELECT flag_version FROM outbox WHERE submission_id = ?")
+            .bind(next.to_string())
+            .fetch_one(&mut sqlite)
+            .await?;
+    assert!(next_version > version);
+    let flag_was_refreshed: bool = sqlx::query_scalar(
+        "SELECT flagged_at > $1::text::timestamptz FROM instance_outbox_flags WHERE version = $2",
+    )
+    .bind(flagged_at)
+    .bind(next_version)
+    .fetch_one(&fixture.compute.registry)
+    .await?;
+    assert!(flag_was_refreshed);
     fixture.cleanup().await
 }
 

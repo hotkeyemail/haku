@@ -65,7 +65,10 @@ impl std::fmt::Debug for NewSubmission<'_> {
 pub enum RecordSubmissionError {
     /// The flag was closed by an Outbox drain while this Submission was in flight.
     #[error("closed Outbox flag version")]
-    ClosedFlag,
+    ClosedFlag {
+        /// Every flag version through this one is closed to new writes.
+        closed_through: i64,
+    },
     /// The Mail Account disappeared or no longer owns the sending address.
     #[error("the envelope sender no longer matches the Mail Account")]
     MailAccountChanged,
@@ -172,13 +175,12 @@ impl InstanceDatabases {
                 Err(RecordSubmissionError::MailAccountChanged)
             };
         }
-        let open: bool =
-            sqlx::query_scalar("SELECT ? > closed_through FROM outbox_state WHERE singleton = 1")
-                .bind(flag_version)
+        let closed_through: i64 =
+            sqlx::query_scalar("SELECT closed_through FROM outbox_state WHERE singleton = 1")
                 .fetch_one(&mut *tx)
                 .await?;
-        if !open {
-            return Err(RecordSubmissionError::ClosedFlag);
+        if flag_version <= closed_through {
+            return Err(RecordSubmissionError::ClosedFlag { closed_through });
         }
         check_acceptance(
             &mut tx,

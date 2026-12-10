@@ -167,7 +167,7 @@ After storing a message or mailbox change, Compute publishes an instance hint th
 The PostgreSQL queue is the source of truth for jobs, self-hosted and managed ([ADR 0009](adr/0009-postgresql-job-queue-with-instance-outbox.md)).
 
 1. Compute flags the instance in PostgreSQL and obtains a version that increases for each new flag, including after a flag is cleared.
-2. Compute makes the change and records the needed work in the instance's outbox in one atomic write. The write checks that the Instance Database still accepts that flag version. If the version has been closed, Compute obtains a fresh one and retries.
+2. Compute makes the change and records the needed work in the instance's outbox in one atomic write. The write checks that the Instance Database still accepts that flag version. If the version has been closed, Compute obtains a version newer than the Instance Database's closure and retries. It can replace a closed version even while the old flag is still set in PostgreSQL.
 3. Before clearing a flag, Compute closes its version and all older versions to new writes in the Instance Database. It publishes committed Outbox entries through that version to the queue, then conditionally clears that exact flag in PostgreSQL. A writer that committed before closure is visible to the drain. A later write must use a newer flag.
 4. On-demand Worker is woken by a call after queuing. A scheduled check covers anything missed and opens only flagged instances.
 
