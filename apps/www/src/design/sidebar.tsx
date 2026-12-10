@@ -12,13 +12,14 @@ const pagesId = "design-pages";
  * The grouped navigation of the design section. The current page is marked with aria-current.
  * From md up the pages are always listed beside the content. On a phone they sit behind a
  * disclosure that starts closed and closes again once a page is chosen, so the content comes first.
+ * It stays in place under the header and scrolls on its own, while the page scrolls past it.
  */
 export function DesignSidebar() {
   const [open, setOpen] = useState(false);
   return (
     <nav
       aria-label="Design guidelines"
-      className="border-b border-border md:w-56 md:shrink-0 md:border-r md:border-b-0"
+      className="sticky top-14 z-30 max-h-under-header overflow-y-auto border-b border-border bg-background md:h-under-header md:w-56 md:shrink-0 md:self-start md:border-r md:border-b-0"
     >
       <Collapsible open={open} onOpenChange={setOpen}>
         <CollapsibleTrigger aria-controls={pagesId} className="w-full px-4 py-4 md:hidden">

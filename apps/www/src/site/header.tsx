@@ -15,7 +15,7 @@ import { useInDesign } from "./use-in-design";
 export function SiteHeader() {
   const inDesign = useInDesign();
   return (
-    <header className="flex h-14 items-center justify-between gap-4 border-b border-border px-4">
+    <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-4 border-b border-border bg-background px-4">
       <LogoMenu>
         <Text render={<Link to="/" />} tone="foreground" className="inline-flex items-center gap-2">
           <Logo className="size-6" />

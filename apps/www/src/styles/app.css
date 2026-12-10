@@ -5,6 +5,25 @@
 @utility min-h-under-header {
   min-height: calc(100dvh - --spacing(14));
 }
+@utility h-under-header {
+  height: calc(100dvh - --spacing(14));
+}
+@utility max-h-under-header {
+  max-height: calc(100dvh - --spacing(14));
+}
+
+/* Scrolling an element into view, by focus or by a link to it, stops below the sticky header, and
+   on a phone below the sticky page list of the design section too. */
+@layer base {
+  html {
+    scroll-padding-top: --spacing(16);
+  }
+  @media (width < 48rem) {
+    html {
+      scroll-padding-top: --spacing(28);
+    }
+  }
+}
 
 /* The vertical rhythm of a design page. A page is a flat run of headings, paragraphs, lists,
    frames and code, so the space goes between those direct children: a section heading stands
