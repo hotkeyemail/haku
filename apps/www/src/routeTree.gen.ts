@@ -38,6 +38,9 @@ import { Route as DesignComponentsScrollAreaRouteImport } from './routes/design/
 import { Route as DesignComponentsSegmentedControlRouteImport } from './routes/design/components/segmented-control'
 import { Route as DesignComponentsSelectRouteImport } from './routes/design/components/select'
 import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
+import { Route as DesignExamplesConsoleRouteImport } from './routes/design/examples/console'
+import { Route as DesignExamplesMessageViewerRouteImport } from './routes/design/examples/message-viewer'
+import { Route as DesignExamplesStatTileRouteImport } from './routes/design/examples/stat-tile'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -192,6 +195,22 @@ const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
   path: '/components/text',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignExamplesConsoleRoute = DesignExamplesConsoleRouteImport.update({
+  id: '/examples/console',
+  path: '/examples/console',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignExamplesMessageViewerRoute =
+  DesignExamplesMessageViewerRouteImport.update({
+    id: '/examples/message-viewer',
+    path: '/examples/message-viewer',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignExamplesStatTileRoute = DesignExamplesStatTileRouteImport.update({
+  id: '/examples/stat-tile',
+  path: '/examples/stat-tile',
+  getParentRoute: () => DesignRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -223,6 +242,9 @@ export interface FileRoutesByFullPath {
   '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
   '/design/components/select': typeof DesignComponentsSelectRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/examples/console': typeof DesignExamplesConsoleRoute
+  '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
+  '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -253,6 +275,9 @@ export interface FileRoutesByTo {
   '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
   '/design/components/select': typeof DesignComponentsSelectRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/examples/console': typeof DesignExamplesConsoleRoute
+  '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
+  '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -285,6 +310,9 @@ export interface FileRoutesById {
   '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
   '/design/components/select': typeof DesignComponentsSelectRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/examples/console': typeof DesignExamplesConsoleRoute
+  '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
+  '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -318,6 +346,9 @@ export interface FileRouteTypes {
     | '/design/components/segmented-control'
     | '/design/components/select'
     | '/design/components/text'
+    | '/design/examples/console'
+    | '/design/examples/message-viewer'
+    | '/design/examples/stat-tile'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -348,6 +379,9 @@ export interface FileRouteTypes {
     | '/design/components/segmented-control'
     | '/design/components/select'
     | '/design/components/text'
+    | '/design/examples/console'
+    | '/design/examples/message-viewer'
+    | '/design/examples/stat-tile'
   id:
     | '__root__'
     | '/'
@@ -379,6 +413,9 @@ export interface FileRouteTypes {
     | '/design/components/segmented-control'
     | '/design/components/select'
     | '/design/components/text'
+    | '/design/examples/console'
+    | '/design/examples/message-viewer'
+    | '/design/examples/stat-tile'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -591,6 +628,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignComponentsTextRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/examples/console': {
+      id: '/design/examples/console'
+      path: '/examples/console'
+      fullPath: '/design/examples/console'
+      preLoaderRoute: typeof DesignExamplesConsoleRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/examples/message-viewer': {
+      id: '/design/examples/message-viewer'
+      path: '/examples/message-viewer'
+      fullPath: '/design/examples/message-viewer'
+      preLoaderRoute: typeof DesignExamplesMessageViewerRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/examples/stat-tile': {
+      id: '/design/examples/stat-tile'
+      path: '/examples/stat-tile'
+      fullPath: '/design/examples/stat-tile'
+      preLoaderRoute: typeof DesignExamplesStatTileRouteImport
+      parentRoute: typeof DesignRoute
+    }
   }
 }
 
@@ -622,6 +680,9 @@ interface DesignRouteChildren {
   DesignComponentsSegmentedControlRoute: typeof DesignComponentsSegmentedControlRoute
   DesignComponentsSelectRoute: typeof DesignComponentsSelectRoute
   DesignComponentsTextRoute: typeof DesignComponentsTextRoute
+  DesignExamplesConsoleRoute: typeof DesignExamplesConsoleRoute
+  DesignExamplesMessageViewerRoute: typeof DesignExamplesMessageViewerRoute
+  DesignExamplesStatTileRoute: typeof DesignExamplesStatTileRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
@@ -652,6 +713,9 @@ const DesignRouteChildren: DesignRouteChildren = {
   DesignComponentsSegmentedControlRoute: DesignComponentsSegmentedControlRoute,
   DesignComponentsSelectRoute: DesignComponentsSelectRoute,
   DesignComponentsTextRoute: DesignComponentsTextRoute,
+  DesignExamplesConsoleRoute: DesignExamplesConsoleRoute,
+  DesignExamplesMessageViewerRoute: DesignExamplesMessageViewerRoute,
+  DesignExamplesStatTileRoute: DesignExamplesStatTileRoute,
 }
 
 const DesignRouteWithChildren =

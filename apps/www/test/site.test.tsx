@@ -25,6 +25,19 @@ window.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
 // jsdom has no Web Animations. The scroll area's viewport asks for running animations after it scrolls.
 Element.prototype.getAnimations = () => [];
 
+// jsdom does not implement media queries; the console reads them for motion and layout.
+window.matchMedia = (query: string) =>
+  ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }) as MediaQueryList;
+
 /** Loads `path` in the real router and renders the site at it, as the browser would. */
 async function renderAt(path: string) {
   const router = getRouter();
@@ -76,6 +89,13 @@ const waitingForPage = [
   "textarea",
   "tooltip",
 ];
+
+/** The examples: reference code in `src/examples`, one page each. A `.tsx` file there is an example. */
+const examplesDir = resolve(here, "../src/examples");
+const examples = readdirSync(examplesDir)
+  .filter((file) => file.endsWith(".tsx"))
+  .map((file) => basename(file, ".tsx"))
+  .sort();
 
 /** Every demo module of a component, grouped in a folder named after it. */
 const demosDir = resolve(here, "../src/demos");
@@ -193,11 +213,11 @@ describe("design section", () => {
 
   it.each(designNav.flatMap((group) => group.items))(
     "renders $title at $to without throwing",
-    async ({ to }) => {
+    async ({ title, to }) => {
       const router = await renderAt(to);
       expect(router.state.location.pathname).toBe(to);
       expect(router.state.matches.map((match) => match.status)).not.toContain("error");
-      expect(screen.getAllByRole("heading", { level: 1 }).length).toBeGreaterThan(0);
+      expect(screen.getByRole("heading", { level: 1, name: title })).toBeTruthy();
     },
   );
 });
@@ -346,6 +366,34 @@ describe("component pages", () => {
   );
 });
 
+describe("example pages", () => {
+  it.each(examples)(
+    "says %s is reference code, removed once the console implements it, linking #176",
+    async (name) => {
+      await renderAt(`/design/examples/${name}`);
+      expect(screen.getByText(/Reference code\./)).toBeTruthy();
+      expect(screen.getByRole("link", { name: "#176" }).getAttribute("href")).toBe(
+        "https://github.com/hotkeyemail/haku/issues/176",
+      );
+    },
+  );
+
+  it.each(examples)(
+    "shows the exact source of the %s example and of each of its demos",
+    async (name) => {
+      await renderAt(`/design/examples/${name}`);
+      const sources = [
+        readFileSync(resolve(examplesDir, `${name}.tsx`), "utf8"),
+        ...demoFiles(name).map(({ source }) => source),
+      ].map((source) => source.replace(/\n$/, ""));
+      await waitFor(() => {
+        const shown = shownSources();
+        for (const source of sources) expect(shown).toContain(source);
+      });
+    },
+  );
+});
+
 describe("component coverage", () => {
   const routePaths = new Set(Object.keys(getRouter().routesByPath));
   const hasPage = (name: string) => routePaths.has(`/design/components/${name}`);
@@ -358,5 +406,10 @@ describe("component coverage", () => {
   it("keeps the waiting list to components that exist and have no page yet", () => {
     const stale = waitingForPage.filter((name) => !components.includes(name) || hasPage(name));
     expect(stale).toEqual([]);
+  });
+
+  it("gives every example a page", () => {
+    const missing = examples.filter((name) => !routePaths.has(`/design/examples/${name}`));
+    expect(missing).toEqual([]);
   });
 });
