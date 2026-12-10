@@ -59,7 +59,8 @@ function stubClipboard() {
 
 /** Right-clicks the lockup, which the menu is attached to, and returns the open menu items. */
 async function openLogoMenu() {
-  fireEvent.contextMenu(screen.getByRole("link", { name: "haku." }));
+  // The lockup reads DESIGN in the design section and HAKU. everywhere else.
+  fireEvent.contextMenu(screen.getByRole("link", { name: /^(HAKU\.|DESIGN)$/ }));
   return screen.findAllByRole("menuitem");
 }
 
@@ -111,9 +112,18 @@ describe("logo menu", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
+  it("gives every item an icon that stays out of its name", async () => {
+    await renderHeaderAt("/");
+    const items = await openLogoMenu();
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("still takes a left click on the logo home", async () => {
     const router = await renderHeaderAt("/design");
-    fireEvent.click(screen.getByRole("link", { name: "haku." }));
+    fireEvent.click(screen.getByRole("link", { name: "DESIGN" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 });

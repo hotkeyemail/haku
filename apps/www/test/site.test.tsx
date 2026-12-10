@@ -111,9 +111,15 @@ describe("home page", () => {
 });
 
 describe("header", () => {
-  it("links the lockup to home on every page", async () => {
-    await renderAt("/design");
-    expect(screen.getByRole("link", { name: "haku." }).getAttribute("href")).toBe("/");
+  it("reads HAKU. outside the design section and links home", async () => {
+    await renderAt("/");
+    expect(screen.getByRole("link", { name: "HAKU." }).getAttribute("href")).toBe("/");
+  });
+
+  it("reads DESIGN in the design section and links home", async () => {
+    await renderAt("/design/components/badge");
+    expect(screen.getByRole("link", { name: "DESIGN" }).getAttribute("href")).toBe("/");
+    expect(screen.queryByRole("link", { name: "HAKU." })).toBeNull();
   });
 
   it("starts in dark mode and switches to light, naming the theme it switches to", async () => {

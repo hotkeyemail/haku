@@ -23,6 +23,7 @@ The visuals are on the [Words page](../apps/www/src/content/design/words.mdx) (`
 - Use [GLOSSARY.md](../GLOSSARY.md) terms.
 - Errors say what happened and what to do next.
 - Headings are uppercase (the `kicker` utility). Everything else, buttons, table heads, tabs and list headers included, is sentence case.
+- The one exception is the lockup beside the mark, which is written in capitals: `HAKU.`, or `DESIGN` in the design guidelines.
 
 ## Library
 

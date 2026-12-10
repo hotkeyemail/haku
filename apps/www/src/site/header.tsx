@@ -6,16 +6,21 @@ import { Text } from "@haku/ui/components/text";
 
 import { LogoMenu } from "./logo-menu";
 import { useTheme } from "./theme";
+import { useInDesign } from "./use-in-design";
 
-/** The site header on every page: the lockup, linking home, and the theme toggle. */
+/**
+ * The site header on every page: the lockup, linking home, and the theme toggle. In the design
+ * section the lockup reads DESIGN instead of the wordmark.
+ */
 export function SiteHeader() {
+  const inDesign = useInDesign();
   return (
     <header className="flex h-14 items-center justify-between gap-4 border-b border-border px-4">
       <LogoMenu>
         <Text render={<Link to="/" />} tone="foreground" className="inline-flex items-center gap-2">
           <Logo className="size-6" />
           <Text render={<span />} size="lg" tone="foreground" className="font-bold">
-            haku.
+            {inDesign ? "DESIGN" : "HAKU."}
           </Text>
         </Text>
       </LogoMenu>
@@ -30,7 +35,12 @@ function ThemeToggle() {
   const next = theme === "dark" ? "light" : "dark";
   const Icon = theme === "dark" ? RiSunLine : RiMoonLine;
   return (
-    <Button variant="outline" size="icon" aria-label={`Switch to ${next} theme`} onClick={toggle}>
+    <Button
+      variant="outline"
+      size="icon-sm"
+      aria-label={`Switch to ${next} theme`}
+      onClick={toggle}
+    >
       <Icon />
     </Button>
   );
