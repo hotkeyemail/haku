@@ -388,9 +388,11 @@ pub fn verify_record(
     let text =
         String::from_utf8(record.concat()).map_err(|_not_text| RecordRejection::Malformed)?;
     let tags = parse_tags(&text).ok_or(RecordRejection::Malformed)?;
+    // RFC 6376 section 3.6.1: `v=` may be left out, but when present it is the first tag.
     if tags
         .iter()
-        .any(|(name, value)| *name == "v" && *value != DKIM_VERSION)
+        .enumerate()
+        .any(|(position, (name, value))| *name == "v" && (position != 0 || *value != DKIM_VERSION))
     {
         return Err(RecordRejection::Malformed);
     }
@@ -744,6 +746,20 @@ mod tests {
         for (records, expected) in cases {
             assert_eq!(verify_record(&records, staged), Err(expected));
         }
+    }
+
+    #[test]
+    fn a_version_tag_is_optional_but_must_come_first_when_present() {
+        let key = b"staged public key bytes";
+        let encoded = STANDARD.encode(key);
+        assert_eq!(
+            verify_record(&published(&format!("k=rsa; v=DKIM1; p={encoded}")), key),
+            Err(RecordRejection::Malformed)
+        );
+        assert_eq!(
+            verify_record(&published(&format!("k=rsa; p={encoded}")), key),
+            Ok(())
+        );
     }
 
     #[test]
