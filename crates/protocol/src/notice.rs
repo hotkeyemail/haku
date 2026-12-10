@@ -23,7 +23,7 @@ pub struct FailureNotice<'a> {
     /// The submitting Mail Account, which receives the notice.
     pub mail_account: &'a EmailAddress,
     /// The recipient Haku stopped trying.
-    pub recipient: &'a str,
+    pub recipient: &'a EmailAddress,
     /// When the Submission was accepted, in Unix seconds.
     pub accepted_at: i64,
     /// When the notice was written, in Unix seconds.
@@ -179,11 +179,18 @@ fn block(lines: &[String]) -> String {
 /// A certain failure keeps the server's `5.x.x`. Everything else is a `4.x.x`, so software does
 /// not read an uncertain ending as a certain one.
 fn status_code(delivery: &RecipientDelivery) -> String {
-    match (delivery.outcome, &delivery.enhanced_status) {
-        (Outcome::ConfirmedFailed, Some(code)) if code.starts_with("5.") => token(code),
-        (Outcome::ConfirmedFailed, _) => "5.0.0".to_owned(),
-        (Outcome::RetryExhausted, _) => "4.4.7".to_owned(),
-        _ => "4.0.0".to_owned(),
+    match delivery.outcome {
+        Outcome::ConfirmedFailed => match &delivery.enhanced_status {
+            Some(code) if code.starts_with("5.") => token(code),
+            Some(_) | None => "5.0.0".to_owned(),
+        },
+        Outcome::RetryExhausted => "4.4.7".to_owned(),
+        Outcome::Unconfirmed
+        | Outcome::AcceptedByRemote
+        | Outcome::TemporaryFailed
+        | Outcome::DeferredNotReady
+        | Outcome::RelaySaturated
+        | Outcome::HandoffUnconfirmedRetrying => "4.0.0".to_owned(),
     }
 }
 

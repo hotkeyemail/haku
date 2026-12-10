@@ -113,11 +113,17 @@ impl Compute {
             if recipient.noticed || !delivery.outcome.needs_failure_notice() {
                 continue;
             }
+            // Envelope addresses were validated at acceptance; one that no longer parses is a
+            // storage fault, not a reason to write a malformed notice.
+            let recipient_address: EmailAddress = recipient
+                .address
+                .parse()
+                .map_err(|_invalid| internal_error("invalid envelope recipient address"))?;
             let bytes = failure_notice(&FailureNotice {
                 submission_id,
                 position: *position,
                 mail_account: &mail_account,
-                recipient: &recipient.address,
+                recipient: &recipient_address,
                 accepted_at: submission.accepted_at,
                 created_at: now,
                 original_message_id: submission.original_message_id.as_deref(),

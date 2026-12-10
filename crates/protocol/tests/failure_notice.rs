@@ -27,11 +27,12 @@ fn rejected() -> RecipientDelivery {
 fn compose(delivery: &RecipientDelivery, subject: Option<&str>) -> Result<String> {
     let sender: EmailAddress = "sender@example.test".parse()?;
     let id: SubmissionId = SUBMISSION.parse()?;
+    let recipient: EmailAddress = "gone@remote.test".parse()?;
     Ok(String::from_utf8(failure_notice(&FailureNotice {
         submission_id: id,
         position: 3,
         mail_account: &sender,
-        recipient: "gone@remote.test",
+        recipient: &recipient,
         accepted_at: 1_700_000_000,
         created_at: 1_700_000_100,
         original_message_id: Some("original@example.test"),

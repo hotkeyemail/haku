@@ -2,14 +2,14 @@
 
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
-use haku_core::email_address::EmailAddress;
+use haku_core::{delivery::TerminalReason, email_address::EmailAddress};
 use haku_delivery::{
     BatchOutcome, DeliveryAdapter, DeliveryBatch,
     external_smtp::{ExternalSmtp, SmtpCredentials},
 };
 use haku_jobs::{
     activation::{ActivationRegistryError, ActivationVerifier, BatchActivation},
-    progress::{RecipientProgress, TerminalReason},
+    progress::RecipientProgress,
     submission::{
         AttemptOutcome, Checkpointed, Completion, DeliveryClaim, DeliveryQueue, QUEUE_CHANNEL,
         Retry,

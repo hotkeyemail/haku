@@ -3,9 +3,10 @@
 use std::time::{Duration, SystemTime};
 
 use haku_contract::SubmissionStatusUpdate;
+use haku_core::delivery::{Outcome, TerminalReason};
 use haku_delivery::{DeliveryFailure, DeliveryReason, RecipientOutcome};
 use haku_jobs::{
-    progress::{Outcome, RecipientProgress, TerminalReason},
+    progress::RecipientProgress,
     retry::RetryPolicy,
     submission::{AttemptOutcome, Checkpointed, DeliveryClaim, DeliveryQueue},
     test_send::DEFAULT_INSTANCE_CLAIM_LIMIT,

@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use haku_core::delivery::Outcome;
 use haku_delivery::RecipientOutcome;
 use haku_telemetry::redact::ReplyStage;
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,7 @@ use uuid::Uuid;
 use super::{DeliveryClaim, DeliveryQueue, lock_publication};
 use crate::{
     claims::{now_sql, window_end_sql},
-    progress::{Diagnostic, Observation, Outcome, RecipientProgress},
+    progress::{Diagnostic, Observation, RecipientProgress},
     retry::RetryPolicy,
     test_send::JobRegistryError,
 };

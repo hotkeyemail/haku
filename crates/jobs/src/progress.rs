@@ -1,7 +1,6 @@
 //! Where each recipient of a Submission stands, as the closed set of delivery outcomes.
 
-use haku_core::delivery::RecipientDelivery;
-pub use haku_core::delivery::{Outcome, TerminalReason};
+use haku_core::delivery::{Outcome, RecipientDelivery, TerminalReason};
 use haku_delivery::{DeliveryFailure, DeliveryReason};
 use haku_telemetry::redact::ReplyStage;
 use serde::{Deserialize, Serialize};
