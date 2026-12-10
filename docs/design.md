@@ -39,7 +39,7 @@ Haku adds `--success`, `--warning`, `--info`, `--glow` and `--glow-k` to shadcn'
 ## Vocabulary
 
 - **Component:** one primitive, such as a button, a field or a ledger. It lives in `packages/ui/src/components/`.
-- **Block:** a piece of product UI composed from components, with a shape of its own. Blocks are reference code, not part of the package ([Blocks](#blocks)).
+- **Example:** a piece of product UI composed from components, with a shape of its own, shown as reference code. Examples are copied, not part of the package, and are removed once the console ships its own version ([Examples](#examples)).
 - **Variant:** a named look of one component, chosen with the `variant` prop (`outline`, `destructive`).
 - **Tone:** the meaning a colour carries, chosen with the `tone` prop of `Text` (foreground, muted, inverse, success, warning, destructive, info). `inverse` is text on a solid primary fill.
 - **Primary action:** the one thing a view most wants the user to do. It gets the one filled `default` button; everything else is `outline`.
@@ -132,13 +132,15 @@ Width, height, `size` and max and min sizes take any whole step (`w-72`, `size-5
 
 Keyboard use stays ordinary: ⌘K, arrow keys, Enter and Esc. The console never shows the state of Haku's own services; they stay transparent to the user.
 
-## Blocks
+## Examples
 
-A component is one primitive: a button, a field, a ledger. A block is a piece of product UI composed from components, with a shape of its own: it takes data, not just children.
+A component is one primitive: a button, a field, a ledger. An example is a piece of product UI composed from components, with a shape of its own: it takes data, not just children.
 
-Blocks are reference code. They live in the playground, `packages/ui/preview-app/blocks/`, and are shown on `?page=blocks`. The package does not export them. Copy one into the app and adapt it; never import it. A component never depends on a block.
+Examples are reference code. They live in `apps/www/src/examples/` and are shown live under `/design/examples`, each with its source. The package does not export them. Copy one into the app and adapt it; never import it. A component never depends on an example.
 
-| Block | Use |
+Each example is removed from the site once the console implements it, so the site never shows a stale second version of console UI. The examples still waiting for that are tracked in [#176](https://github.com/hotkeyemail/haku/issues/176).
+
+| Example | Use |
 | --- | --- |
 | `StatTile` | A headline figure on an overview, built on `Card`: sentence-case label (or `kicker`), `Text` `stat` value, a signed delta (`+12%`) coloured good or bad (`deltaGood` flips it for bounces), an optional `Sparkline`, small print and `children` (such as a `ProgressBar`). `loading` shows skeletons of the same size. |
 | `MessageViewer` | The mail reader, composed from other components: subject, a key/value block of the headers (From, To, Cc, Date, Message-ID), SPF, DKIM and DMARC as `StatusGlyph` marks, a `Collapsible` of raw headers, then `Tabs` for Text, HTML and Raw (in a `ScrollArea` with a `CodeBlock`), and the attachments. HTML mail is untrusted: it renders in an `iframe` with `sandbox=""` (no scripts, forms, popups or same-origin) and a Content-Security-Policy that blocks every request except `data:` images, so tracking pixels never load. Keep both when you copy it. |

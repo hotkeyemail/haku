@@ -50,4 +50,12 @@ export const designNav: DesignNavGroup[] = [
       { title: "Tooltip", to: "/design/components/tooltip" },
     ],
   },
+  {
+    title: "Examples",
+    items: [
+      { title: "Message viewer", to: "/design/examples/message-viewer" },
+      { title: "Stat tile", to: "/design/examples/stat-tile" },
+      { title: "Console", to: "/design/examples/console" },
+    ],
+  },
 ];
