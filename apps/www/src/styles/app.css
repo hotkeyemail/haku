@@ -6,6 +6,24 @@
   min-height: calc(100dvh - --spacing(14));
 }
 
+/* The vertical rhythm of a design page. A page is a flat run of headings, paragraphs, lists,
+   frames and code, so the space goes between those direct children: a section heading stands
+   apart from what is above it and close to what it heads. */
+@utility page-flow {
+  & > * + * {
+    margin-top: --spacing(4);
+  }
+  & > header + * {
+    margin-top: --spacing(6);
+  }
+  & > h2 + * {
+    margin-top: --spacing(3);
+  }
+  & > * + h2 {
+    margin-top: --spacing(10);
+  }
+}
+
 /* Example layout: one-off grid tracks, heights and the paper colour of a mail body, which the
    reference examples use. Removed with the examples. */
 @utility grid-cols-msg-row {

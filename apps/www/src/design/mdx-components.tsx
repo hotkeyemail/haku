@@ -7,7 +7,10 @@ import { Text } from "@haku/ui/components/text";
  * page takes the same type scale as the rest of the site. The page's `h1` is its `PageHeader`
  * title, so each page has one, from the same component as every console page.
  */
-export const mdxComponents: Record<string, ComponentType<{ children?: ReactNode }>> = {
+export const mdxComponents: Record<
+  string,
+  ComponentType<{ children?: ReactNode; href?: string }>
+> = {
   h1: ({ children }) => (
     <PageHeader>
       <PageHeaderTitle>{children}</PageHeaderTitle>
@@ -21,5 +24,10 @@ export const mdxComponents: Record<string, ComponentType<{ children?: ReactNode 
   p: ({ children }) => <Text>{children}</Text>,
   ul: ({ children }) => <ul className="flex list-disc flex-col gap-2 pl-4">{children}</ul>,
   li: ({ children }) => <Text render={<li />}>{children}</Text>,
+  a: ({ children, href }) => (
+    <a href={href} className="underline decoration-dotted underline-offset-4">
+      {children}
+    </a>
+  ),
   code: ({ children }) => <Text variant="code">{children}</Text>,
 };

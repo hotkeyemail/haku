@@ -11,31 +11,31 @@ There are five sizes. `Text` takes them as `size="xs"`, `"sm"`, `"md"`, `"lg"` a
 <div className="flex flex-col gap-4 border bg-card p-4">
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-12">
-      xs
+      {"xs"}
     </Text>
     <Text size="xs">The quick brown fox jumps over the lazy dog.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-12">
-      sm
+      {"sm"}
     </Text>
     <Text size="sm">The quick brown fox jumps over the lazy dog.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-12">
-      base
+      {"base"}
     </Text>
     <Text size="md">The quick brown fox jumps over the lazy dog.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-12">
-      lg
+      {"lg"}
     </Text>
     <Text size="lg">The quick brown fox jumps over the lazy dog.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-12">
-      2xl
+      {"2xl"}
     </Text>
     <Text size="xl">The quick brown fox jumps over the lazy dog.</Text>
   </div>
@@ -50,45 +50,47 @@ A tone is the meaning a colour carries. Colour only carries meaning, so pair a t
 <div className="flex flex-col gap-4 border bg-card p-4">
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-24">
-      foreground
+      {"foreground"}
     </Text>
     <Text tone="foreground">The default text, for most running text.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-24">
-      muted
+      {"muted"}
     </Text>
     <Text tone="muted">Secondary text, such as a caption or a hint.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-24">
-      inverse
+      {"inverse"}
     </Text>
     <span className="bg-primary px-2">
-      <Text tone="inverse">Text on a solid primary fill.</Text>
+      <Text render={<span />} tone="inverse">
+        {"Text on a solid primary fill."}
+      </Text>
     </span>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-24">
-      success
+      {"success"}
     </Text>
     <Text tone="success">The change saved.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-24">
-      warning
+      {"warning"}
     </Text>
     <Text tone="warning">The DNS record has not propagated yet.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-24">
-      destructive
+      {"destructive"}
     </Text>
     <Text tone="destructive">This cannot be undone.</Text>
   </div>
   <div className="flex items-baseline gap-4">
     <Text variant="label" className="w-24">
-      info
+      {"info"}
     </Text>
     <Text tone="info">The domain has no mail accounts yet.</Text>
   </div>

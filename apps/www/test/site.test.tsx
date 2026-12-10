@@ -382,6 +382,14 @@ describe("headings", () => {
   );
 });
 
+describe("page markup", () => {
+  it.each(sitePaths)("nests no paragraph inside inline content on %s", async (path) => {
+    await renderAt(path);
+    // MDX wraps the text of a JSX element written over several lines in a paragraph.
+    expect(document.querySelectorAll("main :is(p, span, a, code) p")).toHaveLength(0);
+  });
+});
+
 describe("components index", () => {
   it("lists every component page, each linking to its page", async () => {
     await renderAt("/design/components");
