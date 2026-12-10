@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
+import { Route as DesignBrandRouteImport } from './routes/design/brand'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -28,28 +29,36 @@ const DesignIndexRoute = DesignIndexRouteImport.update({
   path: '/',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignBrandRoute = DesignBrandRouteImport.update({
+  id: '/brand',
+  path: '/brand',
+  getParentRoute: () => DesignRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
+  '/design/brand': typeof DesignBrandRoute
   '/design/': typeof DesignIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/design/brand': typeof DesignBrandRoute
   '/design': typeof DesignIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
+  '/design/brand': typeof DesignBrandRoute
   '/design/': typeof DesignIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/design' | '/design/'
+  fullPaths: '/' | '/design' | '/design/brand' | '/design/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/design'
-  id: '__root__' | '/' | '/design' | '/design/'
+  to: '/' | '/design/brand' | '/design'
+  id: '__root__' | '/' | '/design' | '/design/brand' | '/design/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -80,14 +89,23 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignIndexRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/brand': {
+      id: '/design/brand'
+      path: '/brand'
+      fullPath: '/design/brand'
+      preLoaderRoute: typeof DesignBrandRouteImport
+      parentRoute: typeof DesignRoute
+    }
   }
 }
 
 interface DesignRouteChildren {
+  DesignBrandRoute: typeof DesignBrandRoute
   DesignIndexRoute: typeof DesignIndexRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
+  DesignBrandRoute: DesignBrandRoute,
   DesignIndexRoute: DesignIndexRoute,
 }
 

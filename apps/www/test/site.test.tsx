@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -61,6 +61,15 @@ describe("design section", () => {
     );
   });
 
+  it("lists the foundations in sidebar order", async () => {
+    await renderAt("/design");
+    const sidebar = screen.getByRole("navigation", { name: "Design guidelines" });
+    const titles = within(sidebar)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(titles.slice(0, 2)).toEqual(["Brand", "Overview"]);
+  });
+
   it.each(designNav.flatMap((group) => group.items))(
     "renders $title at $to without throwing",
     async ({ to }) => {
@@ -70,4 +79,17 @@ describe("design section", () => {
       expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     },
   );
+});
+
+describe("brand page", () => {
+  it("offers logo.svg for download and says clear space and minimum size are not decided", async () => {
+    await renderAt("/design/brand");
+    const download = screen.getByRole("link", { name: "Download logo.svg" });
+    expect(download.getAttribute("href")).toBe("/brand/logo.svg");
+    expect(download.hasAttribute("download")).toBe(true);
+    expect(screen.getByText(/clear space and minimum size are not yet decided/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "#175" }).getAttribute("href")).toBe(
+      "https://github.com/hotkeyemail/haku/issues/175",
+    );
+  });
 });
