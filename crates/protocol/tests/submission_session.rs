@@ -143,6 +143,27 @@ fn data_waits_for_durable_acceptance_and_closes_on_unknown_commit() {
 }
 
 #[test]
+fn a_rolling_limit_refusal_is_a_temporary_failure_after_data() {
+    use haku_core::submission::{SubmissionOutcome, SubmissionRejection};
+
+    let mut session = submission(true);
+    reply(&mut session, "EHLO client.example\r\n");
+    sign_in(&mut session);
+    assert!(reply(&mut session, "MAIL FROM:<mail@example.test>\r\n").starts_with("250 "));
+    assert!(reply(&mut session, "RCPT TO:<a@outside.test>\r\n").starts_with("250 "));
+    exchange(&mut session, "DATA\r\n");
+    assert!(matches!(
+        exchange(&mut session, "test\r\n.\r\n").as_slice(),
+        [Event::MessageData(_), Event::MessageEnded]
+    ));
+    session.submission_finished(SubmissionOutcome::Rejected(SubmissionRejection::RateLimit));
+    assert_eq!(
+        reply(&mut session, ""),
+        "451 4.7.0 Rolling sending limit reached\r\n"
+    );
+}
+
+#[test]
 fn size_is_checked_for_both_declared_and_undeclared_data() {
     let mut session = submission(true);
     reply(&mut session, "EHLO client.example\r\n");

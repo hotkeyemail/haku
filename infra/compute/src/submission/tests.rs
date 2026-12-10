@@ -241,6 +241,199 @@ async fn the_mail_account_quota_refuses_before_writing_a_message_object() -> Res
 }
 
 #[tokio::test]
+async fn the_instance_quota_refuses_before_writing_a_message_object() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 10,
+        instance: 1,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let other_address = "other@example.test";
+    let other_account = fixture.mail_account(&other_address.parse()?).await?;
+    let recipients = ["someone@outside.test".parse()?];
+    let first = Uuid::from_u128(1).into();
+    assert_eq!(
+        fixture
+            .compute
+            .accept_submission(
+                SubmissionEnvelope {
+                    instance_id: fixture.instance,
+                    mail_account_id: &account,
+                    id: first,
+                    sender: ADDRESS,
+                    recipients: &recipients,
+                },
+                MESSAGE,
+                "",
+                NOW,
+            )
+            .await,
+        Ok(SubmissionOutcome::Accepted(first))
+    );
+    assert_eq!(fixture.message_object_count()?, 1);
+    let outcome = fixture
+        .compute
+        .accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &other_account,
+                id: Uuid::from_u128(2).into(),
+                sender: other_address,
+                recipients: &recipients,
+            },
+            b"From: other@example.test\r\n\r\nother\r\n",
+            "",
+            NOW,
+        )
+        .await;
+    assert_eq!(outcome, Err(SubmissionRejection::RateLimit));
+    assert_eq!(fixture.committed().await?, 1);
+    assert_eq!(fixture.message_object_count()?, 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn the_guarded_write_rechecks_the_instance_quota() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 10,
+        instance: 1,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    let compute = &fixture.compute;
+    let instance = fixture.instance;
+    let sender: EmailAddress = ADDRESS.parse()?;
+    let account = fixture.mail_account(&sender).await?;
+    let other_sender: EmailAddress = "other@example.test".parse()?;
+    let other_account = fixture.mail_account(&other_sender).await?;
+    let key = compute
+        .message_storage
+        .put(instance, b"synthetic\r\n")
+        .await?;
+    let recipients = ["someone@outside.test".parse()?];
+    // Skips the precheck, so only the guarded write can refuse the second charge.
+    let first = NewSubmission {
+        id: Uuid::from_u128(1).into(),
+        mail_account_id: &account,
+        sender: &sender,
+        recipients: &recipients,
+        message_object: &key,
+        message_size: 11,
+        has_8bit_body: false,
+        accepted_at: NOW,
+    };
+    let second = NewSubmission {
+        id: Uuid::from_u128(2).into(),
+        mail_account_id: &other_account,
+        sender: &other_sender,
+        recipients: &recipients,
+        message_object: &key,
+        message_size: 11,
+        has_8bit_body: false,
+        accepted_at: NOW,
+    };
+    compute
+        .databases
+        .record_submission(instance, &first, 1, compute.sending_limits)
+        .await?;
+    let refused = compute
+        .databases
+        .record_submission(instance, &second, 1, compute.sending_limits)
+        .await;
+    assert!(matches!(refused, Err(RecordSubmissionError::RateLimit)));
+    assert_eq!(fixture.committed().await?, 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn the_guarded_write_rechecks_the_mail_account_quota() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 1,
+        instance: 10,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    let compute = &fixture.compute;
+    let instance = fixture.instance;
+    let sender: EmailAddress = ADDRESS.parse()?;
+    let account = fixture.mail_account(&sender).await?;
+    let key = compute
+        .message_storage
+        .put(instance, b"synthetic\r\n")
+        .await?;
+    let recipients = ["someone@outside.test".parse()?];
+    // Skips the precheck, so only the guarded write can refuse the second charge.
+    let first = NewSubmission {
+        id: Uuid::from_u128(1).into(),
+        mail_account_id: &account,
+        sender: &sender,
+        recipients: &recipients,
+        message_object: &key,
+        message_size: 11,
+        has_8bit_body: false,
+        accepted_at: NOW,
+    };
+    let second = NewSubmission {
+        id: Uuid::from_u128(2).into(),
+        ..first
+    };
+    compute
+        .databases
+        .record_submission(instance, &first, 1, compute.sending_limits)
+        .await?;
+    let refused = compute
+        .databases
+        .record_submission(instance, &second, 1, compute.sending_limits)
+        .await;
+    assert!(matches!(refused, Err(RecordSubmissionError::RateLimit)));
+    assert_eq!(fixture.committed().await?, 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn a_retry_of_a_committed_submission_is_not_charged_again() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 1,
+        instance: 1,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let recipients = ["blind@external.test".parse()?];
+    let id = Uuid::from_u128(1).into();
+    let accept = || {
+        fixture.compute.accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id,
+                sender: ADDRESS,
+                recipients: &recipients,
+            },
+            MESSAGE,
+            "",
+            NOW,
+        )
+    };
+    assert_eq!(accept().await, Ok(SubmissionOutcome::Accepted(id)));
+    // The quota is now full, so only the committed ID lookup can accept this retry.
+    assert_eq!(accept().await, Ok(SubmissionOutcome::Accepted(id)));
+    assert_eq!(fixture.committed().await?, 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn quota_charges_expire_at_exactly_twenty_four_hours() -> Result<()> {
     let Some(fixture) = Fixture::new(SendingLimits {
         mail_account: 1,
@@ -546,6 +739,10 @@ impl Fixture {
             instance: id.into(),
             compute,
         }))
+    }
+
+    fn message_object_count(&self) -> Result<usize> {
+        Ok(std::fs::read_dir(self.message_directory())?.count())
     }
 
     async fn activate(&self) -> Result<()> {
