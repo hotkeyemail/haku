@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    hash::{BuildHasher as _, RandomState},
     net::IpAddr,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -24,12 +25,14 @@ const MAX_BUCKETS: usize = 16_384;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SignInLimits {
     buckets: Arc<Mutex<HashMap<Key, Bucket>>>,
+    invalid_username_hasher: RandomState,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum Key {
     Client(IpAddr),
     MailAccount(String),
+    InvalidUsername(u64),
 }
 
 #[derive(Debug)]
@@ -51,8 +54,13 @@ impl SignInLimits {
 
     fn begin_at(&self, client: IpAddr, username: Option<&str>, now: Instant) -> Option<Attempt> {
         let mut keys = vec![(Key::Client(client.to_canonical()), CLIENT_ATTEMPTS)];
-        if let Some(address) = username.and_then(|name| name.parse::<EmailAddress>().ok()) {
-            keys.push((Key::MailAccount(address.into()), MAIL_ACCOUNT_ATTEMPTS));
+        if let Some(username) = username {
+            let key = match username.parse::<EmailAddress>() {
+                Ok(address) => Key::MailAccount(address.into()),
+                // Malformed names can be much larger than an address, especially in HTTP Basic.
+                Err(_) => Key::InvalidUsername(self.invalid_username_hasher.hash_one(username)),
+            };
+            keys.push((key, MAIL_ACCOUNT_ATTEMPTS));
         }
         let mut buckets = self.buckets.lock().expect("sign-in limits lock poisoned");
         if buckets.len() + keys.len() > MAX_BUCKETS {

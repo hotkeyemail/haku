@@ -34,19 +34,28 @@ impl Connection<'_> {
         client: IpAddr,
         payload: AuthPayload,
     ) -> SubmissionAuthentication {
-        let credentials = decode_plain(payload);
-        let username = credentials
+        let plain = decode_plain(payload);
+        let username = plain
             .as_ref()
-            .map(|(credentials, _address)| credentials.username.as_str());
+            .map(|plain| plain.credentials.username.as_str());
         let Some(attempt) = self.limits.begin(client, username) else {
             return SubmissionAuthentication::RateLimited;
         };
-        let Some((credentials, address)) = credentials else {
+        let Some(plain) = plain else {
             attempt.rejected();
             return SubmissionAuthentication::Invalid;
         };
-        match self.compute.authenticate(credentials).await {
-            Ok(Some(access)) => {
+
+        let access = match plain.credentials.username.parse::<EmailAddress>() {
+            Ok(address) if plain.authorizes(&address) => self
+                .compute
+                .authenticate(plain.credentials)
+                .await
+                .map(|access| access.map(|access| (access, address))),
+            Ok(_) | Err(_) => Ok(None),
+        };
+        match access {
+            Ok(Some((access, address))) => {
                 self.access = Some(access);
                 SubmissionAuthentication::Accepted(address)
             }
@@ -118,22 +127,140 @@ impl Connection<'_> {
     }
 }
 
-fn decode_plain(payload: AuthPayload) -> Option<(Credentials, EmailAddress)> {
+struct PlainCredentials {
+    authorization: String,
+    credentials: Credentials,
+}
+
+impl PlainCredentials {
+    fn authorizes(&self, address: &EmailAddress) -> bool {
+        self.authorization.is_empty() || self.authorization.parse().ok().as_ref() == Some(address)
+    }
+}
+
+fn decode_plain(payload: AuthPayload) -> Option<PlainCredentials> {
     let decoded = STANDARD.decode(payload.into_response()).ok()?;
-    let fields = std::str::from_utf8(&decoded)
-        .ok()?
-        .split('\0')
-        .collect::<Vec<_>>();
-    let [authorization, username, password] = fields.as_slice() else {
-        return None;
-    };
-    let address = username.parse::<EmailAddress>().ok()?;
-    if !authorization.is_empty() && authorization.parse::<EmailAddress>().ok()? != address {
+    let mut fields = std::str::from_utf8(&decoded).ok()?.splitn(3, '\0');
+    let authorization = fields.next()?;
+    let username = fields.next()?;
+    let password = fields.next()?;
+    // RFC 4616 §2 requires a nonempty authcid and password, with NUL only as a separator.
+    if username.is_empty() || password.is_empty() || password.contains('\0') {
         return None;
     }
-    let credentials = Credentials {
-        username: (*username).to_owned(),
-        password: SecretString::from(*password),
-    };
-    Some((credentials, address))
+    Some(PlainCredentials {
+        authorization: authorization.to_owned(),
+        credentials: Credentials {
+            username: username.to_owned(),
+            password: SecretString::from(password),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use anyhow::Result;
+    use haku_protocol::smtp::{Event, Session, SessionConfig};
+
+    use super::*;
+
+    async fn auth_reply(
+        connection: &mut Connection<'_>,
+        peer: u8,
+        encoded: &str,
+    ) -> Result<String> {
+        let mut session = Session::submission(
+            SessionConfig {
+                hostname: "mx.example.test".to_owned(),
+                max_message_size: 1024,
+            },
+            true,
+        );
+        session.receive(format!("EHLO client.example.test\r\nAUTH PLAIN {encoded}\r\n").as_bytes());
+        assert!(matches!(session.next_event(), Some(Event::Reply(_))));
+        let Some(Event::Authenticate(payload)) = session.next_event() else {
+            anyhow::bail!("expected an authentication event");
+        };
+        let result = connection
+            .authenticate(Ipv4Addr::new(192, 0, 2, peer).into(), payload)
+            .await;
+        session.submission_authenticated(result);
+        let Some(Event::Reply(reply)) = session.next_event() else {
+            anyhow::bail!("expected an authentication reply");
+        };
+        Ok(String::from_utf8(reply)?)
+    }
+
+    async fn assert_sign_in_is_throttled(authorization: &str, username: &str) -> Result<()> {
+        let compute = Compute::new("http://127.0.0.1:1".parse()?, SecretString::from("fixture"));
+        let limits = SignInLimits::default();
+        let mut connection = Connection {
+            compute: &compute,
+            limits: &limits,
+            access: None,
+            upload: None,
+            refusal: None,
+        };
+        let encoded = STANDARD.encode(format!("{authorization}\0{username}\0pass"));
+        for peer in 1..=5 {
+            assert_eq!(
+                auth_reply(&mut connection, peer, &encoded).await?,
+                "535 5.7.8 Authentication credentials invalid\r\n"
+            );
+        }
+        assert_eq!(
+            auth_reply(&mut connection, 6, &encoded).await?,
+            "454 4.7.0 Too many sign-in attempts\r\n"
+        );
+        // A different authcid can still attempt to sign in.
+        let other_username = if authorization.is_empty() {
+            "another-non-address"
+        } else {
+            "another@example.test"
+        };
+        let different = STANDARD.encode(format!("{authorization}\0{other_username}\0pass"));
+        assert!(
+            auth_reply(&mut connection, 6, &different)
+                .await?
+                .starts_with("535 ")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn mismatched_authzid_is_a_failed_sign_in_for_the_authcid() -> Result<()> {
+        assert_sign_in_is_throttled("other@example.test", "mail@example.test").await
+    }
+
+    #[tokio::test]
+    async fn non_address_authcid_is_a_failed_sign_in_and_counts_across_peers() -> Result<()> {
+        assert_sign_in_is_throttled("", "not-an-address").await
+    }
+
+    #[tokio::test]
+    async fn malformed_sasl_plain_keeps_a_syntax_error() -> Result<()> {
+        let compute = Compute::new("http://127.0.0.1:1".parse()?, SecretString::from("fixture"));
+        let limits = SignInLimits::default();
+        let mut connection = Connection {
+            compute: &compute,
+            limits: &limits,
+            access: None,
+            upload: None,
+            refusal: None,
+        };
+        for encoded in [
+            "%%%".to_owned(),
+            STANDARD.encode(b"mail@example.test\0pass"),
+            STANDARD.encode(b"\0\0pass"),
+            STANDARD.encode(b"\0mail@example.test\0"),
+        ] {
+            assert_eq!(
+                auth_reply(&mut connection, 1, &encoded).await?,
+                "501 5.5.2 Invalid AUTH response\r\n"
+            );
+        }
+        Ok(())
+    }
 }
