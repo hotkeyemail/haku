@@ -152,6 +152,15 @@ pub struct Verdict {
     pub verification: Verification,
 }
 
+/// The connection selection for one delivery batch.
+#[derive(Debug, Eq, PartialEq)]
+pub enum BatchActivation {
+    /// The named connection matches this Worker's loaded configuration.
+    Ready(String),
+    /// The batch must wait until the activation is ready.
+    NotReady(Readiness),
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct ActivationKey {
     domain: String,
@@ -207,13 +216,7 @@ impl ActivationVerifier {
             } else {
                 let verification = self.verify(row).await;
                 fresh.push((key.clone(), verification));
-                made.push(Verdict {
-                    domain: row.domain.clone(),
-                    instance_id: row.instance_id,
-                    activation_generation: row.generation,
-                    connection: row.connection_name.clone(),
-                    verification,
-                });
+                made.push(row.verdict(verification));
                 verification
             };
             recorded.push((key, verification));
@@ -226,6 +229,50 @@ impl ActivationVerifier {
         Ok(made)
     }
 
+    /// Reads the current activation and verifies it on a cache miss before starting a batch.
+    ///
+    /// The optional verdict is returned only when this call verified a new generation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the activation or verdict cannot be read or recorded.
+    pub async fn for_batch(
+        &mut self,
+        domain: &str,
+        instance_id: Uuid,
+    ) -> Result<(BatchActivation, Option<Verdict>), ActivationRegistryError> {
+        let row: Option<ActivationRow> = sqlx::query_as(
+            "SELECT domain, instance_id, activation_generation, connection_name,
+                    connection_settings, credential_fingerprint, credential_salt
+             FROM sending_activations WHERE domain = $1 AND instance_id = $2",
+        )
+        .bind(domain)
+        .bind(instance_id)
+        .fetch_optional(&self.registry)
+        .await?;
+        let Some(row) = row.map(Activation::from) else {
+            return Ok((BatchActivation::NotReady(Readiness::NoActivation), None));
+        };
+        let key = row.key();
+        let (verification, verdict) = if let Some(known) = self.verdicts.get(&key) {
+            (*known, None)
+        } else {
+            let verification = self.verify(&row).await;
+            if self.record(&[(key.clone(), verification)]).await? == 0 {
+                return Ok((BatchActivation::NotReady(Readiness::NotVerified), None));
+            }
+            self.verdicts.insert(key, verification);
+            (verification, Some(row.verdict(verification)))
+        };
+        let activation = match verification {
+            Verification::Ready => BatchActivation::Ready(row.connection_name),
+            other @ (Verification::MissingConnection
+            | Verification::SettingsMismatch
+            | Verification::SecretMismatch) => BatchActivation::NotReady(other.into()),
+        };
+        Ok((activation, verdict))
+    }
+
     async fn activations(&self) -> Result<Vec<Activation>, ActivationRegistryError> {
         let rows: Vec<ActivationRow> = sqlx::query_as(
             "SELECT domain, instance_id, activation_generation, connection_name,
@@ -234,30 +281,7 @@ impl ActivationVerifier {
         )
         .fetch_all(&self.registry)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(
-                |(
-                    domain,
-                    instance_id,
-                    generation,
-                    connection_name,
-                    Json(settings),
-                    digest,
-                    salt,
-                )| {
-                    Activation {
-                        domain,
-                        instance_id,
-                        generation,
-                        connection_name,
-                        settings,
-                        digest,
-                        salt,
-                    }
-                },
-            )
-            .collect())
+        Ok(rows.into_iter().map(Activation::from).collect())
     }
 
     async fn verify(&self, activation: &Activation) -> Verification {
@@ -288,10 +312,11 @@ impl ActivationVerifier {
     async fn record(
         &self,
         verdicts: &[(ActivationKey, Verification)],
-    ) -> Result<(), ActivationRegistryError> {
+    ) -> Result<u64, ActivationRegistryError> {
         let mut tx = self.registry.begin().await?;
+        let mut recorded = 0;
         for (key, verification) in verdicts {
-            sqlx::query(
+            recorded += sqlx::query(
                 "UPDATE sending_activations SET verified_generation = $3,
                      verified_status = $4::text::sending_verification_status,
                      verified_at = clock_timestamp(), verified_worker_id = $5
@@ -303,10 +328,11 @@ impl ActivationVerifier {
             .bind(verification.as_str())
             .bind(self.worker)
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
         }
         tx.commit().await?;
-        Ok(())
+        Ok(recorded)
     }
 }
 
@@ -320,7 +346,32 @@ struct Activation {
     salt: String,
 }
 
+impl From<ActivationRow> for Activation {
+    fn from(row: ActivationRow) -> Self {
+        let (domain, instance_id, generation, connection_name, Json(settings), digest, salt) = row;
+        Self {
+            domain,
+            instance_id,
+            generation,
+            connection_name,
+            settings,
+            digest,
+            salt,
+        }
+    }
+}
+
 impl Activation {
+    fn verdict(&self, verification: Verification) -> Verdict {
+        Verdict {
+            domain: self.domain.clone(),
+            instance_id: self.instance_id,
+            activation_generation: self.generation,
+            connection: self.connection_name.clone(),
+            verification,
+        }
+    }
+
     fn key(&self) -> ActivationKey {
         ActivationKey {
             domain: self.domain.clone(),

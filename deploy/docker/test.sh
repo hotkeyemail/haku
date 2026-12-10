@@ -222,7 +222,17 @@ with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) a
 PYTHON
 
 python3 deploy/docker/test-submission.py after-activation
-echo "Compose setup accepted SMTP Submission on 465 and 587 and saved a client Sent copy"
+# The two SMTP replies acknowledge acceptance before delivery may have happened.
+for ((waited = 0; waited < 30; waited++)); do
+  completed=$(registry_query "SELECT count(*) FROM completed_jobs c JOIN jobs j USING (job_id)
+    WHERE j.message_object IS NULL AND j.recipients #>> '{last_attempt,outcome}' = 'accepted_by_remote'")
+  if [ "$completed" = 2 ]; then
+    break
+  fi
+  sleep 1
+done
+test "$completed" = 2
+echo "Compose setup accepted SMTP Submission on 465 and 587, delivered both, and saved a client Sent copy"
 
 python3 - <<'PYTHON'
 import base64
@@ -273,7 +283,11 @@ PYTHON
 
 # Read Compute's volume from a throwaway container: the service image has no shell.
 docker run --rm -i --volume "${project}_compute-data:/data:ro" \
+  --volume "$HAKU_SMTP_FIXTURES:/fixtures:ro" \
   --env HAKU_SEED_INSTANCE_ID python:3.13-slim python3 - <<'PYTHON'
+import base64
+import collections
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -288,8 +302,22 @@ with sqlite3.connect((data / f"{instance}.sqlite3").as_uri() + "?mode=ro", uri=T
         " WHERE mb.name = 'INBOX'"
     )
     assert (uid, name) == (1, "INBOX")
-    assert db.execute("SELECT COUNT(*) FROM submissions").fetchone() == (2,)
+    prepared = [
+        (data / "messages" / instance / object_key).read_bytes()
+        for (object_key,) in db.execute("SELECT message_object FROM submissions")
+    ]
+    assert len(prepared) == 2, len(prepared)
+    assert db.execute("SELECT count(*) FROM outbox").fetchone() == (0,)
 assert (data / "messages" / instance / key).read_bytes().endswith(b"Hello\r\n")
+received = []
+for path in Path("/fixtures").glob("delivery-*.json"):
+    transaction = json.loads(path.read_text())
+    message = base64.b64decode(transaction["message"], validate=True)
+    if b"Subject: Compose SMTP submission\r\n" in message:
+        assert transaction["recipients"] == ["visible@external.test", "blind@external.test"]
+        assert b"\r\nbcc:" not in message.split(b"\r\n\r\n", 1)[0].lower()
+        received.append(message)
+assert collections.Counter(received) == collections.Counter(prepared)
 PYTHON
 echo "Compose setup received a message"
 

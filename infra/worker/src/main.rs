@@ -3,6 +3,8 @@
 mod activation;
 mod catalog;
 mod config;
+mod external_smtp;
+mod submission;
 mod test_send;
 
 use std::time::Duration;
@@ -11,7 +13,10 @@ use anyhow::Result;
 use config::Config;
 use haku_jobs::activation::ActivationVerifier;
 use sqlx::{PgPool, postgres::PgPoolOptions};
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::{
+    sync::Notify,
+    time::{Instant, MissedTickBehavior},
+};
 use uuid::Uuid;
 
 /// How often Worker republishes the Sending Connection catalog and refreshes activation
@@ -52,36 +57,24 @@ async fn main() -> Result<()> {
         .await
         .map_err(|_registry_error| anyhow::anyhow!("cannot verify the Sending Activations"))?;
 
-    let worker = test_send::Worker::new(registry.clone(), worker_id, config)?;
+    let worker = test_send::Worker::new(registry.clone(), worker_id, config, verifier)?;
+    let wake = Notify::new();
     tokio::select! {
-        () = refresh_registry(&registry, &worker, worker_id, &mut verifier) => {}
-        () = worker.run() => {}
+        () = refresh_registry(&registry, &worker, worker_id) => {}
+        () = worker.run(&wake) => {}
+        () = submission::listen(&registry, &wake) => {}
     }
     Ok(())
 }
 
-async fn refresh_registry(
-    registry: &PgPool,
-    worker: &test_send::Worker,
-    worker_id: Uuid,
-    verifier: &mut ActivationVerifier,
-) {
+async fn refresh_registry(registry: &PgPool, worker: &test_send::Worker, worker_id: Uuid) {
     let mut refresh = tokio::time::interval_at(Instant::now() + REFRESH_INTERVAL, REFRESH_INTERVAL);
     refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         refresh.tick().await;
-        refresh_once(registry, worker, worker_id, verifier).await;
+        publish_catalog(registry, worker, worker_id).await;
+        verify_activations(worker, worker_id).await;
     }
-}
-
-async fn refresh_once(
-    registry: &PgPool,
-    worker: &test_send::Worker,
-    worker_id: Uuid,
-    verifier: &mut ActivationVerifier,
-) {
-    publish_catalog(registry, worker, worker_id).await;
-    verify_activations(verifier, worker_id).await;
 }
 
 async fn publish_catalog(registry: &PgPool, worker: &test_send::Worker, worker_id: Uuid) {
@@ -94,8 +87,8 @@ async fn publish_catalog(registry: &PgPool, worker: &test_send::Worker, worker_i
     }
 }
 
-async fn verify_activations(verifier: &mut ActivationVerifier, worker_id: Uuid) {
-    if let Err(_registry_error) = activation::refresh(verifier).await {
+async fn verify_activations(worker: &test_send::Worker, worker_id: Uuid) {
+    if let Err(_registry_error) = worker.submissions.refresh_activations().await {
         tracing::warn!(
             event = "sending.activation_refresh_failed",
             %worker_id,

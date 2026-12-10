@@ -117,8 +117,52 @@ async fn wait_for_readiness(
     .context("Worker did not verify the activation in time")?
 }
 
+async fn queue_submission(registry: &PgPool, domain: &str, instance: Uuid) -> Result<Uuid> {
+    let job_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO jobs (job_id, instance_id, domain, mail_account_id, submission_id,
+                           outbox_version, message_object, message_size, envelope_sender,
+                           recipients, expires_at)
+         VALUES ($1, $2, $3, 'synthetic', $1::uuid::text, 1, 'object', 12, 'from@example.test',
+                 jsonb_build_object('addresses', jsonb_build_array('one@example.net')),
+                 clock_timestamp() + interval '1 day')",
+    )
+    .bind(job_id)
+    .bind(instance)
+    .bind(domain)
+    .execute(registry)
+    .await?;
+    Ok(job_id)
+}
+
+async fn wait_for_deferral(registry: &PgPool, job_id: Uuid) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (attempt, retained, delayed): (Option<serde_json::Value>, bool, bool) =
+                sqlx::query_as(
+                    "SELECT recipients -> 'last_attempt', message_object = 'object',
+                            due_at > clock_timestamp() AND claimed_by IS NULL
+                            AND possible_handoff IS NULL AND completed_at IS NULL
+                     FROM jobs WHERE job_id = $1",
+                )
+                .bind(job_id)
+                .fetch_one(registry)
+                .await?;
+            if let Some(attempt) = attempt {
+                assert_eq!(attempt["outcome"], "deferred_not_ready");
+                assert_eq!(attempt["reason"], "secret_mismatch");
+                assert!(retained && delayed);
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .context("Worker did not defer the Submission in time")?
+}
+
 #[tokio::test]
-async fn a_restart_with_a_changed_secret_reports_a_secret_mismatch() -> Result<()> {
+async fn a_restart_with_a_changed_secret_defers_the_queued_submission() -> Result<()> {
     let (Ok(registry_url), Ok(worker_url)) = (
         env::var("HAKU_TEST_REGISTRY_URL"),
         env::var("HAKU_TEST_WORKER_REGISTRY_URL"),
@@ -136,11 +180,19 @@ async fn a_restart_with_a_changed_secret_reports_a_secret_mismatch() -> Result<(
     wait_for_readiness(&registry, &mut child, &domain, "ready").await?;
     child.kill().await?;
 
+    let job_id = queue_submission(&registry, &domain, instance).await?;
+
     // A restart loads the rotated secret, and the stored digest no longer matches it.
     write_password(&directory, ROTATED_PASSWORD)?;
     let mut child = worker(&directory, &worker_url).spawn()?;
     wait_for_readiness(&registry, &mut child, &domain, "secret_mismatch").await?;
+    wait_for_deferral(&registry, job_id).await?;
     child.kill().await?;
+
+    sqlx::query("DELETE FROM jobs WHERE job_id = $1")
+        .bind(job_id)
+        .execute(&registry)
+        .await?;
 
     sqlx::query("DELETE FROM domains WHERE name = $1")
         .bind(&domain)

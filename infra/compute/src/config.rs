@@ -14,7 +14,7 @@ use sqlx::postgres::PgConnectOptions;
 /// overridden by `HAKU_DKIM_TRANSIT_MARGIN_DAYS`.
 const DEFAULT_DKIM_TRANSIT_MARGIN_DAYS: u32 = 7;
 
-const SECONDS_PER_DAY: i64 = 86_400;
+pub(crate) const SECONDS_PER_DAY: i64 = 86_400;
 
 /// Compute's deployment settings.
 pub(crate) struct Config {
@@ -28,6 +28,8 @@ pub(crate) struct Config {
     pub(crate) sending_limits: SendingLimits,
     pub(crate) key_encryption_key: Option<KeyEncryptionKey>,
     pub(crate) dns_server: Option<SocketAddr>,
+    /// Days since Submission acceptance during which Worker can start delivery.
+    pub(crate) retry_window_days: u32,
     /// How long a demoted selector's record stays published before it may be removed.
     pub(crate) dkim_retention: RetentionSeconds,
     pub(crate) logging: Logging,
@@ -72,7 +74,7 @@ impl Config {
                     .context("HAKU_DKIM_DNS_SERVER must be a socket address")
             })
             .transpose()?;
-        let dkim_retention = dkim_retention(
+        let (retry_window_days, dkim_retention) = sending_retention(
             optional_setting("HAKU_MAX_RETRY_WINDOW_DAYS")?,
             optional_setting("HAKU_DKIM_TRANSIT_MARGIN_DAYS")?,
         )?;
@@ -95,6 +97,7 @@ impl Config {
             sending_limits,
             key_encryption_key,
             dns_server,
+            retry_window_days,
             dkim_retention,
             logging,
         })
@@ -141,11 +144,11 @@ fn key_encryption_key(value: Option<String>) -> Result<Option<KeyEncryptionKey>>
         .transpose()
 }
 
-/// The longest retry window plus the transit margin, from their optional settings.
-fn dkim_retention(
+/// The retry window in days and the DKIM retention in seconds.
+fn sending_retention(
     retry_window: Option<String>,
     transit_margin: Option<String>,
-) -> Result<RetentionSeconds> {
+) -> Result<(u32, RetentionSeconds)> {
     let retry_window = days(
         "HAKU_MAX_RETRY_WINDOW_DAYS",
         retry_window,
@@ -156,10 +159,9 @@ fn dkim_retention(
         transit_margin,
         DEFAULT_DKIM_TRANSIT_MARGIN_DAYS,
     )?;
-    Ok(
-        (RetentionSeconds::from(retry_window) + RetentionSeconds::from(transit_margin))
-            * SECONDS_PER_DAY,
-    )
+    let retention = (RetentionSeconds::from(retry_window) + RetentionSeconds::from(transit_margin))
+        * SECONDS_PER_DAY;
+    Ok((retry_window, retention))
 }
 
 /// Reads an optional positive whole number of days.
@@ -209,7 +211,7 @@ fn setting(name: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dkim_retention, key_encryption_key, sending_limits};
+    use super::{key_encryption_key, sending_limits, sending_retention};
 
     const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
@@ -255,16 +257,16 @@ mod tests {
     #[test]
     fn a_retired_record_stays_published_for_five_plus_seven_days_by_default() -> anyhow::Result<()>
     {
-        assert_eq!(dkim_retention(None, None)?, 12 * DAY);
+        assert_eq!(sending_retention(None, None)?, (5, 12 * DAY));
         Ok(())
     }
 
     #[test]
     fn each_retention_setting_overrides_its_own_part_of_the_window() -> anyhow::Result<()> {
         let days = |text: &str| Some(text.to_owned());
-        assert_eq!(dkim_retention(days("2"), None)?, 9 * DAY);
-        assert_eq!(dkim_retention(None, days("1"))?, 6 * DAY);
-        assert_eq!(dkim_retention(days("10"), days("20"))?, 30 * DAY);
+        assert_eq!(sending_retention(days("2"), None)?, (2, 9 * DAY));
+        assert_eq!(sending_retention(None, days("1"))?, (5, 6 * DAY));
+        assert_eq!(sending_retention(days("10"), days("20"))?, (10, 30 * DAY));
         Ok(())
     }
 
@@ -273,12 +275,12 @@ mod tests {
         for invalid in ["0", "-1", "+5", "1.5", "5d", " 5", "4294967296"] {
             let value = Some(invalid.to_owned());
             assert!(
-                dkim_retention(value.clone(), None)
+                sending_retention(value.clone(), None)
                     .is_err_and(|error| error.to_string().contains("HAKU_MAX_RETRY_WINDOW_DAYS")),
                 "{invalid:?}"
             );
             assert!(
-                dkim_retention(None, value).is_err_and(|error| error
+                sending_retention(None, value).is_err_and(|error| error
                     .to_string()
                     .contains("HAKU_DKIM_TRANSIT_MARGIN_DAYS")),
                 "{invalid:?}"

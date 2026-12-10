@@ -8,6 +8,8 @@ use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
+use crate::claims::owns_domain;
+
 mod claims;
 
 /// Default live claim duration in seconds.
@@ -148,7 +150,7 @@ impl StartOutcome {
 
 /// A registry operation could not be completed or confirmed.
 #[derive(Debug, thiserror::Error)]
-#[error("Test Send registry operation failed")]
+#[error("Job registry operation failed")]
 pub struct JobRegistryError(#[from] sqlx::Error);
 
 impl JobRegistryError {
@@ -196,7 +198,7 @@ impl<'a> TestQueue<'a> {
         if self.lock_claim(&mut tx, claim).await?.is_none() {
             return Ok(StartOutcome::ClaimLost);
         }
-        if !owns_domain(&mut tx, claim).await? {
+        if !owns_domain(&mut tx, &claim.domain, claim.instance_id).await? {
             return Ok(StartOutcome::OwnershipChanged);
         }
         let started = sqlx::query(
@@ -237,7 +239,9 @@ impl<'a> TestQueue<'a> {
         recipients: &[usize],
     ) -> Result<bool, JobRegistryError> {
         let mut tx = self.registry.begin().await?;
-        if self.lock_claim(&mut tx, claim).await?.is_none() || !owns_domain(&mut tx, claim).await? {
+        if self.lock_claim(&mut tx, claim).await?.is_none()
+            || !owns_domain(&mut tx, &claim.domain, claim.instance_id).await?
+        {
             return Ok(false);
         }
         let recorded = sqlx::query(
@@ -354,7 +358,7 @@ impl<'a> TestQueue<'a> {
         claim: &TestClaim,
         fingerprint: &CredentialFingerprint,
     ) -> Result<Option<&'static str>, sqlx::Error> {
-        if !owns_domain(tx, claim).await? {
+        if !owns_domain(tx, &claim.domain, claim.instance_id).await? {
             return Ok(Some("domain_ownership_changed"));
         }
         let current_catalog: Option<(Uuid, Option<Json<Value>>)> = sqlx::query_as(
@@ -383,17 +387,6 @@ impl<'a> TestQueue<'a> {
         }
         activate_generation(tx, claim, starting_generation, self.worker).await
     }
-}
-
-async fn owns_domain(
-    tx: &mut Transaction<'_, Postgres>,
-    claim: &TestClaim,
-) -> Result<bool, sqlx::Error> {
-    let owner: Option<Uuid> = sqlx::query_scalar("SELECT lock_sending_domain($1)")
-        .bind(&claim.domain)
-        .fetch_one(&mut **tx)
-        .await?;
-    Ok(owner == Some(claim.instance_id))
 }
 
 async fn activate_generation(

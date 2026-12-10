@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 haku-core.workspace = true
 sha2.workspace = true
-sqlx = { workspace = true, features = ["sqlite-bundled"] }
+sqlx = { workspace = true, features = ["json", "sqlite-bundled"] }
 thiserror.workspace = true
 tokio.workspace = true
 uuid.workspace = true

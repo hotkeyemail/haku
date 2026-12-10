@@ -11,6 +11,62 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 const SETTINGS: &str = r#"{"kind":"external_smtp","host":"smtp.example.net"}"#;
 
 #[tokio::test]
+async fn submission_completion_requires_handoff_and_releases_the_object_with_a_tombstone()
+-> Result<()> {
+    use haku_jobs::submission::{AttemptOutcome, DeliveryQueue};
+
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO jobs (job_id, instance_id, domain, mail_account_id, submission_id,
+                           outbox_version, message_object, message_size, envelope_sender,
+                           recipients, expires_at)
+         VALUES ($1, $2, $3, 'synthetic', $1::uuid::text, 7, 'object', 12,
+                 'from@jobs.example.test', jsonb_build_object('addresses', jsonb_build_array('one@example.net', 'two@example.net')),
+                 clock_timestamp() + interval '15 minutes')",
+    )
+    .bind(id)
+    .bind(fixture.instance)
+    .bind(&fixture.domain)
+    .execute(&fixture.registry)
+    .await?;
+    let queue = DeliveryQueue::new(
+        &fixture.registry,
+        fixture.worker,
+        DEFAULT_INSTANCE_CLAIM_LIMIT,
+    );
+    let claim = queue.claim().await?.ok_or("Submission was not claimed")?;
+    assert_eq!(claim.job_id, id);
+    assert_eq!(claim.recipients, ["one@example.net", "two@example.net"]);
+    assert!(!queue.checkpoint(&claim, &AttemptOutcome::Delivered).await?);
+    assert!(queue.record_handoff(&claim, &[0, 1]).await?);
+    assert!(!queue.record_handoff(&claim, &[0]).await?);
+    sqlx::query("UPDATE jobs SET claim_expires_at = clock_timestamp() WHERE job_id = $1")
+        .bind(id)
+        .execute(&fixture.registry)
+        .await?;
+    assert!(queue.checkpoint(&claim, &AttemptOutcome::Delivered).await?);
+    assert!(queue.checkpoint(&claim, &AttemptOutcome::Delivered).await?);
+    assert!(queue.claim().await?.is_none());
+
+    let (version, released, outcome): (i64, bool, String) = sqlx::query_as(
+        "SELECT c.outbox_version, j.message_object IS NULL AND j.possible_handoff IS NULL,
+                j.recipients -> 'last_attempt' ->> 'outcome'
+         FROM jobs j JOIN completed_jobs c USING (job_id) WHERE j.job_id = $1",
+    )
+    .bind(id)
+    .fetch_one(&fixture.registry)
+    .await?;
+    assert_eq!(
+        (version, released, outcome.as_str()),
+        (7, true, "accepted_by_remote")
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn takeover_fences_the_old_worker_and_keeps_uncertainty() -> Result<()> {
     let Some(fixture) = Fixture::new().await? else {
         return Ok(());
@@ -288,6 +344,7 @@ impl Fixture {
             "sending_activations",
             "test_send_results",
             "jobs",
+            "completed_jobs",
         ] {
             sqlx::query(AssertSqlSafe(format!(
                 "CREATE TABLE {table} (LIKE public.{table} INCLUDING ALL)"

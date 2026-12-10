@@ -8,14 +8,13 @@ use haku_contract::{RELEASE_TEST_SEND_PATH, TEST_SEND_DIRECTORY, TestSendId};
 use haku_core::email_address::EmailAddress;
 use haku_delivery::{
     BatchOutcome, DeliveryAdapter, DeliveryBatch, DeliveryReason, RecipientOutcome,
-    external_smtp::{ExternalSmtp, ExternalTls, SmtpCredentials, SmtpEndpoint},
+    external_smtp::{ExternalSmtp, SmtpCredentials},
 };
 use haku_jobs::test_send::{
     CLAIM_SECONDS, CredentialFingerprint, JobRegistryError, TestClaim, TestOutcome, TestQueue,
 };
 use haku_storage::MessageStorage;
 use haku_telemetry::redact::ReplyStage;
-use rustls::pki_types::{DnsName, ServerName};
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::PgPool;
 use tokio::{
@@ -26,7 +25,11 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::config::{Config, ConnectionSettings, SendingConfig, SmtpTls};
+use crate::{
+    config::{Config, ConnectionSettings, SendingConfig},
+    external_smtp::{self, SmtpSetupError},
+    submission::SubmissionDelivery,
+};
 
 /// Bound the number of open SMTP exchanges per Worker in addition to the per-Instance limit.
 const CONCURRENT_ATTEMPTS: usize = 16;
@@ -36,14 +39,10 @@ const QUEUE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const RENEW_INTERVAL: Duration = Duration::from_secs(30);
 /// Leave time for the handoff guard and remote I/O to observe a lost claim.
 const CLAIM_SAFETY_MARGIN_SECONDS: u64 = 10;
-const LOCAL_CLAIM_DURATION: Duration =
+pub(crate) const LOCAL_CLAIM_DURATION: Duration =
     Duration::from_secs(CLAIM_SECONDS - CLAIM_SAFETY_MARGIN_SECONDS);
-/// Bound a DNS lookup before starting the SMTP adapter.
-const RESOLVE_TIMEOUT: Duration = Duration::from_secs(30);
 /// A cleanup call is idempotent and can be retried by a later Worker poll.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
-/// Host name used in the SMTP greeting when the deployment has no Worker-specific host name.
-const EHLO_NAME: &str = "worker.haku.invalid";
 /// RFC 9106 recommends a fresh 128-bit random salt per credential.
 const CREDENTIAL_SALT_LENGTH: usize = 16;
 
@@ -52,12 +51,18 @@ pub(crate) struct Worker {
     id: Uuid,
     config: Config,
     storage: MessageStorage,
+    pub(crate) submissions: SubmissionDelivery,
     client: reqwest::Client,
     release_url: reqwest::Url,
 }
 
 impl Worker {
-    pub(crate) fn new(registry: PgPool, id: Uuid, config: Config) -> Result<Arc<Self>> {
+    pub(crate) fn new(
+        registry: PgPool,
+        id: Uuid,
+        config: Config,
+        verifier: haku_jobs::activation::ActivationVerifier,
+    ) -> Result<Arc<Self>> {
         let client = reqwest::Client::builder()
             .timeout(RELEASE_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
@@ -66,11 +71,13 @@ impl Worker {
             .context("cannot initialize the Worker client")?;
         let release_url = config.compute_url.join(RELEASE_TEST_SEND_PATH)?;
         let storage = MessageStorage::new(config.message_directory.join(TEST_SEND_DIRECTORY));
+        let submissions = SubmissionDelivery::new(config.message_directory.clone(), verifier);
         Ok(Arc::new(Self {
             registry,
             id,
             config,
             storage,
+            submissions,
             client,
             release_url,
         }))
@@ -84,15 +91,16 @@ impl Worker {
         TestQueue::new(&self.registry, self.id, self.config.instance_claim_limit)
     }
 
-    pub(crate) async fn run(self: &Arc<Self>) {
+    pub(crate) async fn run(self: &Arc<Self>, wake: &tokio::sync::Notify) {
         let mut tick = tokio::time::interval(QUEUE_POLL_INTERVAL);
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut attempts = JoinSet::new();
         let mut releases = JoinSet::new();
         loop {
             tokio::select! {
-                () = async { tick.tick().await; } => {
+                () = next_poll(&mut tick, wake) => {
                     self.poll(&mut attempts).await;
+                    self.poll_submissions(&mut attempts).await;
                     if releases.is_empty() {
                         let worker = Arc::clone(self);
                         releases.spawn(async move { worker.release_objects().await });
@@ -123,6 +131,41 @@ impl Worker {
             let worker = Arc::clone(self);
             attempts.spawn(async move { worker.attempt(claim, claiming_at).await });
         }
+    }
+
+    async fn poll_submissions(self: &Arc<Self>, attempts: &mut JoinSet<()>) {
+        let queue = self.delivery_queue();
+        while attempts.len() < CONCURRENT_ATTEMPTS {
+            let claiming_at = Instant::now();
+            let claim = match queue.claim().await {
+                Ok(Some(claim)) => claim,
+                Ok(None) => break,
+                Err(error) => {
+                    report_registry_error("job.claim_failed", &error);
+                    break;
+                }
+            };
+            let worker = Arc::clone(self);
+            attempts.spawn(async move {
+                worker
+                    .submissions
+                    .attempt(
+                        &worker.delivery_queue(),
+                        &worker.config.sending,
+                        claim,
+                        claiming_at,
+                    )
+                    .await;
+            });
+        }
+    }
+
+    fn delivery_queue(&self) -> haku_jobs::submission::DeliveryQueue<'_> {
+        haku_jobs::submission::DeliveryQueue::new(
+            &self.registry,
+            self.id,
+            self.config.instance_claim_limit,
+        )
     }
 
     async fn attempt(&self, claim: TestClaim, claiming_at: Instant) {
@@ -201,9 +244,9 @@ impl Worker {
         let adapter = tokio::select! {
             biased;
             () = lease.cancellation.cancelled() => return TestOutcome::Interrupted,
-            result = external_smtp(host, *port, *tls, credentials) => match result {
+            result = external_smtp::connect(host, *port, *tls, credentials) => match result {
                 Ok(adapter) => adapter,
-                Err(outcome) => return outcome,
+                Err(SmtpSetupError(stage, reason)) => return failed(stage, reason),
             },
         };
         self.exchange(queue, claim, &adapter, lease, fingerprint)
@@ -289,6 +332,13 @@ impl Worker {
     }
 }
 
+async fn next_poll(tick: &mut tokio::time::Interval, wake: &tokio::sync::Notify) {
+    tokio::select! {
+        _tick = tick.tick() => {}
+        () = wake.notified() => {}
+    }
+}
+
 async fn checkpoint(queue: &TestQueue<'_>, claim: &TestClaim, outcome: TestOutcome) {
     // A lost checkpoint reply can be retried with the same outcome, never by redelivering.
     for _ in 0..2 {
@@ -354,35 +404,6 @@ async fn fingerprint(
         salt: Uuid::from_bytes(salt).simple().to_string(),
         settings,
     })
-}
-
-async fn external_smtp(
-    host: &str,
-    port: u16,
-    tls: SmtpTls,
-    credentials: SmtpCredentials,
-) -> Result<ExternalSmtp, TestOutcome> {
-    let host = host.strip_suffix('.').unwrap_or(host);
-    let resolve =
-        tokio::time::timeout(RESOLVE_TIMEOUT, tokio::net::lookup_host((host, port))).await;
-    let address = match resolve {
-        Ok(Ok(mut addresses)) => addresses.next(),
-        Ok(Err(_)) => None,
-        Err(_) => return Err(failed(ReplyStage::Connect, "timeout")),
-    }
-    .ok_or_else(|| failed(ReplyStage::Connect, "host_resolution_failed"))?;
-    let endpoint = SmtpEndpoint {
-        address,
-        tls_name: ServerName::try_from(host.to_owned())
-            .map_err(|_error| failed(ReplyStage::Tls, "invalid_tls_name"))?,
-        ehlo_name: DnsName::try_from(EHLO_NAME).expect("Worker EHLO name is a DNS name"),
-    };
-    let mode = match tls {
-        SmtpTls::ImplicitTls => ExternalTls::Implicit,
-        SmtpTls::Starttls => ExternalTls::StartTls,
-    };
-    ExternalSmtp::new(endpoint, mode, credentials)
-        .map_err(|_error| failed(ReplyStage::Tls, "tls_configuration_failed"))
 }
 
 struct Lease {
@@ -451,13 +472,13 @@ fn report_registry_error(event: &'static str, error: &JobRegistryError) {
     tracing::warn!(
         event,
         sqlstate = error.sqlstate().as_deref(),
-        "Test Send registry operation failed"
+        "Job registry operation failed"
     );
 }
 
 fn report_task(result: Result<(), tokio::task::JoinError>) {
     if let Err(_error) = result {
-        tracing::error!(event = "sending.test_task_failed", "Test Send task failed");
+        tracing::error!(event = "job.task_failed", "Job task failed");
     }
 }
 

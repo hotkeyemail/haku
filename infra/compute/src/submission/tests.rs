@@ -530,6 +530,132 @@ async fn lost_commit_reply_reads_the_same_id_before_any_retry() -> Result<()> {
 }
 
 #[tokio::test]
+async fn sweep_recovers_a_committed_submission_and_replays_an_unacknowledged_publish() -> Result<()>
+{
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let compute = &fixture.compute;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let job_id = Uuid::new_v4();
+    let outcome = compute
+        .accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id: job_id.into(),
+                sender: ADDRESS,
+                recipients: &["blind@external.test".parse()?],
+            },
+            MESSAGE,
+            "",
+            NOW,
+        )
+        .await;
+    assert_eq!(outcome, Ok(SubmissionOutcome::Accepted(job_id.into())));
+
+    let mut sqlite = fixture.sqlite().await?;
+    sqlx::query(
+        "CREATE TRIGGER lose_publish_ack BEFORE DELETE ON outbox
+         BEGIN SELECT RAISE(ABORT, 'outbox acknowledgement unavailable'); END",
+    )
+    .execute(&mut sqlite)
+    .await?;
+    let mut listener = sqlx::postgres::PgListener::connect_with(&compute.registry).await?;
+    listener.listen("haku_jobs_queued").await?;
+    compute.sweep_outbox().await?;
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while listener.recv().await?.payload() != fixture.instance.to_string() {}
+        Ok::<(), sqlx::Error>(())
+    })
+    .await??;
+    drop(listener);
+    let version: i64 = sqlx::query_scalar(
+        "SELECT outbox_version FROM jobs WHERE job_id = $1 AND requires_8bit_mime",
+    )
+    .bind(job_id)
+    .fetch_one(&compute.registry)
+    .await?;
+    assert_eq!(fixture.committed().await?, 1);
+
+    // Reproduce Worker completion while Compute still has the Outbox entry.
+    sqlx::query(
+        "WITH finished AS (DELETE FROM jobs WHERE job_id = $1 RETURNING *)
+         INSERT INTO completed_jobs (job_id, instance_id, outbox_version)
+         SELECT job_id, instance_id, outbox_version FROM finished",
+    )
+    .bind(job_id)
+    .execute(&compute.registry)
+    .await?;
+    sqlx::query("DROP TRIGGER lose_publish_ack")
+        .execute(&mut sqlite)
+        .await?;
+    compute.sweep_outbox().await?;
+    let (active, closed): (i64, bool) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM jobs), flagged_at IS NULL
+         FROM instance_outbox_flags WHERE version = $1",
+    )
+    .bind(version)
+    .fetch_one(&compute.registry)
+    .await?;
+    assert_eq!((active, closed), (0, true));
+    let outbox: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox")
+        .fetch_one(&mut sqlite)
+        .await?;
+    assert_eq!(outbox, 0);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn publishing_an_old_version_leaves_a_reopened_flag_set() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let compute = &fixture.compute;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let id = Uuid::new_v4().into();
+    let outcome = compute
+        .accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id,
+                sender: ADDRESS,
+                recipients: &["blind@external.test".parse()?],
+            },
+            MESSAGE,
+            "",
+            NOW,
+        )
+        .await;
+    assert_eq!(outcome, Ok(SubmissionOutcome::Accepted(id)));
+
+    // Reopen the flag after the publisher has read the closed entries and before its clear.
+    sqlx::raw_sql(
+        "CREATE FUNCTION reopen_flag() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             UPDATE instance_outbox_flags SET version = DEFAULT WHERE instance_id = NEW.instance_id;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER reopen_flag AFTER INSERT ON jobs
+         FOR EACH ROW EXECUTE FUNCTION reopen_flag();",
+    )
+    .execute(&compute.registry)
+    .await?;
+    compute.sweep_outbox().await?;
+    let flag_survived: bool = sqlx::query_scalar(
+        "SELECT f.version > j.outbox_version AND f.flagged_at IS NOT NULL
+         FROM instance_outbox_flags f JOIN jobs j USING (instance_id)",
+    )
+    .fetch_one(&compute.registry)
+    .await?;
+    assert!(flag_survived);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn closing_a_flag_while_acceptance_is_in_flight_requires_a_new_version() -> Result<()> {
     let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
         return Ok(());
@@ -553,20 +679,24 @@ async fn closing_a_flag_while_acceptance_is_in_flight_requires_a_new_version() -
         accepted_at: NOW,
     };
     let first_flag = std::sync::OnceLock::new();
-    let options = sqlx::sqlite::SqliteConnectOptions::new()
-        .filename(fixture.directory.path().join(format!("{instance}.sqlite3")));
+    let earlier = NewSubmission {
+        id: Uuid::from_u128(2).into(),
+        ..submission
+    };
     let outcome = compute
         .record_submission(instance, &submission, |flag| {
             let submission = &submission;
             let first_flag = &first_flag;
-            let options = &options;
+            let earlier = &earlier;
             async move {
                 if first_flag.set(flag).is_ok() {
-                    let mut sqlite = SqliteConnection::connect_with(options).await?;
-                    sqlx::query("UPDATE outbox_state SET closed_through = ?")
-                        .bind(flag)
-                        .execute(&mut sqlite)
+                    compute
+                        .databases
+                        .record_submission(instance, earlier, flag, compute.sending_limits)
                         .await?;
+                    compute.sweep_outbox().await.map_err(|error| {
+                        sqlx::Error::Protocol(format!("could not sweep fixture: {error:#}"))
+                    })?;
                 }
                 compute
                     .databases
@@ -576,7 +706,10 @@ async fn closing_a_flag_while_acceptance_is_in_flight_requires_a_new_version() -
         })
         .await;
     assert_eq!(outcome, Ok(SubmissionOutcome::Accepted(submission.id)));
-    assert_eq!(fixture.committed().await?, 1);
+    let queued: Vec<Uuid> = sqlx::query_scalar("SELECT job_id FROM jobs")
+        .fetch_all(&compute.registry)
+        .await?;
+    assert_eq!(queued, [Uuid::from_u128(2)]);
     let mut sqlite = fixture.sqlite().await?;
     let recorded: i64 = sqlx::query_scalar("SELECT flag_version FROM outbox")
         .fetch_one(&mut sqlite)
@@ -693,7 +826,13 @@ impl Fixture {
         let scoped =
             PgPool::connect_with(options.options([("search_path", format!("{schema},public"))]))
                 .await?;
-        for table in ["domains", "sending_activations", "instance_outbox_flags"] {
+        for table in [
+            "domains",
+            "sending_activations",
+            "instance_outbox_flags",
+            "jobs",
+            "completed_jobs",
+        ] {
             sqlx::query(AssertSqlSafe(format!(
                 "CREATE TABLE {table} (LIKE public.{table} INCLUDING ALL)"
             )))
@@ -727,6 +866,7 @@ impl Fixture {
             test_message_storage: MessageStorage::new(directory.path().join("test-sends")),
             max_message_size: haku_contract::DEFAULT_MAX_MESSAGE_SIZE,
             sending_limits,
+            outbox: crate::outbox::OutboxPublisher::default(),
             stand_in_password_hash: String::new(),
             authenticator: haku_auth::Authenticator::with_name_servers(&[])?,
             dkim: crate::dkim::unconfigured(),

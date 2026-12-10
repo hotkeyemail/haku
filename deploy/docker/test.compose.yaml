@@ -4,7 +4,7 @@ networks:
   dkim-dns:
     ipam:
       config:
-        - subnet: 172.31.53.0/24
+        - subnet: ${HAKU_TEST_DNS_SUBNET:-172.31.53.0/24}
 
 services:
   dns-fixture:
@@ -15,7 +15,7 @@ services:
       - ${HAKU_DNS_FIXTURE_DIRECTORY:?set HAKU_DNS_FIXTURE_DIRECTORY}:/fixture:ro
     networks:
       dkim-dns:
-        ipv4_address: 172.31.53.53
+        ipv4_address: ${HAKU_TEST_DNS_ADDRESS:-172.31.53.53}
 
   compute:
     # test.sh starts only some services by name, so the fixture comes up with the one that asks it.
@@ -26,7 +26,7 @@ services:
       - default
       - dkim-dns
     environment:
-      HAKU_DKIM_DNS_SERVER: 172.31.53.53:53
+      HAKU_DKIM_DNS_SERVER: ${HAKU_TEST_DNS_ADDRESS:-172.31.53.53}:53
 
   # Neither SMTP port is published on the host.
   smtp-receiver:

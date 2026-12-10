@@ -12,7 +12,7 @@ pub(crate) async fn refresh(
     Ok(())
 }
 
-fn log_verdict(verdict: &Verdict) {
+pub(crate) fn log_verdict(verdict: &Verdict) {
     if verdict.verification == Verification::Ready {
         log_verified(verdict);
     } else {

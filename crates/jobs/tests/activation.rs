@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use argon2::{Argon2, PasswordHasher};
 use haku_jobs::activation::{
-    ActivationVerifier, LoadedConnection, Readiness, Verdict, Verification, readiness,
+    ActivationVerifier, BatchActivation, LoadedConnection, Readiness, Verdict, Verification,
+    readiness,
 };
 use secrecy::SecretString;
 use serde_json::{Value, json};
@@ -111,6 +112,32 @@ async fn refresh_verifies_a_matching_activation_and_records_its_timestamp() -> R
     // A later refresh of an unchanged generation makes no new verdict but moves verified_at.
     assert_eq!(verifier.refresh().await?, Vec::new());
     assert!(fixture.verified_at().await? > first);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn a_batch_verifies_a_new_generation_using_the_same_cache_as_the_refresh() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    fixture.insert_activation(1, PASSWORD).await?;
+    let mut verifier = fixture.verifier(loaded(PASSWORD));
+    verifier.refresh().await?;
+    fixture.bump_generation(2, "rotated-smtp-password").await?;
+    let (decision, verdict) = verifier.for_batch(DOMAIN, fixture.instance).await?;
+    assert_eq!(
+        decision,
+        BatchActivation::NotReady(Readiness::SecretMismatch)
+    );
+    assert_eq!(
+        verdict,
+        Some(fixture.verdict(2, Verification::SecretMismatch))
+    );
+    assert_eq!(verifier.refresh().await?, Vec::new());
+    assert_eq!(
+        readiness(&fixture.registry, DOMAIN, fixture.instance).await?,
+        Readiness::SecretMismatch
+    );
     fixture.cleanup().await
 }
 

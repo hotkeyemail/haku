@@ -3,12 +3,9 @@
 use sqlx::{Postgres, Row, Transaction, types::Json};
 use uuid::Uuid;
 
-use super::{CLAIM_SECONDS, JobRegistryError, RECOVERY_BATCH, TestClaim, TestQueue};
+use crate::claims::{BUSY_INSTANCE_LIMIT, JobKind, candidate, claim_seconds, reserve};
 
-/// How many busy Instances one claim passes over before leaving the rest to the next poll.
-const BUSY_INSTANCE_LIMIT: usize = 16;
-/// Every Job claim allocator shares this per-Instance advisory lock namespace.
-const INSTANCE_CLAIM_LOCK_NAMESPACE: i64 = 147;
+use super::{JobRegistryError, RECOVERY_BATCH, TestClaim, TestQueue};
 
 impl TestQueue<'_> {
     /// Claims a due Test Send while reserving capacity against the Instance live-claim limit.
@@ -23,7 +20,9 @@ impl TestQueue<'_> {
         // Instances this pass cannot claim from, so a busy one doesn't hold up the others.
         let mut busy = Vec::new();
         while busy.len() < BUSY_INSTANCE_LIMIT {
-            let Some((job, instance)) = self.candidate(&mut tx, &busy).await? else {
+            let Some((job, instance)) =
+                candidate(&mut tx, &busy, self.instance_claim_limit, JobKind::TestSend).await?
+            else {
                 break;
             };
             if let Some(claim) = self.claim_candidate(&mut tx, job, instance).await? {
@@ -35,27 +34,6 @@ impl TestQueue<'_> {
         Ok(None)
     }
 
-    /// The Test Send due first among Instances with capacity, outside the ones to skip.
-    async fn candidate(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        skipped: &[Uuid],
-    ) -> Result<Option<(Uuid, Uuid)>, sqlx::Error> {
-        sqlx::query_as(
-            "SELECT j.job_id, j.instance_id FROM jobs AS j
-             WHERE j.test_id IS NOT NULL AND j.completed_at IS NULL AND j.claimed_by IS NULL
-               AND j.due_at <= clock_timestamp() AND j.expires_at > clock_timestamp()
-               AND j.instance_id <> ALL($2)
-               AND (SELECT count(*) FROM jobs AS live WHERE live.instance_id = j.instance_id
-                     AND live.completed_at IS NULL AND live.claim_expires_at > clock_timestamp()) < $1
-             ORDER BY j.due_at, j.job_id LIMIT 1",
-        )
-        .bind(self.instance_claim_limit)
-        .bind(skipped)
-        .fetch_optional(&mut **tx)
-        .await
-    }
-
     /// Claims the candidate unless another allocator is working on its Instance or Job.
     async fn claim_candidate(
         &self,
@@ -63,26 +41,7 @@ impl TestQueue<'_> {
         job: Uuid,
         instance: Uuid,
     ) -> Result<Option<TestClaim>, sqlx::Error> {
-        // Claim allocators for a given Instance must all use this advisory lock before taking
-        // any Job row lock. Recount after acquiring it, using a fresh read-committed snapshot.
-        let locked: bool = sqlx::query_scalar(
-            "SELECT pg_try_advisory_xact_lock(hashtextextended($1::uuid::text, $2))",
-        )
-        .bind(instance)
-        .bind(INSTANCE_CLAIM_LOCK_NAMESPACE)
-        .fetch_one(&mut **tx)
-        .await?;
-        if !locked {
-            return Ok(None);
-        }
-        let row = sqlx::query(
-            "SELECT job_id FROM jobs WHERE job_id = $1 AND claimed_by IS NULL
-               AND completed_at IS NULL FOR UPDATE SKIP LOCKED",
-        )
-        .bind(job)
-        .fetch_optional(&mut **tx)
-        .await?;
-        if row.is_none() {
+        if !reserve(tx, job, instance).await? {
             return Ok(None);
         }
         match self.allocate(tx, job, instance).await {
@@ -213,8 +172,4 @@ impl TestQueue<'_> {
         .fetch_optional(&mut **tx)
         .await
     }
-}
-
-fn claim_seconds() -> f64 {
-    std::time::Duration::from_secs(CLAIM_SECONDS).as_secs_f64()
 }

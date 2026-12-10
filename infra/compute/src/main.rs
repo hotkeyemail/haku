@@ -7,6 +7,7 @@ mod delivery;
 mod dkim;
 mod imap;
 mod jmap;
+mod outbox;
 mod routing;
 mod submission;
 mod test_send;
@@ -60,6 +61,7 @@ struct Compute {
     test_message_storage: MessageStorage,
     max_message_size: u64,
     sending_limits: haku_storage::SendingLimits,
+    outbox: outbox::OutboxPublisher,
     /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
     stand_in_password_hash: String,
     authenticator: haku_auth::Authenticator,
@@ -95,6 +97,7 @@ async fn main() -> Result<()> {
     }?;
     let compute = Arc::new(Compute {
         sending_limits: config.sending_limits,
+        outbox: outbox::OutboxPublisher::new(config.retry_window_days),
         credential_cache: jmap::CredentialCache::new(&credential_cache_key),
         dkim: dkim::DkimService::new(
             config.key_encryption_key,
@@ -116,6 +119,7 @@ async fn main() -> Result<()> {
             .context("cannot read the system DNS configuration")?,
         jmap_concurrency: jmap::ConcurrencyLimits::new(&jmap::LIMITS),
     });
+    tokio::spawn(outbox::publish(Arc::clone(&compute)));
     let application = router(
         compute,
         config.control_plane_secret,

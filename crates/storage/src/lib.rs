@@ -7,6 +7,7 @@ mod imap_write;
 mod jmap_write;
 mod mailboxes;
 mod message_storage;
+pub mod outbox;
 mod read;
 mod submissions;
 
@@ -230,9 +231,17 @@ impl InstanceDatabases {
         &self,
         instance_id: InstanceId,
     ) -> Result<SqliteConnection, sqlx::Error> {
+        self.open_database(instance_id, true).await
+    }
+
+    async fn open_database(
+        &self,
+        instance_id: InstanceId,
+        create_if_missing: bool,
+    ) -> Result<SqliteConnection, sqlx::Error> {
         let options = SqliteConnectOptions::new()
             .filename(self.directory.join(format!("{instance_id}.sqlite3")))
-            .create_if_missing(true)
+            .create_if_missing(create_if_missing)
             .busy_timeout(SQLITE_BUSY_TIMEOUT);
         let mut connection = SqliteConnection::connect_with(&options).await?;
         let version = sqlx::query_scalar::<_, i32>("PRAGMA user_version")

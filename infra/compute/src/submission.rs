@@ -139,7 +139,7 @@ async fn accept_smtp(
 }
 
 impl Compute {
-    /// Validates and stores a Submission without publishing the delivery Job.
+    /// Validates and stores a Submission, then signals the Outbox publisher.
     pub(crate) async fn accept_submission(
         &self,
         envelope: SubmissionEnvelope<'_>,
@@ -163,6 +163,7 @@ impl Compute {
             .await
             .map_err(|error| storage_refusal(&error))?
         {
+            self.outbox.submission_committed();
             return Ok(SubmissionOutcome::Accepted(id));
         }
         let mail_account = self
@@ -216,11 +217,20 @@ impl Compute {
             has_8bit_body,
             accepted_at: now,
         };
-        self.record_submission(instance_id, &submission, |version| {
-            self.databases
-                .record_submission(instance_id, &submission, version, self.sending_limits)
-        })
-        .await
+        let outcome = self
+            .record_submission(instance_id, &submission, |version| {
+                self.databases.record_submission(
+                    instance_id,
+                    &submission,
+                    version,
+                    self.sending_limits,
+                )
+            })
+            .await?;
+        if matches!(outcome, SubmissionOutcome::Accepted(_)) {
+            self.outbox.submission_committed();
+        }
+        Ok(outcome)
     }
 
     async fn require_sending_activation(

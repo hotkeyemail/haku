@@ -7,6 +7,7 @@ import json
 import ssl
 from functools import partial
 from pathlib import Path
+from uuid import uuid4
 
 FIXTURES = Path("/fixtures")
 PASSWORD = (FIXTURES / "password").read_bytes().strip()
@@ -19,7 +20,7 @@ async def receive(reader, writer, *, mode, tls):
     encrypted = mode == "implicit"
     authenticated = False
     sender = False
-    recipients = 0
+    recipients = []
 
     async def reply(text):
         writer.write(text.encode("ascii") + b"\r\n")
@@ -56,7 +57,7 @@ async def receive(reader, writer, *, mode, tls):
                 rcpt = argument[3:].strip(b"<>").decode("ascii")
                 response = options.get("recipient_replies", {}).get(rcpt, "250 2.1.5 Recipient accepted")
                 if response.startswith("2"):
-                    recipients += 1
+                    recipients.append(rcpt)
                 await reply(response)
             elif command == b"DATA" and recipients:
                 await reply("354 Send the message")
@@ -70,9 +71,12 @@ async def receive(reader, writer, *, mode, tls):
                     return
                 if delay := options.get("final_stall_seconds"):
                     await asyncio.sleep(delay)
-                await reply(options.get("final_reply", "250 2.0.0 Accepted"))
+                final_reply = options.get("final_reply", "250 2.0.0 Accepted")
+                if final_reply.startswith("250"):
+                    record_delivery(recipients, message)
+                await reply(final_reply)
                 sender = False
-                recipients = 0
+                recipients = []
             elif command == b"QUIT":
                 await reply("221 Closing")
                 return
@@ -85,6 +89,16 @@ async def receive(reader, writer, *, mode, tls):
         writer.close()
         with contextlib.suppress(ConnectionError, ssl.SSLError):
             await writer.wait_closed()
+
+
+def record_delivery(recipients, message):
+    path = FIXTURES / f"delivery-{uuid4()}.json"
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps({
+        "recipients": recipients,
+        "message": base64.b64encode(message).decode("ascii"),
+    }), encoding="utf-8")
+    partial.rename(path)
 
 
 async def read_data(reader):
