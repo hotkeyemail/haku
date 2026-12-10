@@ -20,6 +20,8 @@ export const designNav: DesignNavGroup[] = [
       { title: "Brand", to: "/design/brand" },
       { title: "Overview", to: "/design" },
       { title: "Colors", to: "/design/colors" },
+      { title: "Typography", to: "/design/typography" },
+      { title: "Icons", to: "/design/icons" },
     ],
   },
 ];

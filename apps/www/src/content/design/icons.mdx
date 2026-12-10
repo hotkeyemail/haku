@@ -1,0 +1,62 @@
+import {
+  RiAlertLine,
+  RiCheckLine,
+  RiCloseLine,
+  RiGlobalLine,
+  RiInformationLine,
+  RiMailLine,
+} from "@remixicon/react";
+import { Text } from "@haku/ui/components/text";
+
+# Icons
+
+Icons come from Remix Icon, through `@remixicon/react`. Import an icon by name and use it as it is. Do not draw icons by hand.
+
+## Colour
+
+Icons draw in `currentColor`, so they take the colour of the text around them. Place an icon inside a `Text` and choose its tone there, rather than colouring the icon itself.
+
+<div className="flex flex-col gap-4 border bg-card p-4">
+  <Text render={<span />} tone="foreground" className="inline-flex items-center gap-2">
+    <RiMailLine className="size-4" />
+    <Text render={<span />} size="sm">
+      Foreground
+    </Text>
+  </Text>
+  <Text render={<span />} tone="muted" className="inline-flex items-center gap-2">
+    <RiGlobalLine className="size-4" />
+    <Text render={<span />} size="sm">
+      Muted
+    </Text>
+  </Text>
+  <Text render={<span />} tone="success" className="inline-flex items-center gap-2">
+    <RiCheckLine className="size-4" />
+    <Text render={<span />} size="sm">
+      Success
+    </Text>
+  </Text>
+  <Text render={<span />} tone="warning" className="inline-flex items-center gap-2">
+    <RiAlertLine className="size-4" />
+    <Text render={<span />} size="sm">
+      Warning
+    </Text>
+  </Text>
+  <Text render={<span />} tone="destructive" className="inline-flex items-center gap-2">
+    <RiCloseLine className="size-4" />
+    <Text render={<span />} size="sm">
+      Destructive
+    </Text>
+  </Text>
+  <Text render={<span />} tone="info" className="inline-flex items-center gap-2">
+    <RiInformationLine className="size-4" />
+    <Text render={<span />} size="sm">
+      Info
+    </Text>
+  </Text>
+</div>
+
+Icons take the colour of the text around them. A state icon always sits beside a word, so the meaning does not depend on colour.
+
+## Size
+
+An icon beside `sm` text is `size-4`. Choose the size of the text first, then the icon to match it.

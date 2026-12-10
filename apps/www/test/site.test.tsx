@@ -68,7 +68,7 @@ describe("design section", () => {
     const titles = within(sidebar)
       .getAllByRole("link")
       .map((link) => link.textContent);
-    expect(titles.slice(0, 3)).toEqual(["Brand", "Overview", "Colors"]);
+    expect(titles.slice(0, 5)).toEqual(["Brand", "Overview", "Colors", "Typography", "Icons"]);
   });
 
   it.each(designNav.flatMap((group) => group.items))(
@@ -114,5 +114,33 @@ describe("colors page", () => {
     expect(screen.getByRole("link", { name: "#166" }).getAttribute("href")).toBe(
       "https://github.com/hotkeyemail/haku/issues/166",
     );
+  });
+});
+
+describe("typography page", () => {
+  it("shows the five text sizes and every tone of Text", async () => {
+    await renderAt("/design/typography");
+    for (const size of ["xs", "sm", "base", "lg", "2xl"]) {
+      expect(screen.getByText(size, { exact: true })).toBeTruthy();
+    }
+    for (const tone of [
+      "foreground",
+      "muted",
+      "inverse",
+      "success",
+      "warning",
+      "destructive",
+      "info",
+    ]) {
+      expect(screen.getByText(tone, { exact: true })).toBeTruthy();
+    }
+  });
+});
+
+describe("icons page", () => {
+  it("names the icon library and shows icons in the colour of their text", async () => {
+    await renderAt("/design/icons");
+    expect(screen.getByText(/Remix Icon/)).toBeTruthy();
+    expect(screen.getByText(/Icons take the colour of the text around them\./)).toBeTruthy();
   });
 });

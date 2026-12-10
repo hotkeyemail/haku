@@ -14,6 +14,8 @@ import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
 import { Route as DesignBrandRouteImport } from './routes/design/brand'
 import { Route as DesignColorsRouteImport } from './routes/design/colors'
+import { Route as DesignIconsRouteImport } from './routes/design/icons'
+import { Route as DesignTypographyRouteImport } from './routes/design/typography'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,18 +42,32 @@ const DesignColorsRoute = DesignColorsRouteImport.update({
   path: '/colors',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignIconsRoute = DesignIconsRouteImport.update({
+  id: '/icons',
+  path: '/icons',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignTypographyRoute = DesignTypographyRouteImport.update({
+  id: '/typography',
+  path: '/typography',
+  getParentRoute: () => DesignRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
   '/design/brand': typeof DesignBrandRoute
   '/design/colors': typeof DesignColorsRoute
+  '/design/icons': typeof DesignIconsRoute
+  '/design/typography': typeof DesignTypographyRoute
   '/design/': typeof DesignIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/design/brand': typeof DesignBrandRoute
   '/design/colors': typeof DesignColorsRoute
+  '/design/icons': typeof DesignIconsRoute
+  '/design/typography': typeof DesignTypographyRoute
   '/design': typeof DesignIndexRoute
 }
 export interface FileRoutesById {
@@ -60,19 +76,36 @@ export interface FileRoutesById {
   '/design': typeof DesignRouteWithChildren
   '/design/brand': typeof DesignBrandRoute
   '/design/colors': typeof DesignColorsRoute
+  '/design/icons': typeof DesignIconsRoute
+  '/design/typography': typeof DesignTypographyRoute
   '/design/': typeof DesignIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/design' | '/design/brand' | '/design/colors' | '/design/'
+  fullPaths:
+    | '/'
+    | '/design'
+    | '/design/brand'
+    | '/design/colors'
+    | '/design/icons'
+    | '/design/typography'
+    | '/design/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/design/brand' | '/design/colors' | '/design'
+  to:
+    | '/'
+    | '/design/brand'
+    | '/design/colors'
+    | '/design/icons'
+    | '/design/typography'
+    | '/design'
   id:
     | '__root__'
     | '/'
     | '/design'
     | '/design/brand'
     | '/design/colors'
+    | '/design/icons'
+    | '/design/typography'
     | '/design/'
   fileRoutesById: FileRoutesById
 }
@@ -118,18 +151,36 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignColorsRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/icons': {
+      id: '/design/icons'
+      path: '/icons'
+      fullPath: '/design/icons'
+      preLoaderRoute: typeof DesignIconsRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/typography': {
+      id: '/design/typography'
+      path: '/typography'
+      fullPath: '/design/typography'
+      preLoaderRoute: typeof DesignTypographyRouteImport
+      parentRoute: typeof DesignRoute
+    }
   }
 }
 
 interface DesignRouteChildren {
   DesignBrandRoute: typeof DesignBrandRoute
   DesignColorsRoute: typeof DesignColorsRoute
+  DesignIconsRoute: typeof DesignIconsRoute
+  DesignTypographyRoute: typeof DesignTypographyRoute
   DesignIndexRoute: typeof DesignIndexRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
   DesignBrandRoute: DesignBrandRoute,
   DesignColorsRoute: DesignColorsRoute,
+  DesignIconsRoute: DesignIconsRoute,
+  DesignTypographyRoute: DesignTypographyRoute,
   DesignIndexRoute: DesignIndexRoute,
 }
 
