@@ -61,6 +61,8 @@ pub enum SubmissionRejection {
     TooManyRecipients,
     /// The Message exceeded the size limit.
     TooLarge,
+    /// The Message contains a CR not followed by LF or an LF not preceded by CR.
+    BareLineEnding,
     /// A Mail Account or Instance reached its rolling sending limit.
     RateLimit,
     /// The Domain has no Sending Activation.
@@ -96,6 +98,7 @@ impl SubmissionRejection {
             Self::NoRecipients => "no_recipients",
             Self::TooManyRecipients => "too_many_recipients",
             Self::TooLarge => "too_large",
+            Self::BareLineEnding => "bare_line_ending",
             Self::RateLimit => "rate_limit",
             Self::NoActivation => "no_activation",
             Self::NotVerified => "not_verified",

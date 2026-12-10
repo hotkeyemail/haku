@@ -274,6 +274,40 @@ async fn smtp_rejection_logs_use_stable_snake_case_reasons() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_bare_line_ending_is_refused_before_anything_is_stored() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    for source in [
+        &b"From: mail@example.test\r\n\r\nbody\n.\r\nMAIL FROM:<a@b.test>\r\n"[..],
+        &b"From: mail@example.test\nSubject: hi\r\n\r\nbody\r\n"[..],
+        &b"From: mail@example.test\r\n\r\nbody\r.\r\n"[..],
+    ] {
+        let outcome = fixture
+            .compute
+            .accept_submission(
+                SubmissionEnvelope {
+                    instance_id: fixture.instance,
+                    mail_account_id: &account,
+                    id: Uuid::from_u128(1).into(),
+                    sender: ADDRESS,
+                    recipients: &["blind@external.test".parse()?],
+                },
+                source,
+                "",
+                NOW,
+            )
+            .await;
+        assert_eq!(outcome, Err(SubmissionRejection::BareLineEnding));
+    }
+    assert_eq!(fixture.committed().await?, 0);
+    assert!(!fixture.message_directory().exists());
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn readiness_and_message_durability_precede_acceptance() -> Result<()> {
     let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
         return Ok(());

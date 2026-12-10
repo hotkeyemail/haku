@@ -811,6 +811,11 @@ fn map_rejection(reason: SubmissionRejection, max_size: u64) -> CreateError {
             json!({"type":"tooManyRecipients","maxRecipients":MAX_SUBMISSION_RECIPIENTS})
         }
         SubmissionRejection::TooLarge => json!({"type":"tooLarge","maxSize":max_size}),
+        SubmissionRejection::BareLineEnding => {
+            return item_error(&SetError::invalid_email(
+                "the Email contains a bare CR or LF; line endings must be CRLF",
+            ));
+        }
         SubmissionRejection::RateLimit => json!({"type":"rateLimit"}),
         SubmissionRejection::Unavailable => {
             return CreateError::Method(unavailable("prepare_submission"));

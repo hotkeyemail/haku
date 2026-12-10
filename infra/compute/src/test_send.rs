@@ -46,6 +46,8 @@ impl IntoResponse for Refusal {
             Self::Preparation(reason) => (
                 if reason == SubmissionRejection::TooLarge {
                     StatusCode::PAYLOAD_TOO_LARGE
+                } else if reason == SubmissionRejection::BareLineEnding {
+                    StatusCode::UNPROCESSABLE_ENTITY
                 } else {
                     StatusCode::SERVICE_UNAVAILABLE
                 },

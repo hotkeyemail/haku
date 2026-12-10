@@ -154,6 +154,63 @@ async fn each_refused_create_names_its_reason() -> Result<()> {
 }
 
 #[tokio::test]
+async fn an_imported_email_with_a_bare_line_ending_is_refused_and_nothing_is_queued() -> Result<()>
+{
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let mailbox = fixture
+        .compute
+        .databases
+        .mailboxes(fixture.instance, &account)
+        .await?
+        .mailboxes
+        .remove(0)
+        .id;
+    let raw =
+        format!("From: {ADDRESS}\nTo: someone@example.net\n\nbody\n.\nMAIL FROM:<x@y.test>\n");
+    let blob = fixture
+        .compute
+        .message_storage
+        .put(fixture.instance, raw.as_bytes())
+        .await?;
+    fixture
+        .compute
+        .databases
+        .record_upload(
+            fixture.instance,
+            &account,
+            &blob,
+            u64::try_from(raw.len())?,
+            "message/rfc822",
+            crate::delivery::received_at().context("system clock")?,
+        )
+        .await?;
+    let responses = request(
+        &fixture,
+        &account,
+        json!([["Email/import", {"accountId": account.as_str(), "emails": {"i": {
+            "blobId": blob.as_str(), "mailboxIds": {mailbox: true},
+        }}}, "i"]]),
+    )
+    .await?;
+    let email = responses[0][1]["created"]["i"]["id"]
+        .as_str()
+        .with_context(|| format!("not imported: {responses:?}"))?
+        .to_owned();
+
+    let reply = send(&fixture, &account, &email, &["a"]).await?;
+    assert_eq!(reply[0], "EmailSubmission/set", "{reply}");
+    let refusal = &reply[1]["notCreated"]["a"];
+    assert_eq!(refusal["type"], "invalidEmail", "{reply}");
+    assert!(refusal["description"].is_string(), "{reply}");
+    assert_eq!(committed(&fixture, &account).await?, 0);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn a_dependency_failure_before_acceptance_leaves_nothing_behind() -> Result<()> {
     let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
         return Ok(());

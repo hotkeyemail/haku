@@ -29,12 +29,19 @@ impl fmt::Debug for PreparedMessage {
 ///
 /// # Errors
 ///
-/// Returns a refusal unless there is exactly one From field with one matching Mail Account address.
+/// Returns a refusal unless the source has only CRLF line endings and there is exactly one From
+/// field with one matching Mail Account address.
 pub fn prepare_submission(
     mail_account: &EmailAddress,
     source: &[u8],
     trace_headers: &[u8],
 ) -> Result<PreparedMessage, SubmissionRejection> {
+    // A bare CR or LF could end DATA early at a lenient receiver (SMTP smuggling), so the
+    // source is refused rather than normalized. This runs before trace headers or a DKIM
+    // signature exist, on exactly the bytes the sender supplied.
+    if has_bare_line_ending(source) {
+        return Err(SubmissionRejection::BareLineEnding);
+    }
     let message = MessageParser::new()
         .parse_headers(source)
         .ok_or(SubmissionRejection::ForbiddenFrom)?;
@@ -73,4 +80,18 @@ pub fn ensure_final_crlf(bytes: &mut Vec<u8>) {
     if !bytes.ends_with(b"\r\n") {
         bytes.extend_from_slice(b"\r\n");
     }
+}
+
+/// Whether the bytes hold a CR not followed by LF or an LF not preceded by CR.
+#[must_use]
+pub fn has_bare_line_ending(bytes: &[u8]) -> bool {
+    let mut previous_cr = false;
+    for &byte in bytes {
+        match (previous_cr, byte) {
+            (true, b'\n') => previous_cr = false,
+            (true, _) | (false, b'\n') => return true,
+            (false, byte) => previous_cr = byte == b'\r',
+        }
+    }
+    previous_cr
 }

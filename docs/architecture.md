@@ -202,6 +202,8 @@ The [Milestone 3 design](https://github.com/hotkeyemail/haku/milestone/3) uses o
 
 Every prepared outbound Message ends in CRLF. Compute appends the CRLF when the source lacks one, before DKIM signing, calculating length, charging quota or storing the Message Object. The delivery path preserves the prepared bytes after the receiver undoes SMTP dot-stuffing. [RFC 5321 §4.1.1.4](https://www.rfc-editor.org/rfc/rfc5321.html#section-4.1.1.4)
 
+A source Message with a CR not followed by LF, or an LF not preceded by CR, is refused anywhere in its headers or body, never normalized: a receiver that accepts bare line endings could end `DATA` early and read the rest as new commands (SMTP smuggling). Compute checks the source before adding trace headers or a signature, and before storing the Message, charging quota or writing an Outbox entry. SMTP Submission answers `550 5.6.0` and `EmailSubmission/set` returns `invalidEmail`. [RFC 5321 §2.3.8](https://www.rfc-editor.org/rfc/rfc5321.html#section-2.3.8)
+
 ### Submission validation and replies
 
 For SMTP, validate the envelope sender at `MAIL FROM` and each recipient at `RCPT TO`. Check the Message's `From` after `DATA`. Require the envelope sender and the single `From` address to match the authenticated Mail Account. The SMTP client can continue with the recipients accepted at `RCPT TO`.
@@ -217,6 +219,7 @@ A recipient written with an address literal (`user@[192.0.2.1]`) is invalid. Ded
 | No accepted recipients | `503` at `DATA` | `noRecipients` for an empty envelope |
 | More than 100 distinct recipients | `452` for each excess recipient | `tooManyRecipients` with `maxRecipients` |
 | Message exceeds the size limit | `552` | `tooLarge` with `maxSize` |
+| Bare CR or LF in the Message | `550 5.6.0` | `invalidEmail` with a description |
 | Rolling sending limit reached | `451` | `rateLimit` |
 | Domain sending setup is incomplete | `451` with the reason | `forbiddenToSend` with the reason |
 | Dependency fails before acceptance | `451` | `serverUnavailable` if the method made no changes |

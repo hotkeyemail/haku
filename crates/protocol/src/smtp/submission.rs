@@ -152,6 +152,7 @@ pub(super) const fn rejection_reply(reason: SubmissionRejection) -> &'static str
         SubmissionRejection::NoRecipients => "503 5.5.1 No accepted recipients",
         SubmissionRejection::TooManyRecipients => "452 4.5.3 Too many recipients",
         SubmissionRejection::TooLarge => "552 5.3.4 Message exceeds the size limit",
+        SubmissionRejection::BareLineEnding => "550 5.6.0 Message contains a bare CR or LF",
         SubmissionRejection::RateLimit => "451 4.7.0 Rolling sending limit reached",
         SubmissionRejection::NoActivation => "451 4.7.0 Domain sending unavailable (no_activation)",
         SubmissionRejection::NotVerified => "451 4.7.0 Domain sending unavailable (not_verified)",
