@@ -41,6 +41,8 @@ Once a workspace exists, its manifest is the source of truth for versions. This 
 | Management API | Effect HttpApi (`effect/http-api`) | Decided |
 | UI | React | Candidate |
 | Routing and application framework | TanStack Start | Candidate |
+| Website framework | TanStack Start, prerendered to static output in `apps/www` | Candidate; the site is built as static HTML, so hosting can be chosen later |
+| Website pages | MDX through `@mdx-js/rollup`, as a Vite plugin; each `.mdx` page is a route component | Candidate |
 | Server state | TanStack Query | Candidate |
 | UI primitives | Base UI | Candidate |
 | Styling | Tailwind CSS | Candidate |
@@ -61,7 +63,7 @@ Once a workspace exists, its manifest is the source of truth for versions. This 
 | Formatting | oxfmt | Direction |
 | Linting | oxlint with type-aware rules, and `@effect/tsgo` | Direction |
 | Class linting | `eslint-plugin-better-tailwindcss` 4.12.0 (exact), loaded by oxlint 1.96.0 as a JS plugin | Candidate; oxlint's `jsPlugins` support is alpha and not subject to semver, so plugin and oxlint are upgraded together ([research](research/tailwind-design-lint.md)) |
-| UI tests | Vitest 5.1.2, `@testing-library/react` 16.3.3 with `@testing-library/dom` 10.4.2, and jsdom 31.0.1, in `packages/ui` | Candidate; they check `Text` and run the lint over fixtures |
+| UI tests | Vitest 5.1.2, `@testing-library/react` 16.3.3 with `@testing-library/dom` 10.4.2, and jsdom 31.0.1, in `packages/ui` and `apps/www` | Candidate; they check `Text` and run the lint over fixtures |
 
 Constraints:
 
