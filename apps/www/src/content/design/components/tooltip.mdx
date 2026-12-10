@@ -1,0 +1,23 @@
+import { Demo } from "../../../design/demo";
+import { TooltipIconButton } from "../../../demos/tooltip/icon-button";
+import tooltipIconButtonSource from "../../../demos/tooltip/icon-button.tsx?raw";
+
+# Tooltip
+
+Name an icon-only control, or add a short hint on hover or focus.
+
+## When to use
+
+- On an icon-only button, to say what it does in words. The button still needs its `aria-label`.
+- For a short hint of a few words, such as the name of a shortcut.
+
+## When not to use
+
+- Not for information the reader needs in order to use the page. Put it on the page.
+- Not in place of a name. A tooltip appears only on hover or focus, so it cannot name a control on its own.
+
+## Icon button
+
+<Demo label="On an icon button" source={tooltipIconButtonSource}>
+  <TooltipIconButton />
+</Demo>

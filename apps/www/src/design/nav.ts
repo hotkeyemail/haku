@@ -30,7 +30,12 @@ export const designNav: DesignNavGroup[] = [
       { title: "StatusGlyph", to: "/design/components/status-glyph" },
       { title: "StatusMark", to: "/design/components/status-mark" },
       { title: "Steps", to: "/design/components/steps" },
+      { title: "Switch", to: "/design/components/switch" },
+      { title: "Table", to: "/design/components/table" },
+      { title: "Tabs", to: "/design/components/tabs" },
       { title: "Text", to: "/design/components/text" },
+      { title: "Textarea", to: "/design/components/textarea" },
+      { title: "Tooltip", to: "/design/components/tooltip" },
     ],
   },
 ];

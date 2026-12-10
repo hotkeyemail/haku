@@ -21,7 +21,12 @@ import { Route as DesignComponentsStatusRouteImport } from './routes/design/comp
 import { Route as DesignComponentsStatusGlyphRouteImport } from './routes/design/components/status-glyph'
 import { Route as DesignComponentsStatusMarkRouteImport } from './routes/design/components/status-mark'
 import { Route as DesignComponentsStepsRouteImport } from './routes/design/components/steps'
+import { Route as DesignComponentsSwitchRouteImport } from './routes/design/components/switch'
+import { Route as DesignComponentsTableRouteImport } from './routes/design/components/table'
+import { Route as DesignComponentsTabsRouteImport } from './routes/design/components/tabs'
 import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
+import { Route as DesignComponentsTextareaRouteImport } from './routes/design/components/textarea'
+import { Route as DesignComponentsTooltipRouteImport } from './routes/design/components/tooltip'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -88,9 +93,35 @@ const DesignComponentsStepsRoute = DesignComponentsStepsRouteImport.update({
   path: '/components/steps',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsSwitchRoute = DesignComponentsSwitchRouteImport.update({
+  id: '/components/switch',
+  path: '/components/switch',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsTableRoute = DesignComponentsTableRouteImport.update({
+  id: '/components/table',
+  path: '/components/table',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsTabsRoute = DesignComponentsTabsRouteImport.update({
+  id: '/components/tabs',
+  path: '/components/tabs',
+  getParentRoute: () => DesignRoute,
+} as any)
 const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
   id: '/components/text',
   path: '/components/text',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsTextareaRoute =
+  DesignComponentsTextareaRouteImport.update({
+    id: '/components/textarea',
+    path: '/components/textarea',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsTooltipRoute = DesignComponentsTooltipRouteImport.update({
+  id: '/components/tooltip',
+  path: '/components/tooltip',
   getParentRoute: () => DesignRoute,
 } as any)
 
@@ -107,7 +138,12 @@ export interface FileRoutesByFullPath {
   '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
   '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
   '/design/components/steps': typeof DesignComponentsStepsRoute
+  '/design/components/switch': typeof DesignComponentsSwitchRoute
+  '/design/components/table': typeof DesignComponentsTableRoute
+  '/design/components/tabs': typeof DesignComponentsTabsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/components/textarea': typeof DesignComponentsTextareaRoute
+  '/design/components/tooltip': typeof DesignComponentsTooltipRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -121,7 +157,12 @@ export interface FileRoutesByTo {
   '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
   '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
   '/design/components/steps': typeof DesignComponentsStepsRoute
+  '/design/components/switch': typeof DesignComponentsSwitchRoute
+  '/design/components/table': typeof DesignComponentsTableRoute
+  '/design/components/tabs': typeof DesignComponentsTabsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/components/textarea': typeof DesignComponentsTextareaRoute
+  '/design/components/tooltip': typeof DesignComponentsTooltipRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -137,7 +178,12 @@ export interface FileRoutesById {
   '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
   '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
   '/design/components/steps': typeof DesignComponentsStepsRoute
+  '/design/components/switch': typeof DesignComponentsSwitchRoute
+  '/design/components/table': typeof DesignComponentsTableRoute
+  '/design/components/tabs': typeof DesignComponentsTabsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/components/textarea': typeof DesignComponentsTextareaRoute
+  '/design/components/tooltip': typeof DesignComponentsTooltipRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -154,7 +200,12 @@ export interface FileRouteTypes {
     | '/design/components/status-glyph'
     | '/design/components/status-mark'
     | '/design/components/steps'
+    | '/design/components/switch'
+    | '/design/components/table'
+    | '/design/components/tabs'
     | '/design/components/text'
+    | '/design/components/textarea'
+    | '/design/components/tooltip'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -168,7 +219,12 @@ export interface FileRouteTypes {
     | '/design/components/status-glyph'
     | '/design/components/status-mark'
     | '/design/components/steps'
+    | '/design/components/switch'
+    | '/design/components/table'
+    | '/design/components/tabs'
     | '/design/components/text'
+    | '/design/components/textarea'
+    | '/design/components/tooltip'
   id:
     | '__root__'
     | '/'
@@ -183,7 +239,12 @@ export interface FileRouteTypes {
     | '/design/components/status-glyph'
     | '/design/components/status-mark'
     | '/design/components/steps'
+    | '/design/components/switch'
+    | '/design/components/table'
+    | '/design/components/tabs'
     | '/design/components/text'
+    | '/design/components/textarea'
+    | '/design/components/tooltip'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -277,11 +338,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignComponentsStepsRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/switch': {
+      id: '/design/components/switch'
+      path: '/components/switch'
+      fullPath: '/design/components/switch'
+      preLoaderRoute: typeof DesignComponentsSwitchRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/table': {
+      id: '/design/components/table'
+      path: '/components/table'
+      fullPath: '/design/components/table'
+      preLoaderRoute: typeof DesignComponentsTableRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/tabs': {
+      id: '/design/components/tabs'
+      path: '/components/tabs'
+      fullPath: '/design/components/tabs'
+      preLoaderRoute: typeof DesignComponentsTabsRouteImport
+      parentRoute: typeof DesignRoute
+    }
     '/design/components/text': {
       id: '/design/components/text'
       path: '/components/text'
       fullPath: '/design/components/text'
       preLoaderRoute: typeof DesignComponentsTextRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/textarea': {
+      id: '/design/components/textarea'
+      path: '/components/textarea'
+      fullPath: '/design/components/textarea'
+      preLoaderRoute: typeof DesignComponentsTextareaRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/tooltip': {
+      id: '/design/components/tooltip'
+      path: '/components/tooltip'
+      fullPath: '/design/components/tooltip'
+      preLoaderRoute: typeof DesignComponentsTooltipRouteImport
       parentRoute: typeof DesignRoute
     }
   }
@@ -298,7 +394,12 @@ interface DesignRouteChildren {
   DesignComponentsStatusGlyphRoute: typeof DesignComponentsStatusGlyphRoute
   DesignComponentsStatusMarkRoute: typeof DesignComponentsStatusMarkRoute
   DesignComponentsStepsRoute: typeof DesignComponentsStepsRoute
+  DesignComponentsSwitchRoute: typeof DesignComponentsSwitchRoute
+  DesignComponentsTableRoute: typeof DesignComponentsTableRoute
+  DesignComponentsTabsRoute: typeof DesignComponentsTabsRoute
   DesignComponentsTextRoute: typeof DesignComponentsTextRoute
+  DesignComponentsTextareaRoute: typeof DesignComponentsTextareaRoute
+  DesignComponentsTooltipRoute: typeof DesignComponentsTooltipRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
@@ -312,7 +413,12 @@ const DesignRouteChildren: DesignRouteChildren = {
   DesignComponentsStatusGlyphRoute: DesignComponentsStatusGlyphRoute,
   DesignComponentsStatusMarkRoute: DesignComponentsStatusMarkRoute,
   DesignComponentsStepsRoute: DesignComponentsStepsRoute,
+  DesignComponentsSwitchRoute: DesignComponentsSwitchRoute,
+  DesignComponentsTableRoute: DesignComponentsTableRoute,
+  DesignComponentsTabsRoute: DesignComponentsTabsRoute,
   DesignComponentsTextRoute: DesignComponentsTextRoute,
+  DesignComponentsTextareaRoute: DesignComponentsTextareaRoute,
+  DesignComponentsTooltipRoute: DesignComponentsTooltipRoute,
 }
 
 const DesignRouteWithChildren =
