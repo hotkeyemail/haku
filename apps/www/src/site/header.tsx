@@ -4,18 +4,21 @@ import { Button } from "@haku/ui/components/button";
 import { Logo } from "@haku/ui/components/logo";
 import { Text } from "@haku/ui/components/text";
 
+import { LogoMenu } from "./logo-menu";
 import { useTheme } from "./theme";
 
 /** The site header on every page: the lockup, linking home, and the theme toggle. */
 export function SiteHeader() {
   return (
     <header className="flex h-14 items-center justify-between gap-4 border-b border-border px-4">
-      <Text render={<Link to="/" />} tone="foreground" className="inline-flex items-center gap-2">
-        <Logo className="size-6" />
-        <Text render={<span />} size="lg" tone="foreground" className="font-bold">
-          haku.
+      <LogoMenu>
+        <Text render={<Link to="/" />} tone="foreground" className="inline-flex items-center gap-2">
+          <Logo className="size-6" />
+          <Text render={<span />} size="lg" tone="foreground" className="font-bold">
+            haku.
+          </Text>
         </Text>
-      </Text>
+      </LogoMenu>
       <ThemeToggle />
     </header>
   );
