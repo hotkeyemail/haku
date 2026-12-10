@@ -306,7 +306,13 @@ fn lost_stage(crossed_handoff: bool, claim: &DeliveryClaim, outcome: &AttemptOut
         .find(|diagnostic| {
             matches!(
                 diagnostic.reason.as_deref(),
-                Some("cancelled" | "claim_lost" | "handoff_denied")
+                Some(
+                    "cancelled"
+                        | "claim_lost"
+                        | "handoff_denied"
+                        | "domain_ownership_changed"
+                        | "registry_unavailable"
+                )
             )
         })
         .or_else(|| diagnostics.first())
