@@ -13,6 +13,20 @@ afterEach(cleanup);
 // jsdom does not implement scrolling, and the router scrolls on every navigation.
 window.scrollTo = () => undefined;
 
+// jsdom has no media queries. Components that move ask whether the user prefers reduced motion,
+// and the answer is "no" here.
+window.matchMedia ??= (query: string) =>
+  ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }) as MediaQueryList;
+
 /** Loads `path` in the real router and renders the site at it, as the browser would. */
 async function renderAt(path: string) {
   const router = getRouter();
@@ -64,13 +78,9 @@ const waitingForPage = [
   "scroll-area",
   "segmented-control",
   "select",
-  "separator",
   "sheet",
   "sidebar",
-  "skeleton",
   "sonner",
-  "sparkline",
-  "spinner",
   "status",
   "status-glyph",
   "status-mark",
@@ -81,6 +91,20 @@ const waitingForPage = [
   "textarea",
   "tooltip",
 ];
+
+/** The module names of the component pages, in sidebar order, as the nav config lists them. */
+const componentPages = designNav
+  .filter((group) => group.title === "Components")
+  .flatMap((group) => group.items)
+  .map((item) => item.to.replace("/design/components/", ""));
+
+/** A component page's title, as the sidebar names it. */
+function titleOf(component: string) {
+  const item = designNav
+    .flatMap((group) => group.items)
+    .find((entry) => entry.to === `/design/components/${component}`);
+  return item!.title;
+}
 
 /** Every demo module of a component, grouped in a folder named after it. */
 const demosDir = resolve(here, "../src/demos");
@@ -142,20 +166,25 @@ describe("design section", () => {
     );
   });
 
-  it("lists the component pages alphabetically and marks the current one", async () => {
+  it("lists the component pages in the sidebar and marks the current one", async () => {
     await renderAt("/design/components/text");
     const nav = screen.getByRole("navigation", { name: "Design guidelines" });
     const componentLinks = within(nav)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"))
       .filter((href) => href?.startsWith("/design/components/"));
-    expect(componentLinks).toEqual(["/design/components/button", "/design/components/text"]);
+    expect(componentLinks).toEqual(componentPages.map((name) => `/design/components/${name}`));
     expect(within(nav).getByRole("link", { name: "Text" }).getAttribute("aria-current")).toBe(
       "page",
     );
     expect(within(nav).getByRole("link", { name: "Button" }).getAttribute("aria-current")).toBe(
       null,
     );
+  });
+
+  it("keeps the component pages in alphabetical order", () => {
+    const titles = componentPages.map(titleOf);
+    expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b)));
   });
 
   it.each(designNav.flatMap((group) => group.items))(
@@ -170,19 +199,17 @@ describe("design section", () => {
 });
 
 describe("component pages", () => {
-  it.each(["button", "text"])(
+  it.each(componentPages)(
     "shows usage notes and live demos on /design/components/%s",
     async (component) => {
       await renderAt(`/design/components/${component}`);
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-        component[0]!.toUpperCase() + component.slice(1),
-      );
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(titleOf(component));
       expect(screen.getByText("When to use")).toBeTruthy();
     },
   );
 
   it.each(
-    ["button", "text"].flatMap((component) =>
+    componentPages.flatMap((component) =>
       demoFiles(component).map(({ file, source }) => ({ component, file, source })),
     ),
   )(

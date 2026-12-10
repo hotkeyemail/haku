@@ -22,6 +22,10 @@ export const designNav: DesignNavGroup[] = [
     title: "Components",
     items: [
       { title: "Button", to: "/design/components/button" },
+      { title: "Separator", to: "/design/components/separator" },
+      { title: "Skeleton", to: "/design/components/skeleton" },
+      { title: "Sparkline", to: "/design/components/sparkline" },
+      { title: "Spinner", to: "/design/components/spinner" },
       { title: "Text", to: "/design/components/text" },
     ],
   },

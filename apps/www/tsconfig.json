@@ -10,6 +10,9 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noEmit": true,
+    "paths": {
+      "@haku/ui/*": ["../../packages/ui/src/*"]
+    },
     "types": ["vite/client"]
   },
   "include": ["src", "test", "vite.config.ts", "vitest.config.ts"],

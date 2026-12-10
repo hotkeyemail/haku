@@ -13,6 +13,10 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
 import { Route as DesignComponentsButtonRouteImport } from './routes/design/components/button'
+import { Route as DesignComponentsSeparatorRouteImport } from './routes/design/components/separator'
+import { Route as DesignComponentsSkeletonRouteImport } from './routes/design/components/skeleton'
+import { Route as DesignComponentsSparklineRouteImport } from './routes/design/components/sparkline'
+import { Route as DesignComponentsSpinnerRouteImport } from './routes/design/components/spinner'
 import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
 
 const IndexRoute = IndexRouteImport.update({
@@ -35,6 +39,29 @@ const DesignComponentsButtonRoute = DesignComponentsButtonRouteImport.update({
   path: '/components/button',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsSeparatorRoute =
+  DesignComponentsSeparatorRouteImport.update({
+    id: '/components/separator',
+    path: '/components/separator',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsSkeletonRoute =
+  DesignComponentsSkeletonRouteImport.update({
+    id: '/components/skeleton',
+    path: '/components/skeleton',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsSparklineRoute =
+  DesignComponentsSparklineRouteImport.update({
+    id: '/components/sparkline',
+    path: '/components/sparkline',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsSpinnerRoute = DesignComponentsSpinnerRouteImport.update({
+  id: '/components/spinner',
+  path: '/components/spinner',
+  getParentRoute: () => DesignRoute,
+} as any)
 const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
   id: '/components/text',
   path: '/components/text',
@@ -46,12 +73,20 @@ export interface FileRoutesByFullPath {
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/separator': typeof DesignComponentsSeparatorRoute
+  '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
+  '/design/components/sparkline': typeof DesignComponentsSparklineRoute
+  '/design/components/spinner': typeof DesignComponentsSpinnerRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/design': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/separator': typeof DesignComponentsSeparatorRoute
+  '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
+  '/design/components/sparkline': typeof DesignComponentsSparklineRoute
+  '/design/components/spinner': typeof DesignComponentsSpinnerRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesById {
@@ -60,6 +95,10 @@ export interface FileRoutesById {
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/separator': typeof DesignComponentsSeparatorRoute
+  '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
+  '/design/components/sparkline': typeof DesignComponentsSparklineRoute
+  '/design/components/spinner': typeof DesignComponentsSpinnerRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRouteTypes {
@@ -69,15 +108,31 @@ export interface FileRouteTypes {
     | '/design'
     | '/design/'
     | '/design/components/button'
+    | '/design/components/separator'
+    | '/design/components/skeleton'
+    | '/design/components/sparkline'
+    | '/design/components/spinner'
     | '/design/components/text'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/design' | '/design/components/button' | '/design/components/text'
+  to:
+    | '/'
+    | '/design'
+    | '/design/components/button'
+    | '/design/components/separator'
+    | '/design/components/skeleton'
+    | '/design/components/sparkline'
+    | '/design/components/spinner'
+    | '/design/components/text'
   id:
     | '__root__'
     | '/'
     | '/design'
     | '/design/'
     | '/design/components/button'
+    | '/design/components/separator'
+    | '/design/components/skeleton'
+    | '/design/components/sparkline'
+    | '/design/components/spinner'
     | '/design/components/text'
   fileRoutesById: FileRoutesById
 }
@@ -116,6 +171,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignComponentsButtonRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/separator': {
+      id: '/design/components/separator'
+      path: '/components/separator'
+      fullPath: '/design/components/separator'
+      preLoaderRoute: typeof DesignComponentsSeparatorRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/skeleton': {
+      id: '/design/components/skeleton'
+      path: '/components/skeleton'
+      fullPath: '/design/components/skeleton'
+      preLoaderRoute: typeof DesignComponentsSkeletonRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/sparkline': {
+      id: '/design/components/sparkline'
+      path: '/components/sparkline'
+      fullPath: '/design/components/sparkline'
+      preLoaderRoute: typeof DesignComponentsSparklineRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/spinner': {
+      id: '/design/components/spinner'
+      path: '/components/spinner'
+      fullPath: '/design/components/spinner'
+      preLoaderRoute: typeof DesignComponentsSpinnerRouteImport
+      parentRoute: typeof DesignRoute
+    }
     '/design/components/text': {
       id: '/design/components/text'
       path: '/components/text'
@@ -129,12 +212,20 @@ declare module '@tanstack/react-router' {
 interface DesignRouteChildren {
   DesignIndexRoute: typeof DesignIndexRoute
   DesignComponentsButtonRoute: typeof DesignComponentsButtonRoute
+  DesignComponentsSeparatorRoute: typeof DesignComponentsSeparatorRoute
+  DesignComponentsSkeletonRoute: typeof DesignComponentsSkeletonRoute
+  DesignComponentsSparklineRoute: typeof DesignComponentsSparklineRoute
+  DesignComponentsSpinnerRoute: typeof DesignComponentsSpinnerRoute
   DesignComponentsTextRoute: typeof DesignComponentsTextRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
   DesignIndexRoute: DesignIndexRoute,
   DesignComponentsButtonRoute: DesignComponentsButtonRoute,
+  DesignComponentsSeparatorRoute: DesignComponentsSeparatorRoute,
+  DesignComponentsSkeletonRoute: DesignComponentsSkeletonRoute,
+  DesignComponentsSparklineRoute: DesignComponentsSparklineRoute,
+  DesignComponentsSpinnerRoute: DesignComponentsSpinnerRoute,
   DesignComponentsTextRoute: DesignComponentsTextRoute,
 }
 
