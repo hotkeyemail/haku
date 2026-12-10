@@ -1,0 +1,39 @@
+import { Button } from "@haku/ui/components/button";
+import { Logo } from "@haku/ui/components/logo";
+import { Text } from "@haku/ui/components/text";
+
+# Brand
+
+The mark is drawn in the current text colour, so it takes the colour of the text around it in either theme. Use the lockup, the mark beside the `haku.` wordmark in CommitMono bold, the way the site header does.
+
+## The mark
+
+<div className="flex items-center justify-center border bg-card p-12">
+  <Logo className="size-16" label="Haku mark" />
+</div>
+
+## Lockup
+
+<div className="flex items-center gap-2 border bg-card p-8">
+  <Logo className="size-6" />
+  <Text render={<span />} size="lg" tone="foreground" className="font-bold">
+    haku.
+  </Text>
+</div>
+
+## Download
+
+The mark is available as an SVG file.
+
+<Button
+  variant="outline"
+  render={
+    <a href="/brand/logo.svg" download>
+      Download logo.svg
+    </a>
+  }
+/>
+
+## Clear space and minimum size
+
+Clear space and minimum size are not yet decided. The rules are tracked in [#175](https://github.com/hotkeyemail/haku/issues/175). Until they are, do not set either by eye.

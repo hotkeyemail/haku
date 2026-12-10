@@ -12,6 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
+import { Route as DesignBrandRouteImport } from './routes/design/brand'
+import { Route as DesignColorsRouteImport } from './routes/design/colors'
+import { Route as DesignGlowRouteImport } from './routes/design/glow'
+import { Route as DesignIconsRouteImport } from './routes/design/icons'
+import { Route as DesignSpacingRouteImport } from './routes/design/spacing'
+import { Route as DesignTypographyRouteImport } from './routes/design/typography'
+import { Route as DesignWordsRouteImport } from './routes/design/words'
 import { Route as DesignComponentsAlertRouteImport } from './routes/design/components/alert'
 import { Route as DesignComponentsAlertDialogRouteImport } from './routes/design/components/alert-dialog'
 import { Route as DesignComponentsBadgeRouteImport } from './routes/design/components/badge'
@@ -44,6 +51,41 @@ const DesignRoute = DesignRouteImport.update({
 const DesignIndexRoute = DesignIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignBrandRoute = DesignBrandRouteImport.update({
+  id: '/brand',
+  path: '/brand',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignColorsRoute = DesignColorsRouteImport.update({
+  id: '/colors',
+  path: '/colors',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignGlowRoute = DesignGlowRouteImport.update({
+  id: '/glow',
+  path: '/glow',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignIconsRoute = DesignIconsRouteImport.update({
+  id: '/icons',
+  path: '/icons',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignSpacingRoute = DesignSpacingRouteImport.update({
+  id: '/spacing',
+  path: '/spacing',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignTypographyRoute = DesignTypographyRouteImport.update({
+  id: '/typography',
+  path: '/typography',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignWordsRoute = DesignWordsRouteImport.update({
+  id: '/words',
+  path: '/words',
   getParentRoute: () => DesignRoute,
 } as any)
 const DesignComponentsAlertRoute = DesignComponentsAlertRouteImport.update({
@@ -149,6 +191,13 @@ const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
+  '/design/brand': typeof DesignBrandRoute
+  '/design/colors': typeof DesignColorsRoute
+  '/design/glow': typeof DesignGlowRoute
+  '/design/icons': typeof DesignIconsRoute
+  '/design/spacing': typeof DesignSpacingRoute
+  '/design/typography': typeof DesignTypographyRoute
+  '/design/words': typeof DesignWordsRoute
   '/design/': typeof DesignIndexRoute
   '/design/components/alert': typeof DesignComponentsAlertRoute
   '/design/components/alert-dialog': typeof DesignComponentsAlertDialogRoute
@@ -171,6 +220,13 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/design/brand': typeof DesignBrandRoute
+  '/design/colors': typeof DesignColorsRoute
+  '/design/glow': typeof DesignGlowRoute
+  '/design/icons': typeof DesignIconsRoute
+  '/design/spacing': typeof DesignSpacingRoute
+  '/design/typography': typeof DesignTypographyRoute
+  '/design/words': typeof DesignWordsRoute
   '/design': typeof DesignIndexRoute
   '/design/components/alert': typeof DesignComponentsAlertRoute
   '/design/components/alert-dialog': typeof DesignComponentsAlertDialogRoute
@@ -195,6 +251,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
+  '/design/brand': typeof DesignBrandRoute
+  '/design/colors': typeof DesignColorsRoute
+  '/design/glow': typeof DesignGlowRoute
+  '/design/icons': typeof DesignIconsRoute
+  '/design/spacing': typeof DesignSpacingRoute
+  '/design/typography': typeof DesignTypographyRoute
+  '/design/words': typeof DesignWordsRoute
   '/design/': typeof DesignIndexRoute
   '/design/components/alert': typeof DesignComponentsAlertRoute
   '/design/components/alert-dialog': typeof DesignComponentsAlertDialogRoute
@@ -220,6 +283,13 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/design'
+    | '/design/brand'
+    | '/design/colors'
+    | '/design/glow'
+    | '/design/icons'
+    | '/design/spacing'
+    | '/design/typography'
+    | '/design/words'
     | '/design/'
     | '/design/components/alert'
     | '/design/components/alert-dialog'
@@ -242,6 +312,13 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/design/brand'
+    | '/design/colors'
+    | '/design/glow'
+    | '/design/icons'
+    | '/design/spacing'
+    | '/design/typography'
+    | '/design/words'
     | '/design'
     | '/design/components/alert'
     | '/design/components/alert-dialog'
@@ -265,6 +342,13 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/design'
+    | '/design/brand'
+    | '/design/colors'
+    | '/design/glow'
+    | '/design/icons'
+    | '/design/spacing'
+    | '/design/typography'
+    | '/design/words'
     | '/design/'
     | '/design/components/alert'
     | '/design/components/alert-dialog'
@@ -312,6 +396,55 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/design/'
       preLoaderRoute: typeof DesignIndexRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/brand': {
+      id: '/design/brand'
+      path: '/brand'
+      fullPath: '/design/brand'
+      preLoaderRoute: typeof DesignBrandRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/colors': {
+      id: '/design/colors'
+      path: '/colors'
+      fullPath: '/design/colors'
+      preLoaderRoute: typeof DesignColorsRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/glow': {
+      id: '/design/glow'
+      path: '/glow'
+      fullPath: '/design/glow'
+      preLoaderRoute: typeof DesignGlowRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/icons': {
+      id: '/design/icons'
+      path: '/icons'
+      fullPath: '/design/icons'
+      preLoaderRoute: typeof DesignIconsRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/spacing': {
+      id: '/design/spacing'
+      path: '/spacing'
+      fullPath: '/design/spacing'
+      preLoaderRoute: typeof DesignSpacingRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/typography': {
+      id: '/design/typography'
+      path: '/typography'
+      fullPath: '/design/typography'
+      preLoaderRoute: typeof DesignTypographyRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/words': {
+      id: '/design/words'
+      path: '/words'
+      fullPath: '/design/words'
+      preLoaderRoute: typeof DesignWordsRouteImport
       parentRoute: typeof DesignRoute
     }
     '/design/components/alert': {
@@ -444,6 +577,13 @@ declare module '@tanstack/react-router' {
 }
 
 interface DesignRouteChildren {
+  DesignBrandRoute: typeof DesignBrandRoute
+  DesignColorsRoute: typeof DesignColorsRoute
+  DesignGlowRoute: typeof DesignGlowRoute
+  DesignIconsRoute: typeof DesignIconsRoute
+  DesignSpacingRoute: typeof DesignSpacingRoute
+  DesignTypographyRoute: typeof DesignTypographyRoute
+  DesignWordsRoute: typeof DesignWordsRoute
   DesignIndexRoute: typeof DesignIndexRoute
   DesignComponentsAlertRoute: typeof DesignComponentsAlertRoute
   DesignComponentsAlertDialogRoute: typeof DesignComponentsAlertDialogRoute
@@ -466,6 +606,13 @@ interface DesignRouteChildren {
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
+  DesignBrandRoute: DesignBrandRoute,
+  DesignColorsRoute: DesignColorsRoute,
+  DesignGlowRoute: DesignGlowRoute,
+  DesignIconsRoute: DesignIconsRoute,
+  DesignSpacingRoute: DesignSpacingRoute,
+  DesignTypographyRoute: DesignTypographyRoute,
+  DesignWordsRoute: DesignWordsRoute,
   DesignIndexRoute: DesignIndexRoute,
   DesignComponentsAlertRoute: DesignComponentsAlertRoute,
   DesignComponentsAlertDialogRoute: DesignComponentsAlertDialogRoute,

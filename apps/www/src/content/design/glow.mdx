@@ -1,0 +1,32 @@
+import { Button } from "@haku/ui/components/button";
+import { Status, StatusIndicator, StatusLabel } from "@haku/ui/components/status";
+import { Text } from "@haku/ui/components/text";
+
+# Glow
+
+Glow is rare. It marks something live or something that needs attention, and it never decorates. Light mode scales it down, and its colours are provisional ([#166](https://github.com/hotkeyemail/haku/issues/166)).
+
+## Where glow is allowed
+
+- The dot of a status, which glows in the colour of its state.
+- The top edge of a panel that the view is built around, which is faintly lit.
+- The hover of a primary button, which gets a faint halo.
+
+<div className="flex flex-col gap-4 border bg-card p-4">
+  <Status status="online">
+    <StatusIndicator />
+    <StatusLabel>Online</StatusLabel>
+  </Status>
+  <div className="lit-edge border bg-card p-4">
+    <Text>A panel with a faintly lit top edge.</Text>
+  </div>
+  <div>
+    <Button>Add domain</Button>
+  </div>
+</div>
+
+## Where glow is not
+
+- Text, icons, borders or plain backgrounds.
+- Shadows. Separate things with a border.
+- Decoration, or any element that is neither live nor the primary action.
