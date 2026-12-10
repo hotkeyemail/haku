@@ -9,6 +9,7 @@ import {
 } from "@haku/ui/components/command";
 import { Kbd } from "@haku/ui/components/kbd";
 import { RiAddLine, RiGlobalLine, RiMailLine } from "@remixicon/react";
+import { Text } from "@haku/ui/components/text";
 
 export function CommandInline() {
   return (
@@ -35,10 +36,16 @@ export function CommandInline() {
       </CommandList>
       <CommandFooter>
         <span>
-          <Kbd>↑ ↓</Kbd> move
+          <Kbd>↑ ↓</Kbd>{" "}
+          <Text render={<span />} size="xs" tone="muted">
+            move
+          </Text>
         </span>
         <span>
-          <Kbd>enter</Kbd> run
+          <Kbd>enter</Kbd>{" "}
+          <Text render={<span />} size="xs" tone="muted">
+            run
+          </Text>
         </span>
       </CommandFooter>
     </Command>

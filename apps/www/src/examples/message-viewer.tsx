@@ -96,7 +96,9 @@ const AuthResults = ({ auth }: { auth: NonNullable<MessageViewerMessage["auth"]>
       return (
         <Text key={key} render={<li className="flex items-center gap-2" />} size="xs">
           <StatusGlyph kind={AUTH_KIND[result]} />
-          <span>{name}</span>
+          <Text render={<span />} size="xs">
+            {name}
+          </Text>
           <Text render={<span />} size="xs" tone="muted">
             {result}
           </Text>
@@ -121,14 +123,18 @@ const Attachments = ({ items }: { items: readonly MessageAttachment[] }) => (
           size="xs"
         >
           {item.href === undefined ? (
-            <span className="min-w-0 truncate">{item.name}</span>
+            <Text render={<span className="min-w-0 truncate" />} size="xs">
+              {item.name}
+            </Text>
           ) : (
             <a
               href={item.href}
               download={item.name}
               className="min-w-0 truncate underline decoration-dotted underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              {item.name}
+              <Text render={<span />} size="xs">
+                {item.name}
+              </Text>
             </a>
           )}
           <Text render={<span />} size="xs" tone="muted">

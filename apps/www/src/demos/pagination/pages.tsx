@@ -11,6 +11,7 @@ import {
   PaginationSummary,
   paginationRange,
 } from "@haku/ui/components/pagination";
+import { Text } from "@haku/ui/components/text";
 
 const pageSize = 5;
 const total = 312;
@@ -27,8 +28,12 @@ export function PaginationPages() {
     <div className="flex w-full flex-col gap-4">
       <Ledger columns="14rem 1fr" minWidth="30rem">
         <LedgerHeader>
-          <span>From</span>
-          <span>Subject</span>
+          <Text render={<span />} size="xs" tone="muted">
+            From
+          </Text>
+          <Text render={<span />} size="xs" tone="muted">
+            Subject
+          </Text>
         </LedgerHeader>
         {rows.map((row) => (
           <LedgerRow key={row.id}>

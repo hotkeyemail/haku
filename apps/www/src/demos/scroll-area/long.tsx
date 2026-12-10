@@ -17,9 +17,15 @@ export function ScrollLong() {
         size="xs"
       >
         <LedgerHeader>
-          <span>From</span>
-          <span>Subject</span>
-          <span>At</span>
+          <Text render={<span />} size="xs" tone="muted">
+            From
+          </Text>
+          <Text render={<span />} size="xs" tone="muted">
+            Subject
+          </Text>
+          <Text render={<span />} size="xs" tone="muted">
+            At
+          </Text>
         </LedgerHeader>
         {messages.map((message) => (
           <LedgerRow key={message.id}>

@@ -232,14 +232,14 @@ function Crumbs({ items }: { items: { label: string; go?: () => void }[] }) {
                 <BreadcrumbLink
                   render={
                     <button type="button" onClick={c.go}>
-                      {c.label}
+                      <Text render={<span />}>{c.label}</Text>
                     </button>
                   }
                 />
               ) : i === items.length - 1 ? (
                 <BreadcrumbPage>{c.label}</BreadcrumbPage>
               ) : (
-                <span>{c.label}</span>
+                <Text render={<span />}>{c.label}</Text>
               )}
             </BreadcrumbItem>
           </Fragment>
@@ -342,7 +342,10 @@ function Hints({ keys }: { keys: [string, string][] }) {
     <Text render={<div className="flex gap-4" />} size="xs" tone="muted">
       {keys.map(([k, label]) => (
         <span key={k} className="flex items-center gap-2">
-          <Kbd>{k}</Kbd> {label}
+          <Kbd>{k}</Kbd>{" "}
+          <Text render={<span />} size="xs" tone="muted">
+            {label}
+          </Text>
         </span>
       ))}
     </Text>
@@ -431,7 +434,7 @@ export function ConsoleDemo() {
     <Text render={<SidebarProvider className="min-h-stage" />} size="sm">
       <Sidebar className="top-10! h-stage!">
         <SidebarHeader className="gap-4 p-4">
-          <span className="px-2 pt-1 font-bold">haku.</span>
+          <Text render={<span className="px-2 pt-1 font-bold" />}>haku.</Text>
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<SidebarMenuButton size="lg" variant="outline" className="pl-3" />}
@@ -497,7 +500,7 @@ export function ConsoleDemo() {
                 <SidebarMenuItem key={n.key}>
                   <NavButton active={view === n.key} onSelect={() => go(n.key)}>
                     <n.icon />
-                    <span>{n.label}</span>
+                    <Text render={<span />}>{n.label}</Text>
                   </NavButton>
                   {"count" in n && <SidebarMenuBadge>{n.count}</SidebarMenuBadge>}
                 </SidebarMenuItem>
@@ -719,10 +722,18 @@ export function ConsoleDemo() {
               </PageHeader>
               <Ledger columns="1fr 9rem 6rem 6rem 1rem" minWidth="42rem">
                 <LedgerHeader>
-                  <span>Domain</span>
-                  <span>Status</span>
-                  <span>Records</span>
-                  <span>Instance</span>
+                  <Text render={<span />} size="xs" tone="muted">
+                    Domain
+                  </Text>
+                  <Text render={<span />} size="xs" tone="muted">
+                    Status
+                  </Text>
+                  <Text render={<span />} size="xs" tone="muted">
+                    Records
+                  </Text>
+                  <Text render={<span />} size="xs" tone="muted">
+                    Instance
+                  </Text>
                   <span />
                 </LedgerHeader>
                 {domains.map((d, i) => (
@@ -796,7 +807,7 @@ export function ConsoleDemo() {
                     className={`gap-0 py-0 ${r.state === "failing" ? "border-destructive/50" : ""}`}
                   >
                     <div className="flex items-center gap-4 border-b border-border px-4 py-3">
-                      <span className="w-14">{r.type}</span>
+                      <Text render={<span className="w-14" />}>{r.type}</Text>
                       <StatusMark state={r.state}>{stateWord[r.state]}</StatusMark>
                       <Text render={<span className="ml-auto" />} size="xs" tone="muted">
                         checked {r.checked}
@@ -938,9 +949,15 @@ export function ConsoleDemo() {
                 <>
                   <Ledger columns="1fr 6rem 7rem 5rem" minWidth="38rem">
                     <LedgerHeader>
-                      <span>Address</span>
-                      <span>Size</span>
-                      <span>Last sign-in</span>
+                      <Text render={<span />} size="xs" tone="muted">
+                        Address
+                      </Text>
+                      <Text render={<span />} size="xs" tone="muted">
+                        Size
+                      </Text>
+                      <Text render={<span />} size="xs" tone="muted">
+                        Last sign-in
+                      </Text>
                       <span />
                     </LedgerHeader>
                     {pageAccounts.map((a, i) => (
@@ -1067,9 +1084,15 @@ export function ConsoleDemo() {
               <ScrollArea aria-label="Mail" className="max-h-80 border border-border">
                 <Ledger columns="14rem 1fr 4rem" minWidth="38rem" className="border-0">
                   <LedgerHeader>
-                    <span>From</span>
-                    <span>Subject</span>
-                    <span>At</span>
+                    <Text render={<span />} size="xs" tone="muted">
+                      From
+                    </Text>
+                    <Text render={<span />} size="xs" tone="muted">
+                      Subject
+                    </Text>
+                    <Text render={<span />} size="xs" tone="muted">
+                      At
+                    </Text>
                   </LedgerHeader>
                   {mail.map((m, i) => (
                     <LedgerRow
@@ -1176,7 +1199,7 @@ export function ConsoleDemo() {
                 <Card className="gap-0 border-destructive/50 py-0">
                   <div className="flex items-center justify-between gap-6 px-4 py-4">
                     <div className="flex flex-col gap-1">
-                      <span>Delete instance</span>
+                      <Text render={<span />}>Delete instance</Text>
                       <Text render={<span />} size="xs" tone="muted">
                         Removes its domains, mail accounts and all mail.
                       </Text>
@@ -1245,13 +1268,22 @@ export function ConsoleDemo() {
         </CommandList>
         <CommandFooter>
           <span>
-            <Kbd>↑ ↓</Kbd> move
+            <Kbd>↑ ↓</Kbd>{" "}
+            <Text render={<span />} size="xs" tone="muted">
+              move
+            </Text>
           </span>
           <span>
-            <Kbd>enter</Kbd> run
+            <Kbd>enter</Kbd>{" "}
+            <Text render={<span />} size="xs" tone="muted">
+              run
+            </Text>
           </span>
           <span>
-            <Kbd>esc</Kbd> close
+            <Kbd>esc</Kbd>{" "}
+            <Text render={<span />} size="xs" tone="muted">
+              close
+            </Text>
           </span>
         </CommandFooter>
       </CommandDialog>

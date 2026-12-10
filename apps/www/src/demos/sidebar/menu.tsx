@@ -10,6 +10,7 @@ import {
   SidebarProvider,
 } from "@haku/ui/components/sidebar";
 import { RiGlobalLine, RiMailLine, RiSettings3Line } from "@remixicon/react";
+import { Text } from "@haku/ui/components/text";
 
 export function SidebarMenuDemo() {
   return (
@@ -30,7 +31,7 @@ export function SidebarMenuDemo() {
                 <SidebarMenuItem key={label}>
                   <SidebarMenuButton isActive={active}>
                     <Icon />
-                    <span>{label}</span>
+                    <Text render={<span />}>{label}</Text>
                   </SidebarMenuButton>
                   {count !== undefined && <SidebarMenuBadge>{count}</SidebarMenuBadge>}
                 </SidebarMenuItem>

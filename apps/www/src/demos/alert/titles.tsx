@@ -1,4 +1,5 @@
 import { Alert, AlertDescription, AlertTitle } from "@haku/ui/components/alert";
+import { Text } from "@haku/ui/components/text";
 
 export function AlertTitles() {
   return (
@@ -10,8 +11,8 @@ export function AlertTitles() {
         <AlertTitle>The DNS check found 2 problems</AlertTitle>
         <AlertDescription>
           <ul className="list-inside list-disc">
-            <li>SPF record is missing</li>
-            <li>DKIM selector haku1 does not resolve</li>
+            <Text render={<li />}>SPF record is missing</Text>
+            <Text render={<li />}>DKIM selector haku1 does not resolve</Text>
           </ul>
         </AlertDescription>
       </Alert>

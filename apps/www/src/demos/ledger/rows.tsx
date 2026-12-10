@@ -18,9 +18,15 @@ export function LedgerRows() {
   return (
     <Ledger columns="1fr 9rem 6rem 1rem" minWidth="38rem" className="w-full">
       <LedgerHeader>
-        <span>Domain</span>
-        <span>Status</span>
-        <span>Records</span>
+        <Text render={<span />} size="xs" tone="muted">
+          Domain
+        </Text>
+        <Text render={<span />} size="xs" tone="muted">
+          Status
+        </Text>
+        <Text render={<span />} size="xs" tone="muted">
+          Records
+        </Text>
         <span />
       </LedgerHeader>
       {domains.map((domain, index) => (
