@@ -20,9 +20,28 @@ refused_test() {
   printf '%s\n' "$output"
 }
 
+# `sending test` reports a bad setting without touching the Platform Registry, here unreachable.
+check_sending_settings() {
+  local setting outcome
+  for setting in HAKU_COMPUTE_URL HAKU_CONTROL_PLANE_SECRET HAKU_SENDING_STALE_SECONDS; do
+    if outcome=$(docker compose run --rm --no-deps -T \
+      -e HAKU_REGISTRY_URL=postgres://nobody@127.0.0.1:1/none -e "$setting=invalid" \
+      seed bun src/sending.ts test --domain example.test --from "$HAKU_SEED_MAIL_ADDRESS" \
+      --to external-recipient@example.net 2>&1); then
+      echo "A Test Send ran with an invalid $setting" >&2
+      return 1
+    fi
+    if [[ "$outcome" != *"$setting"* ]]; then
+      printf 'Missing %s diagnostic: %s\n' "$setting" "$outcome" >&2
+      return 1
+    fi
+  done
+}
+
 check_sending() {
   local recipient=external-recipient@example.net
   local outcome
+  check_sending_settings
   if outcome=$(sending_test "$recipient" missing 2>&1); then
     echo "An unknown Sending Connection was accepted" >&2
     return 1

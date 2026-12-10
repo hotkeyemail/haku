@@ -6,7 +6,7 @@ import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 
 import { runCommand } from "./command";
-import { registryUrl } from "./config";
+import { registryUrl, testSendConfig } from "./config";
 import { Registry, registryLayer } from "./database";
 import { domains, sendingActivations, sendingCatalog, testSendResults } from "./schema";
 import { sendingTest, testSendState } from "./test-send";
@@ -101,7 +101,9 @@ await runCommand(
       return yield* sendingStatus.pipe(Effect.provide(registryLayer(url)));
     }
     if (command === "test") {
-      return yield* sendingTest(args).pipe(
+      // Building the registry layer connects, so every setting is read before it.
+      const configuration = yield* testSendConfig;
+      return yield* sendingTest(args, configuration).pipe(
         Effect.provide(registryLayer(url)),
         Effect.provide(FetchHttpClient.layer),
         Effect.provide(SecureRandom.layerWebCrypto),

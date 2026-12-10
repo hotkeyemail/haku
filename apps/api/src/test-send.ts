@@ -5,7 +5,7 @@ import { Console, Data, Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { controlPlaneConfig, domainName, emailAddress, sendingStaleSeconds } from "./config";
+import { type controlPlaneConfig, domainName, emailAddress, type testSendConfig } from "./config";
 import { Registry } from "./database";
 import { domains, sendingCatalog, testSendResults } from "./schema";
 
@@ -264,7 +264,10 @@ const waitForTest = Effect.fn("waitForTest")(function* (id: string, instanceId: 
 });
 
 /** Resolves a candidate, queues it as the Administrator, and prints its terminal result. */
-export const sendingTest = Effect.fn("sendingTest")(function* (args: readonly string[]) {
+export const sendingTest = Effect.fn("sendingTest")(function* (
+  args: readonly string[],
+  configuration: Effect.Success<typeof testSendConfig>,
+) {
   const input = yield* parseTestArgs(args);
   const domain = input["--domain"].toLowerCase();
   const from = input["--from"];
@@ -273,15 +276,13 @@ export const sendingTest = Effect.fn("sendingTest")(function* (args: readonly st
       message: "The sending Mail Account must belong to the Domain",
     });
   }
-  const staleSeconds = yield* sendingStaleSeconds;
   const { instanceId, connection } = yield* selectCandidate(
     domain,
     input["--connection"],
-    staleSeconds,
+    configuration.staleSeconds,
   );
-  const configuration = yield* controlPlaneConfig;
   const testId = yield* SecureRandom.SecureRandom.use((random) => random.uuidV4());
-  const id = yield* queueTest(configuration, {
+  const id = yield* queueTest(configuration.compute, {
     test_id: testId,
     expected_instance_id: instanceId,
     domain,

@@ -68,6 +68,12 @@ export const sendingStaleSeconds = Config.schema(
   ),
 );
 
+/** The settings of `sending test`, decoded before it reads the registry. */
+export const testSendConfig = Effect.all({
+  compute: controlPlaneConfig,
+  staleSeconds: sendingStaleSeconds,
+});
+
 /** All seed inputs, decoded before the registry transaction starts. */
 export const seedConfig = Effect.all({
   instanceId: setting("HAKU_SEED_INSTANCE_ID", Schema.String.check(Schema.isUUID())),
