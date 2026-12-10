@@ -308,14 +308,18 @@
   }
 }
 
-/* Toast: sonner centres its loader absolutely in a 16px slot; our loading mark sizes itself. */
+/* Toast: sonner centres its loader absolutely in a 16px slot via an unlayered stylesheet;
+   !important lets our layered utility override it so the loading mark sits in the same flow
+   and vertical alignment as the final StatusGlyph. */
 @utility toaster {
   & [data-icon] .sonner-loader {
-    position: static;
-    transform: none;
+    position: static !important;
+    display: flex !important;
+    align-items: center !important;
+    transform: none !important;
   }
   & [data-icon] .sonner-loader[data-visible="false"] {
-    display: none;
+    display: none !important;
   }
 }
 

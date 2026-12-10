@@ -33,6 +33,13 @@ const buttonVariants = cva(
         "icon-lg": "size-10",
       },
     },
+    compoundVariants: [
+      {
+        variant: "link",
+        className:
+          "h-auto border-0 p-0 has-data-[icon=inline-end]:pr-0 has-data-[icon=inline-start]:pl-0",
+      },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",
