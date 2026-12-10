@@ -1,0 +1,24 @@
+import { Demo } from "../../../design/demo";
+import { SpinnerBasic } from "../../../demos/spinner/basic";
+import spinnerBasicSource from "../../../demos/spinner/basic.tsx?raw";
+
+# Spinner
+
+Show that something is in progress. A braille spinner; it holds still under reduced motion.
+
+## When to use
+
+- For work the user is waiting on: a check, a save, a lookup.
+- Beside a line of text that says what is happening, such as "Checking DKIM…".
+
+## When not to use
+
+- Not alone when the reason is unclear. Say what is loading.
+- Not for content that loads in a known shape. Use `Skeleton`.
+- Not for an amount of progress. Use `ProgressBar`.
+
+## Basic
+
+<Demo label="Alone and with text" source={spinnerBasicSource}>
+  <SpinnerBasic />
+</Demo>

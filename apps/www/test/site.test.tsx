@@ -53,64 +53,22 @@ const components = readdirSync(componentsDir)
   .map((file) => basename(file, ".tsx"))
   .sort();
 
-/** The component pages that exist under /design/components, in sidebar order. */
-const componentPages = [
-  "alert",
-  "alert-dialog",
-  "badge",
-  "bar-chart",
-  "breadcrumb",
-  "button",
-  "card",
-  "chart",
-  "checkbox",
-  "checklist",
-  "code-block",
-  "collapsible",
-  "combobox",
-  "command",
-  "copy-field",
-  "dialog",
-  "divider",
-  "dropdown-menu",
-  "empty",
-  "field",
-  "input",
-  "input-group",
-  "kbd",
-  "label",
-  "ledger",
-  "logo",
-  "page-header",
-  "pagination",
-  "popover",
-  "progress-bar",
-  "radio-group",
-  "scroll-area",
-  "segmented-control",
-  "select",
-  "text",
-];
-
 /** Components that still wait for a page under /design/components. Each migration ticket removes its entries. */
-const waitingForPage = [
-  "separator",
-  "sheet",
-  "sidebar",
-  "skeleton",
-  "sonner",
-  "sparkline",
-  "spinner",
-  "status",
-  "status-glyph",
-  "status-mark",
-  "steps",
-  "switch",
-  "table",
-  "tabs",
-  "textarea",
-  "tooltip",
-];
+const waitingForPage: string[] = [];
+
+/** The module names of the component pages, in sidebar order, as the nav config lists them. */
+const componentPages = designNav
+  .filter((group) => group.title === "Components")
+  .flatMap((group) => group.items)
+  .map((item) => item.to.replace("/design/components/", ""));
+
+/** A component page's title, as the sidebar names it. */
+function titleOf(component: string) {
+  const item = designNav
+    .flatMap((group) => group.items)
+    .find((entry) => entry.to === `/design/components/${component}`);
+  return item!.title;
+}
 
 /** The examples: reference code in `src/examples`, one page each. A `.tsx` file there is an example. */
 const examplesDir = resolve(here, "../src/examples");
@@ -197,22 +155,25 @@ describe("design section", () => {
     ]);
   });
 
-  it("lists the component pages alphabetically and marks the current one", async () => {
+  it("lists the component pages in the sidebar and marks the current one", async () => {
     await renderAt("/design/components/text");
     const nav = screen.getByRole("navigation", { name: "Design guidelines" });
     const componentLinks = within(nav)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"))
       .filter((href) => href?.startsWith("/design/components/"));
-    expect(componentLinks).toEqual(
-      componentPages.map((component) => `/design/components/${component}`),
-    );
+    expect(componentLinks).toEqual(componentPages.map((name) => `/design/components/${name}`));
     expect(within(nav).getByRole("link", { name: "Text" }).getAttribute("aria-current")).toBe(
       "page",
     );
     expect(within(nav).getByRole("link", { name: "Button" }).getAttribute("aria-current")).toBe(
       null,
     );
+  });
+
+  it("keeps the component pages in alphabetical order", () => {
+    const titles = componentPages.map(titleOf);
+    expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b)));
   });
 
   it.each(designNav.flatMap((group) => group.items))(
@@ -324,11 +285,8 @@ describe("component pages", () => {
     "shows usage notes and live demos on /design/components/%s",
     async (component) => {
       await renderAt(`/design/components/${component}`);
-      const title = designNav
-        .flatMap((group) => group.items)
-        .find((item) => item.to === `/design/components/${component}`)?.title;
       // The page title comes first. A demo may render a heading of its own, such as PageHeaderTitle.
-      expect(screen.getAllByRole("heading", { level: 1 })[0]!.textContent).toBe(title);
+      expect(screen.getAllByRole("heading", { level: 1 })[0]!.textContent).toBe(titleOf(component));
       expect(screen.getByText("When to use")).toBeTruthy();
     },
   );

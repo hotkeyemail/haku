@@ -53,7 +53,23 @@ import { Route as DesignComponentsRadioGroupRouteImport } from './routes/design/
 import { Route as DesignComponentsScrollAreaRouteImport } from './routes/design/components/scroll-area'
 import { Route as DesignComponentsSegmentedControlRouteImport } from './routes/design/components/segmented-control'
 import { Route as DesignComponentsSelectRouteImport } from './routes/design/components/select'
+import { Route as DesignComponentsSeparatorRouteImport } from './routes/design/components/separator'
+import { Route as DesignComponentsSheetRouteImport } from './routes/design/components/sheet'
+import { Route as DesignComponentsSidebarRouteImport } from './routes/design/components/sidebar'
+import { Route as DesignComponentsSkeletonRouteImport } from './routes/design/components/skeleton'
+import { Route as DesignComponentsSonnerRouteImport } from './routes/design/components/sonner'
+import { Route as DesignComponentsSparklineRouteImport } from './routes/design/components/sparkline'
+import { Route as DesignComponentsSpinnerRouteImport } from './routes/design/components/spinner'
+import { Route as DesignComponentsStatusRouteImport } from './routes/design/components/status'
+import { Route as DesignComponentsStatusGlyphRouteImport } from './routes/design/components/status-glyph'
+import { Route as DesignComponentsStatusMarkRouteImport } from './routes/design/components/status-mark'
+import { Route as DesignComponentsStepsRouteImport } from './routes/design/components/steps'
+import { Route as DesignComponentsSwitchRouteImport } from './routes/design/components/switch'
+import { Route as DesignComponentsTableRouteImport } from './routes/design/components/table'
+import { Route as DesignComponentsTabsRouteImport } from './routes/design/components/tabs'
 import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
+import { Route as DesignComponentsTextareaRouteImport } from './routes/design/components/textarea'
+import { Route as DesignComponentsTooltipRouteImport } from './routes/design/components/tooltip'
 import { Route as DesignExamplesConsoleRouteImport } from './routes/design/examples/console'
 import { Route as DesignExamplesMessageViewerRouteImport } from './routes/design/examples/message-viewer'
 import { Route as DesignExamplesStatTileRouteImport } from './routes/design/examples/stat-tile'
@@ -295,9 +311,95 @@ const DesignComponentsSelectRoute = DesignComponentsSelectRouteImport.update({
   path: '/components/select',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsSeparatorRoute =
+  DesignComponentsSeparatorRouteImport.update({
+    id: '/components/separator',
+    path: '/components/separator',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsSheetRoute = DesignComponentsSheetRouteImport.update({
+  id: '/components/sheet',
+  path: '/components/sheet',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsSidebarRoute = DesignComponentsSidebarRouteImport.update({
+  id: '/components/sidebar',
+  path: '/components/sidebar',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsSkeletonRoute =
+  DesignComponentsSkeletonRouteImport.update({
+    id: '/components/skeleton',
+    path: '/components/skeleton',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsSonnerRoute = DesignComponentsSonnerRouteImport.update({
+  id: '/components/sonner',
+  path: '/components/sonner',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsSparklineRoute =
+  DesignComponentsSparklineRouteImport.update({
+    id: '/components/sparkline',
+    path: '/components/sparkline',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsSpinnerRoute = DesignComponentsSpinnerRouteImport.update({
+  id: '/components/spinner',
+  path: '/components/spinner',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsStatusRoute = DesignComponentsStatusRouteImport.update({
+  id: '/components/status',
+  path: '/components/status',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsStatusGlyphRoute =
+  DesignComponentsStatusGlyphRouteImport.update({
+    id: '/components/status-glyph',
+    path: '/components/status-glyph',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsStatusMarkRoute =
+  DesignComponentsStatusMarkRouteImport.update({
+    id: '/components/status-mark',
+    path: '/components/status-mark',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsStepsRoute = DesignComponentsStepsRouteImport.update({
+  id: '/components/steps',
+  path: '/components/steps',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsSwitchRoute = DesignComponentsSwitchRouteImport.update({
+  id: '/components/switch',
+  path: '/components/switch',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsTableRoute = DesignComponentsTableRouteImport.update({
+  id: '/components/table',
+  path: '/components/table',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsTabsRoute = DesignComponentsTabsRouteImport.update({
+  id: '/components/tabs',
+  path: '/components/tabs',
+  getParentRoute: () => DesignRoute,
+} as any)
 const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
   id: '/components/text',
   path: '/components/text',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsTextareaRoute =
+  DesignComponentsTextareaRouteImport.update({
+    id: '/components/textarea',
+    path: '/components/textarea',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsTooltipRoute = DesignComponentsTooltipRouteImport.update({
+  id: '/components/tooltip',
+  path: '/components/tooltip',
   getParentRoute: () => DesignRoute,
 } as any)
 const DesignExamplesConsoleRoute = DesignExamplesConsoleRouteImport.update({
@@ -362,7 +464,23 @@ export interface FileRoutesByFullPath {
   '/design/components/scroll-area': typeof DesignComponentsScrollAreaRoute
   '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
   '/design/components/select': typeof DesignComponentsSelectRoute
+  '/design/components/separator': typeof DesignComponentsSeparatorRoute
+  '/design/components/sheet': typeof DesignComponentsSheetRoute
+  '/design/components/sidebar': typeof DesignComponentsSidebarRoute
+  '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
+  '/design/components/sonner': typeof DesignComponentsSonnerRoute
+  '/design/components/sparkline': typeof DesignComponentsSparklineRoute
+  '/design/components/spinner': typeof DesignComponentsSpinnerRoute
+  '/design/components/status': typeof DesignComponentsStatusRoute
+  '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
+  '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
+  '/design/components/steps': typeof DesignComponentsStepsRoute
+  '/design/components/switch': typeof DesignComponentsSwitchRoute
+  '/design/components/table': typeof DesignComponentsTableRoute
+  '/design/components/tabs': typeof DesignComponentsTabsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/components/textarea': typeof DesignComponentsTextareaRoute
+  '/design/components/tooltip': typeof DesignComponentsTooltipRoute
   '/design/examples/console': typeof DesignExamplesConsoleRoute
   '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
   '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
@@ -411,7 +529,23 @@ export interface FileRoutesByTo {
   '/design/components/scroll-area': typeof DesignComponentsScrollAreaRoute
   '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
   '/design/components/select': typeof DesignComponentsSelectRoute
+  '/design/components/separator': typeof DesignComponentsSeparatorRoute
+  '/design/components/sheet': typeof DesignComponentsSheetRoute
+  '/design/components/sidebar': typeof DesignComponentsSidebarRoute
+  '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
+  '/design/components/sonner': typeof DesignComponentsSonnerRoute
+  '/design/components/sparkline': typeof DesignComponentsSparklineRoute
+  '/design/components/spinner': typeof DesignComponentsSpinnerRoute
+  '/design/components/status': typeof DesignComponentsStatusRoute
+  '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
+  '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
+  '/design/components/steps': typeof DesignComponentsStepsRoute
+  '/design/components/switch': typeof DesignComponentsSwitchRoute
+  '/design/components/table': typeof DesignComponentsTableRoute
+  '/design/components/tabs': typeof DesignComponentsTabsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/components/textarea': typeof DesignComponentsTextareaRoute
+  '/design/components/tooltip': typeof DesignComponentsTooltipRoute
   '/design/examples/console': typeof DesignExamplesConsoleRoute
   '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
   '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
@@ -462,7 +596,23 @@ export interface FileRoutesById {
   '/design/components/scroll-area': typeof DesignComponentsScrollAreaRoute
   '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
   '/design/components/select': typeof DesignComponentsSelectRoute
+  '/design/components/separator': typeof DesignComponentsSeparatorRoute
+  '/design/components/sheet': typeof DesignComponentsSheetRoute
+  '/design/components/sidebar': typeof DesignComponentsSidebarRoute
+  '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
+  '/design/components/sonner': typeof DesignComponentsSonnerRoute
+  '/design/components/sparkline': typeof DesignComponentsSparklineRoute
+  '/design/components/spinner': typeof DesignComponentsSpinnerRoute
+  '/design/components/status': typeof DesignComponentsStatusRoute
+  '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
+  '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
+  '/design/components/steps': typeof DesignComponentsStepsRoute
+  '/design/components/switch': typeof DesignComponentsSwitchRoute
+  '/design/components/table': typeof DesignComponentsTableRoute
+  '/design/components/tabs': typeof DesignComponentsTabsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
+  '/design/components/textarea': typeof DesignComponentsTextareaRoute
+  '/design/components/tooltip': typeof DesignComponentsTooltipRoute
   '/design/examples/console': typeof DesignExamplesConsoleRoute
   '/design/examples/message-viewer': typeof DesignExamplesMessageViewerRoute
   '/design/examples/stat-tile': typeof DesignExamplesStatTileRoute
@@ -514,7 +664,23 @@ export interface FileRouteTypes {
     | '/design/components/scroll-area'
     | '/design/components/segmented-control'
     | '/design/components/select'
+    | '/design/components/separator'
+    | '/design/components/sheet'
+    | '/design/components/sidebar'
+    | '/design/components/skeleton'
+    | '/design/components/sonner'
+    | '/design/components/sparkline'
+    | '/design/components/spinner'
+    | '/design/components/status'
+    | '/design/components/status-glyph'
+    | '/design/components/status-mark'
+    | '/design/components/steps'
+    | '/design/components/switch'
+    | '/design/components/table'
+    | '/design/components/tabs'
     | '/design/components/text'
+    | '/design/components/textarea'
+    | '/design/components/tooltip'
     | '/design/examples/console'
     | '/design/examples/message-viewer'
     | '/design/examples/stat-tile'
@@ -563,7 +729,23 @@ export interface FileRouteTypes {
     | '/design/components/scroll-area'
     | '/design/components/segmented-control'
     | '/design/components/select'
+    | '/design/components/separator'
+    | '/design/components/sheet'
+    | '/design/components/sidebar'
+    | '/design/components/skeleton'
+    | '/design/components/sonner'
+    | '/design/components/sparkline'
+    | '/design/components/spinner'
+    | '/design/components/status'
+    | '/design/components/status-glyph'
+    | '/design/components/status-mark'
+    | '/design/components/steps'
+    | '/design/components/switch'
+    | '/design/components/table'
+    | '/design/components/tabs'
     | '/design/components/text'
+    | '/design/components/textarea'
+    | '/design/components/tooltip'
     | '/design/examples/console'
     | '/design/examples/message-viewer'
     | '/design/examples/stat-tile'
@@ -613,7 +795,23 @@ export interface FileRouteTypes {
     | '/design/components/scroll-area'
     | '/design/components/segmented-control'
     | '/design/components/select'
+    | '/design/components/separator'
+    | '/design/components/sheet'
+    | '/design/components/sidebar'
+    | '/design/components/skeleton'
+    | '/design/components/sonner'
+    | '/design/components/sparkline'
+    | '/design/components/spinner'
+    | '/design/components/status'
+    | '/design/components/status-glyph'
+    | '/design/components/status-mark'
+    | '/design/components/steps'
+    | '/design/components/switch'
+    | '/design/components/table'
+    | '/design/components/tabs'
     | '/design/components/text'
+    | '/design/components/textarea'
+    | '/design/components/tooltip'
     | '/design/examples/console'
     | '/design/examples/message-viewer'
     | '/design/examples/stat-tile'
@@ -934,11 +1132,123 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignComponentsSelectRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/separator': {
+      id: '/design/components/separator'
+      path: '/components/separator'
+      fullPath: '/design/components/separator'
+      preLoaderRoute: typeof DesignComponentsSeparatorRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/sheet': {
+      id: '/design/components/sheet'
+      path: '/components/sheet'
+      fullPath: '/design/components/sheet'
+      preLoaderRoute: typeof DesignComponentsSheetRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/sidebar': {
+      id: '/design/components/sidebar'
+      path: '/components/sidebar'
+      fullPath: '/design/components/sidebar'
+      preLoaderRoute: typeof DesignComponentsSidebarRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/skeleton': {
+      id: '/design/components/skeleton'
+      path: '/components/skeleton'
+      fullPath: '/design/components/skeleton'
+      preLoaderRoute: typeof DesignComponentsSkeletonRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/sonner': {
+      id: '/design/components/sonner'
+      path: '/components/sonner'
+      fullPath: '/design/components/sonner'
+      preLoaderRoute: typeof DesignComponentsSonnerRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/sparkline': {
+      id: '/design/components/sparkline'
+      path: '/components/sparkline'
+      fullPath: '/design/components/sparkline'
+      preLoaderRoute: typeof DesignComponentsSparklineRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/spinner': {
+      id: '/design/components/spinner'
+      path: '/components/spinner'
+      fullPath: '/design/components/spinner'
+      preLoaderRoute: typeof DesignComponentsSpinnerRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/status': {
+      id: '/design/components/status'
+      path: '/components/status'
+      fullPath: '/design/components/status'
+      preLoaderRoute: typeof DesignComponentsStatusRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/status-glyph': {
+      id: '/design/components/status-glyph'
+      path: '/components/status-glyph'
+      fullPath: '/design/components/status-glyph'
+      preLoaderRoute: typeof DesignComponentsStatusGlyphRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/status-mark': {
+      id: '/design/components/status-mark'
+      path: '/components/status-mark'
+      fullPath: '/design/components/status-mark'
+      preLoaderRoute: typeof DesignComponentsStatusMarkRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/steps': {
+      id: '/design/components/steps'
+      path: '/components/steps'
+      fullPath: '/design/components/steps'
+      preLoaderRoute: typeof DesignComponentsStepsRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/switch': {
+      id: '/design/components/switch'
+      path: '/components/switch'
+      fullPath: '/design/components/switch'
+      preLoaderRoute: typeof DesignComponentsSwitchRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/table': {
+      id: '/design/components/table'
+      path: '/components/table'
+      fullPath: '/design/components/table'
+      preLoaderRoute: typeof DesignComponentsTableRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/tabs': {
+      id: '/design/components/tabs'
+      path: '/components/tabs'
+      fullPath: '/design/components/tabs'
+      preLoaderRoute: typeof DesignComponentsTabsRouteImport
+      parentRoute: typeof DesignRoute
+    }
     '/design/components/text': {
       id: '/design/components/text'
       path: '/components/text'
       fullPath: '/design/components/text'
       preLoaderRoute: typeof DesignComponentsTextRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/textarea': {
+      id: '/design/components/textarea'
+      path: '/components/textarea'
+      fullPath: '/design/components/textarea'
+      preLoaderRoute: typeof DesignComponentsTextareaRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/tooltip': {
+      id: '/design/components/tooltip'
+      path: '/components/tooltip'
+      fullPath: '/design/components/tooltip'
+      preLoaderRoute: typeof DesignComponentsTooltipRouteImport
       parentRoute: typeof DesignRoute
     }
     '/design/examples/console': {
@@ -1008,7 +1318,23 @@ interface DesignRouteChildren {
   DesignComponentsScrollAreaRoute: typeof DesignComponentsScrollAreaRoute
   DesignComponentsSegmentedControlRoute: typeof DesignComponentsSegmentedControlRoute
   DesignComponentsSelectRoute: typeof DesignComponentsSelectRoute
+  DesignComponentsSeparatorRoute: typeof DesignComponentsSeparatorRoute
+  DesignComponentsSheetRoute: typeof DesignComponentsSheetRoute
+  DesignComponentsSidebarRoute: typeof DesignComponentsSidebarRoute
+  DesignComponentsSkeletonRoute: typeof DesignComponentsSkeletonRoute
+  DesignComponentsSonnerRoute: typeof DesignComponentsSonnerRoute
+  DesignComponentsSparklineRoute: typeof DesignComponentsSparklineRoute
+  DesignComponentsSpinnerRoute: typeof DesignComponentsSpinnerRoute
+  DesignComponentsStatusRoute: typeof DesignComponentsStatusRoute
+  DesignComponentsStatusGlyphRoute: typeof DesignComponentsStatusGlyphRoute
+  DesignComponentsStatusMarkRoute: typeof DesignComponentsStatusMarkRoute
+  DesignComponentsStepsRoute: typeof DesignComponentsStepsRoute
+  DesignComponentsSwitchRoute: typeof DesignComponentsSwitchRoute
+  DesignComponentsTableRoute: typeof DesignComponentsTableRoute
+  DesignComponentsTabsRoute: typeof DesignComponentsTabsRoute
   DesignComponentsTextRoute: typeof DesignComponentsTextRoute
+  DesignComponentsTextareaRoute: typeof DesignComponentsTextareaRoute
+  DesignComponentsTooltipRoute: typeof DesignComponentsTooltipRoute
   DesignExamplesConsoleRoute: typeof DesignExamplesConsoleRoute
   DesignExamplesMessageViewerRoute: typeof DesignExamplesMessageViewerRoute
   DesignExamplesStatTileRoute: typeof DesignExamplesStatTileRoute
@@ -1057,7 +1383,23 @@ const DesignRouteChildren: DesignRouteChildren = {
   DesignComponentsScrollAreaRoute: DesignComponentsScrollAreaRoute,
   DesignComponentsSegmentedControlRoute: DesignComponentsSegmentedControlRoute,
   DesignComponentsSelectRoute: DesignComponentsSelectRoute,
+  DesignComponentsSeparatorRoute: DesignComponentsSeparatorRoute,
+  DesignComponentsSheetRoute: DesignComponentsSheetRoute,
+  DesignComponentsSidebarRoute: DesignComponentsSidebarRoute,
+  DesignComponentsSkeletonRoute: DesignComponentsSkeletonRoute,
+  DesignComponentsSonnerRoute: DesignComponentsSonnerRoute,
+  DesignComponentsSparklineRoute: DesignComponentsSparklineRoute,
+  DesignComponentsSpinnerRoute: DesignComponentsSpinnerRoute,
+  DesignComponentsStatusRoute: DesignComponentsStatusRoute,
+  DesignComponentsStatusGlyphRoute: DesignComponentsStatusGlyphRoute,
+  DesignComponentsStatusMarkRoute: DesignComponentsStatusMarkRoute,
+  DesignComponentsStepsRoute: DesignComponentsStepsRoute,
+  DesignComponentsSwitchRoute: DesignComponentsSwitchRoute,
+  DesignComponentsTableRoute: DesignComponentsTableRoute,
+  DesignComponentsTabsRoute: DesignComponentsTabsRoute,
   DesignComponentsTextRoute: DesignComponentsTextRoute,
+  DesignComponentsTextareaRoute: DesignComponentsTextareaRoute,
+  DesignComponentsTooltipRoute: DesignComponentsTooltipRoute,
   DesignExamplesConsoleRoute: DesignExamplesConsoleRoute,
   DesignExamplesMessageViewerRoute: DesignExamplesMessageViewerRoute,
   DesignExamplesStatTileRoute: DesignExamplesStatTileRoute,
