@@ -78,9 +78,6 @@ const waitingForPage = [
   "scroll-area",
   "segmented-control",
   "select",
-  "sheet",
-  "sidebar",
-  "sonner",
 ];
 
 /** The module names of the component pages, in sidebar order, as the nav config lists them. */

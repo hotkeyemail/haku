@@ -1,0 +1,23 @@
+import { Demo } from "../../../design/demo";
+import { SheetBasic } from "../../../demos/sheet/basic";
+import sheetBasicSource from "../../../demos/sheet/basic.tsx?raw";
+
+# Sheet
+
+A panel that slides in from an edge of the window over the page, with a close button. It holds detail, or a short form, that needs more room than a popover.
+
+## When to use
+
+- For the details of a record the reader has picked from a list, which they can dismiss to go back to the list.
+- For a short form that is saved from inside the panel.
+
+## When not to use
+
+- Not for a question that must be answered, or a deletion. Use `AlertDialog`.
+- Not for a few controls beside their trigger. Use `Popover`.
+
+## Basic
+
+<Demo label="From the right" source={sheetBasicSource}>
+  <SheetBasic />
+</Demo>
