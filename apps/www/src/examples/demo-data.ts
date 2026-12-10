@@ -1,4 +1,4 @@
-// Fake data for the playground. Not part of the library.
+// Fake data for the example demos. Not part of the library.
 import type { MessageViewerMessage } from "./message-viewer";
 import type { StatusMarkState } from "@haku/ui/components/status-mark";
 
