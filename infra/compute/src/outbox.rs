@@ -4,7 +4,10 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use haku_core::email_address::EmailAddress;
-use haku_jobs::submission::{QUEUE_CHANNEL, lock_publication};
+use haku_jobs::{
+    submission::{QUEUE_CHANNEL, lock_publication},
+    test_send::JobRegistryError,
+};
 use haku_storage::{InstanceId, outbox::OutboxEntry};
 use sqlx::{Postgres, Transaction};
 use tokio::{sync::Notify, time::MissedTickBehavior};
@@ -52,6 +55,7 @@ pub(crate) async fn publish(compute: Arc<Compute>) {
             tracing::warn!(
                 event = "outbox.publish_failed",
                 error = %error,
+                sqlstate = sqlstate(&error).as_deref(),
                 "could not list Outbox flags"
             );
         }
@@ -71,6 +75,7 @@ impl Compute {
             if let Err(error) = self.drain_outbox(instance.into(), version).await {
                 tracing::warn!(
                     event = "outbox.publish_failed", instance_id = %instance, flag_version = version, error = %error,
+                    sqlstate = sqlstate(&error).as_deref(),
                     "could not drain the Instance Outbox"
                 );
             }
@@ -79,12 +84,22 @@ impl Compute {
     }
 
     async fn drain_outbox(&self, instance: InstanceId, version: i64) -> Result<()> {
-        self.databases.close_outbox(instance, version).await?;
+        self.databases
+            .close_outbox(instance, version)
+            .await
+            .context("cannot close the Outbox version")?;
         loop {
-            let entries = self.databases.outbox_batch(instance, version).await?;
+            let entries = self
+                .databases
+                .outbox_batch(instance, version)
+                .await
+                .context("cannot read the Outbox batch")?;
             let Some(last) = entries.last() else { break };
             self.publish_outbox_batch(instance, &entries).await?;
-            self.databases.acknowledge_outbox(instance, last).await?;
+            self.databases
+                .acknowledge_outbox(instance, last)
+                .await
+                .context("cannot acknowledge the published Outbox batch")?;
         }
         sqlx::query(
             "UPDATE instance_outbox_flags SET flagged_at = NULL
@@ -103,8 +118,14 @@ impl Compute {
         instance: InstanceId,
         entries: &[OutboxEntry],
     ) -> Result<()> {
-        let mut tx = self.registry.begin().await?;
-        lock_publication(&mut tx, instance.into()).await?;
+        let mut tx = self
+            .registry
+            .begin()
+            .await
+            .context("cannot start Outbox publication")?;
+        lock_publication(&mut tx, instance.into())
+            .await
+            .context("cannot lock Outbox publication")?;
         let mut queued = 0;
         for entry in entries {
             queued += enqueue(&mut tx, instance, entry, self.outbox.retry_window_days).await?;
@@ -114,7 +135,8 @@ impl Compute {
                 .bind(QUEUE_CHANNEL)
                 .bind(instance.to_string())
                 .execute(&mut *tx)
-                .await?;
+                .await
+                .context("cannot notify Workers of queued Jobs")?;
         }
         tx.commit()
             .await
@@ -125,6 +147,19 @@ impl Compute {
         );
         Ok(())
     }
+}
+
+/// The PostgreSQL error code under a failure's context, the only driver detail safe to log.
+fn sqlstate(error: &anyhow::Error) -> Option<String> {
+    // Neither lookup reaches into a SQLite error's sources, whose codes are not SQLSTATEs.
+    let code = match error.downcast_ref::<JobRegistryError>() {
+        Some(error) => error.sqlstate(),
+        None => error
+            .downcast_ref::<sqlx::Error>()?
+            .as_database_error()?
+            .code(),
+    };
+    code.map(std::borrow::Cow::into_owned)
 }
 
 async fn enqueue(

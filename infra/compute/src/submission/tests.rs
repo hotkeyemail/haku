@@ -608,6 +608,95 @@ async fn sweep_recovers_a_committed_submission_and_replays_an_unacknowledged_pub
 }
 
 #[tokio::test]
+async fn publication_failures_log_a_fixed_reason_and_only_the_sqlstate() -> Result<()> {
+    use tracing::instrument::WithSubscriber as _;
+
+    let Some(mut fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let id = Uuid::new_v4().into();
+    let outcome = fixture
+        .compute
+        .accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id,
+                sender: ADDRESS,
+                recipients: &["blind@external.test".parse()?],
+            },
+            MESSAGE,
+            "",
+            NOW,
+        )
+        .await;
+    assert_eq!(outcome, Ok(SubmissionOutcome::Accepted(id)));
+    // Give up on a held publication lock quickly.
+    let options: PgConnectOptions = std::env::var("HAKU_TEST_REGISTRY_URL")?.parse()?;
+    fixture.compute.registry = PgPool::connect_with(options.options([
+        ("search_path", format!("{},public", fixture.schema)),
+        ("lock_timeout", "100ms".to_owned()),
+    ]))
+    .await?;
+    let compute = &fixture.compute;
+
+    let log_file = fixture.directory.path().join("outbox.log");
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .flatten_event(true)
+        .with_writer(std::fs::File::create(&log_file)?)
+        .finish();
+    let subscriber = tracing::Dispatch::new(subscriber);
+    // With a second dispatcher alive, a parallel test cannot cache these callsites as disabled.
+    let _other = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let sweep = || compute.sweep_outbox().with_subscriber(subscriber.clone());
+
+    let mut holder = compute.registry.begin().await?;
+    haku_jobs::submission::lock_publication(&mut holder, fixture.instance.into()).await?;
+    sweep().await?;
+    holder.rollback().await?;
+
+    sqlx::query("ALTER TABLE jobs ADD CONSTRAINT refuse_jobs CHECK (false)")
+        .execute(&compute.registry)
+        .await?;
+    sweep().await?;
+    sqlx::query("ALTER TABLE jobs DROP CONSTRAINT refuse_jobs")
+        .execute(&compute.registry)
+        .await?;
+
+    sqlx::query(
+        "CREATE TRIGGER lose_publish_ack BEFORE DELETE ON outbox
+         BEGIN SELECT RAISE(ABORT, 'synthetic driver detail'); END",
+    )
+    .execute(&mut fixture.sqlite().await?)
+    .await?;
+    sweep().await?;
+
+    let failures = std::fs::read_to_string(log_file)?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .filter(|event| {
+            event
+                .as_ref()
+                .map_or(true, |event| event["event"] == "outbox.publish_failed")
+        })
+        .map(|event| event.map(|event| (event["error"].clone(), event["sqlstate"].clone())))
+        .collect::<Result<Vec<_>, _>>()?;
+    let null = serde_json::Value::Null;
+    assert_eq!(
+        failures,
+        [
+            ("cannot lock Outbox publication".into(), "55P03".into()),
+            ("cannot enqueue the Outbox Job".into(), "23514".into()),
+            ("cannot acknowledge the published Outbox batch".into(), null),
+        ]
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn publishing_an_old_version_leaves_a_reopened_flag_set() -> Result<()> {
     let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
         return Ok(());
