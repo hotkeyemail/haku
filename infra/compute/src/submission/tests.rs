@@ -161,6 +161,87 @@ async fn concurrent_mail_accounts_share_the_instance_quota() -> Result<()> {
 }
 
 #[tokio::test]
+async fn the_mail_account_quota_refuses_before_writing_a_message_object() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 1,
+        instance: 10,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let outcome = fixture
+        .compute
+        .accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id: Uuid::from_u128(1).into(),
+                sender: ADDRESS,
+                recipients: &[
+                    "first@outside.test".parse()?,
+                    "second@outside.test".parse()?,
+                ],
+            },
+            MESSAGE,
+            "",
+            NOW,
+        )
+        .await;
+    assert_eq!(outcome, Err(SubmissionRejection::RateLimit));
+    assert_eq!(fixture.committed().await?, 0);
+    assert!(!fixture.message_directory().exists());
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn quota_charges_expire_at_exactly_twenty_four_hours() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 1,
+        instance: 1,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let recipients = ["someone@outside.test".parse()?];
+    let accept = |id, time| {
+        fixture.compute.accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id,
+                sender: ADDRESS,
+                recipients: &recipients,
+            },
+            MESSAGE,
+            "",
+            time,
+        )
+    };
+    let first = Uuid::from_u128(1).into();
+    let next = Uuid::from_u128(2).into();
+    assert_eq!(
+        accept(first, NOW).await,
+        Ok(SubmissionOutcome::Accepted(first))
+    );
+    assert_eq!(
+        accept(next, NOW + 86_399).await,
+        Err(SubmissionRejection::RateLimit)
+    );
+    assert_eq!(
+        accept(next, NOW + 86_400).await,
+        Ok(SubmissionOutcome::Accepted(next))
+    );
+    assert_eq!(fixture.committed().await?, 2);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn lost_commit_reply_reads_the_same_id_before_any_retry() -> Result<()> {
     let Some(fixture) = Fixture::new(SendingLimits {
         mail_account: 1,

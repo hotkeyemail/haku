@@ -76,14 +76,10 @@ impl Config {
             optional_setting("HAKU_MAX_RETRY_WINDOW_DAYS")?,
             optional_setting("HAKU_DKIM_TRANSIT_MARGIN_DAYS")?,
         )?;
-        let defaults = SendingLimits::default();
-        let sending_limits = SendingLimits {
-            mail_account: recipient_limit(
-                "HAKU_MAIL_ACCOUNT_DAILY_RECIPIENT_LIMIT",
-                defaults.mail_account,
-            )?,
-            instance: recipient_limit("HAKU_INSTANCE_DAILY_RECIPIENT_LIMIT", defaults.instance)?,
-        };
+        let sending_limits = sending_limits(
+            optional_setting(MAIL_ACCOUNT_RECIPIENT_LIMIT)?,
+            optional_setting(INSTANCE_RECIPIENT_LIMIT)?,
+        )?;
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
             optional_setting("RUST_LOG")?.as_deref(),
@@ -105,14 +101,30 @@ impl Config {
     }
 }
 
-/// Reads a rolling sending quota in recipients.
-fn recipient_limit(name: &str, default: i64) -> Result<i64> {
-    let Some(value) = optional_setting(name)? else {
+const MAIL_ACCOUNT_RECIPIENT_LIMIT: &str = "HAKU_MAIL_ACCOUNT_DAILY_RECIPIENT_LIMIT";
+const INSTANCE_RECIPIENT_LIMIT: &str = "HAKU_INSTANCE_DAILY_RECIPIENT_LIMIT";
+
+fn sending_limits(mail_account: Option<String>, instance: Option<String>) -> Result<SendingLimits> {
+    let defaults = SendingLimits::default();
+    Ok(SendingLimits {
+        mail_account: recipient_limit(
+            MAIL_ACCOUNT_RECIPIENT_LIMIT,
+            mail_account,
+            defaults.mail_account,
+        )?,
+        instance: recipient_limit(INSTANCE_RECIPIENT_LIMIT, instance, defaults.instance)?,
+    })
+}
+
+fn recipient_limit(name: &str, value: Option<String>, default: i64) -> Result<i64> {
+    let Some(value) = value else {
         return Ok(default);
     };
     value
-        .parse()
-        .ok()
+        .bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| value.parse().ok())
+        .flatten()
         .filter(|limit| *limit > 0)
         .with_context(|| format!("{name} must be a positive whole number of recipients"))
 }
@@ -197,9 +209,39 @@ fn setting(name: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dkim_retention, key_encryption_key};
+    use super::{dkim_retention, key_encryption_key, sending_limits};
 
     const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    #[test]
+    fn recipient_limits_have_independent_defaults_and_overrides() -> anyhow::Result<()> {
+        let limits = sending_limits(None, None)?;
+        assert_eq!((limits.mail_account, limits.instance), (500, 5_000));
+        let limits = sending_limits(Some("40".into()), None)?;
+        assert_eq!((limits.mail_account, limits.instance), (40, 5_000));
+        let limits = sending_limits(None, Some("90".into()))?;
+        assert_eq!((limits.mail_account, limits.instance), (500, 90));
+        Ok(())
+    }
+
+    #[test]
+    fn an_invalid_recipient_limit_stops_startup_and_names_the_setting() {
+        for invalid in ["0", "-1", "+5", "1.5", "5d", " 5", "9223372036854775808"] {
+            let value = Some(invalid.to_owned());
+            assert!(
+                sending_limits(value.clone(), None).is_err_and(|error| error
+                    .to_string()
+                    .contains("HAKU_MAIL_ACCOUNT_DAILY_RECIPIENT_LIMIT")),
+                "{invalid:?}"
+            );
+            assert!(
+                sending_limits(None, value).is_err_and(|error| error
+                    .to_string()
+                    .contains("HAKU_INSTANCE_DAILY_RECIPIENT_LIMIT")),
+                "{invalid:?}"
+            );
+        }
+    }
 
     #[test]
     fn compute_starts_without_a_key_encryption_key() -> anyhow::Result<()> {
