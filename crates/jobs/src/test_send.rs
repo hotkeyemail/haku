@@ -120,6 +120,32 @@ impl TestOutcome {
     }
 }
 
+/// Whether the single attempt may reach the SMTP server.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StartOutcome {
+    /// The attempt is recorded as running.
+    Started,
+    /// The claim expired or was taken over.
+    ClaimLost,
+    /// The Domain no longer belongs to the Instance that queued the test.
+    OwnershipChanged,
+}
+
+impl StartOutcome {
+    /// The result to checkpoint when the attempt must not run.
+    #[must_use]
+    pub fn refusal(self) -> Option<TestOutcome> {
+        match self {
+            Self::Started => None,
+            Self::ClaimLost => Some(TestOutcome::Interrupted),
+            Self::OwnershipChanged => Some(TestOutcome::Failed {
+                stage: ReplyStage::Connect,
+                reason: "domain_ownership_changed",
+            }),
+        }
+    }
+}
+
 /// A registry operation could not be completed or confirmed.
 #[derive(Debug, thiserror::Error)]
 #[error("Test Send registry operation failed")]
@@ -156,7 +182,7 @@ impl<'a> TestQueue<'a> {
 
     /// Starts the single attempt under a live claim and records the candidate fingerprint.
     ///
-    /// Returns false when ownership or claim authority has changed.
+    /// Starts nothing when Domain ownership or claim authority has changed, and says which.
     ///
     /// # Errors
     ///
@@ -165,10 +191,13 @@ impl<'a> TestQueue<'a> {
         &self,
         claim: &TestClaim,
         fingerprint: &CredentialFingerprint,
-    ) -> Result<bool, JobRegistryError> {
+    ) -> Result<StartOutcome, JobRegistryError> {
         let mut tx = self.registry.begin().await?;
-        if self.lock_claim(&mut tx, claim).await?.is_none() || !owns_domain(&mut tx, claim).await? {
-            return Ok(false);
+        if self.lock_claim(&mut tx, claim).await?.is_none() {
+            return Ok(StartOutcome::ClaimLost);
+        }
+        if !owns_domain(&mut tx, claim).await? {
+            return Ok(StartOutcome::OwnershipChanged);
         }
         let started = sqlx::query(
             "UPDATE test_send_results AS t
@@ -187,7 +216,12 @@ impl<'a> TestQueue<'a> {
         .rows_affected()
             == 1;
         tx.commit().await?;
-        Ok(started)
+        // Worker has already matched the settings, so only an expired claim leaves the row alone.
+        Ok(if started {
+            StartOutcome::Started
+        } else {
+            StartOutcome::ClaimLost
+        })
     }
 
     /// Commits the accepted recipient subset before Worker releases the DATA terminator.

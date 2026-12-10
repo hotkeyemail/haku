@@ -189,8 +189,11 @@ impl Worker {
             return failed(ReplyStage::Connect, "fingerprint_failed");
         };
         match queue.start(claim, &fingerprint).await {
-            Ok(true) => {}
-            Ok(false) => return TestOutcome::Interrupted,
+            Ok(started) => {
+                if let Some(refusal) = started.refusal() {
+                    return refusal;
+                }
+            }
             Err(error) => {
                 report_registry_error("sending.test_start_failed", &error);
                 return failed(ReplyStage::Connect, "registry_unavailable");

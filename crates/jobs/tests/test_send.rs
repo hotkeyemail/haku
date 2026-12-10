@@ -1,7 +1,7 @@
 //! Exercises Test Send claims and activation against PostgreSQL.
 
 use haku_jobs::test_send::{
-    CredentialFingerprint, DEFAULT_INSTANCE_CLAIM_LIMIT, TestOutcome, TestQueue,
+    CredentialFingerprint, DEFAULT_INSTANCE_CLAIM_LIMIT, StartOutcome, TestOutcome, TestQueue,
 };
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
@@ -23,7 +23,10 @@ async fn takeover_fences_the_old_worker_and_keeps_uncertainty() -> Result<()> {
     let claim = queue.claim().await?.ok_or("queued Test Send")?;
     assert_eq!(claim.generation, 1);
     let fingerprint = Fixture::fingerprint()?;
-    assert!(queue.start(&claim, &fingerprint).await?);
+    assert_eq!(
+        queue.start(&claim, &fingerprint).await?,
+        StartOutcome::Started
+    );
     assert!(queue.record_handoff(&claim, &[0]).await?);
     fixture.expire_claim().await?;
     assert!(!queue.renew(&claim).await?);
@@ -54,13 +57,12 @@ async fn domain_move_before_checkpoint_preserves_the_pass_without_activating() -
     );
     let claim = queue.claim().await?.ok_or("queued Test Send")?;
     let fingerprint = Fixture::fingerprint()?;
-    assert!(queue.start(&claim, &fingerprint).await?);
+    assert_eq!(
+        queue.start(&claim, &fingerprint).await?,
+        StartOutcome::Started
+    );
     assert!(queue.record_handoff(&claim, &[0]).await?);
-    sqlx::query("UPDATE domains SET instance_id = $1 WHERE name = $2")
-        .bind(fixture.other_instance)
-        .bind(&fixture.domain)
-        .execute(&fixture.registry)
-        .await?;
+    fixture.move_domain().await?;
     assert!(
         queue
             .checkpoint(&claim, TestOutcome::Passed(fingerprint))
@@ -79,6 +81,55 @@ async fn domain_move_before_checkpoint_preserves_the_pass_without_activating() -
 }
 
 #[tokio::test]
+async fn domain_move_before_start_fails_the_test_as_an_ownership_change() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let queue = TestQueue::new(
+        &fixture.registry,
+        fixture.worker,
+        DEFAULT_INSTANCE_CLAIM_LIMIT,
+    );
+    let claim = queue.claim().await?.ok_or("queued Test Send")?;
+    fixture.move_domain().await?;
+    let started = queue.start(&claim, &Fixture::fingerprint()?).await?;
+    assert_eq!(started, StartOutcome::OwnershipChanged);
+    let refusal = started.refusal().ok_or("a refused start has an outcome")?;
+    assert!(queue.checkpoint(&claim, refusal).await?);
+    assert_eq!(
+        fixture.failure().await?,
+        (
+            "failed".to_owned(),
+            Some("domain_ownership_changed".to_owned())
+        )
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn an_expired_claim_cannot_start_and_stays_a_lost_claim() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    let queue = TestQueue::new(
+        &fixture.registry,
+        fixture.worker,
+        DEFAULT_INSTANCE_CLAIM_LIMIT,
+    );
+    let claim = queue.claim().await?.ok_or("queued Test Send")?;
+    fixture.expire_claim().await?;
+    let started = queue.start(&claim, &Fixture::fingerprint()?).await?;
+    assert_eq!(started, StartOutcome::ClaimLost);
+    let refusal = started.refusal().ok_or("a refused start has an outcome")?;
+    assert!(queue.checkpoint(&claim, refusal).await?);
+    assert_eq!(
+        fixture.failure().await?,
+        ("interrupted".to_owned(), Some("claim_lost".to_owned()))
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn checkpoint_after_expiry_can_activate_if_the_claim_was_not_recovered() -> Result<()> {
     let Some(fixture) = Fixture::new().await? else {
         return Ok(());
@@ -90,7 +141,10 @@ async fn checkpoint_after_expiry_can_activate_if_the_claim_was_not_recovered() -
     );
     let claim = queue.claim().await?.ok_or("queued Test Send")?;
     let fingerprint = Fixture::fingerprint()?;
-    assert!(queue.start(&claim, &fingerprint).await?);
+    assert_eq!(
+        queue.start(&claim, &fingerprint).await?,
+        StartOutcome::Started
+    );
     assert!(queue.renew(&claim).await?);
     assert!(queue.record_handoff(&claim, &[0]).await?);
     fixture.expire_claim().await?;
@@ -134,7 +188,10 @@ async fn credential_or_generation_changes_prevent_activation() -> Result<()> {
         );
         let claim = queue.claim().await?.ok_or("queued Test Send")?;
         let fingerprint = Fixture::fingerprint()?;
-        assert!(queue.start(&claim, &fingerprint).await?);
+        assert_eq!(
+            queue.start(&claim, &fingerprint).await?,
+            StartOutcome::Started
+        );
         assert!(queue.record_handoff(&claim, &[0]).await?);
         if changed == "candidate_changed" {
             sqlx::query("UPDATE test_send_results SET credential_fingerprint = 'different'")
@@ -259,6 +316,24 @@ impl Fixture {
                      '[\"one@example.net\"]', clock_timestamp() + interval '15 minutes')",
         ).bind(self.test_id).bind(self.instance).bind(&self.domain).execute(&self.registry).await?;
         Ok(())
+    }
+
+    async fn move_domain(&self) -> Result<()> {
+        sqlx::query("UPDATE domains SET instance_id = $1 WHERE name = $2")
+            .bind(self.other_instance)
+            .bind(&self.domain)
+            .execute(&self.registry)
+            .await?;
+        Ok(())
+    }
+
+    async fn failure(&self) -> Result<(String, Option<String>)> {
+        Ok(sqlx::query_as(
+            "SELECT state::text, failure_reason FROM test_send_results WHERE test_id = $1",
+        )
+        .bind(self.test_id)
+        .fetch_one(&self.registry)
+        .await?)
     }
 
     async fn expire_claim(&self) -> Result<()> {
