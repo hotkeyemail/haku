@@ -95,8 +95,6 @@ async fn deliver_at(
         received_at,
     );
     let message = build_message(received, &authentication_results, &message);
-    let metadata = MessageMetadata::parse(&message);
-    let imap_metadata = haku_protocol::imap::message_metadata(&message);
     let mut objects: HashMap<InstanceId, MessageObjectKey> = HashMap::new();
     for DeliveryRecipient {
         instance_id,
@@ -106,22 +104,40 @@ async fn deliver_at(
         let instance_id = InstanceId::from(*instance_id);
         let message_object =
             get_or_store_message_object(compute, instance_id, &message, &mut objects).await?;
-        let new_message = NewMessage {
-            id: new_message_id()?,
+        let new_message = new_message(
+            new_message_id()?,
             message_object,
-            fingerprint: fingerprint.clone(),
-            size: u64::try_from(message.len()).unwrap_or(u64::MAX),
+            fingerprint.clone(),
+            &message,
             received_at,
-            subject: metadata.subject.clone(),
-            header_message_id: metadata.message_id.clone(),
-            references: metadata.references.clone(),
-            headers: metadata.headers.clone(),
-            sent_date: metadata.sent_date.clone(),
-            imap_metadata: imap_metadata.clone(),
-        };
+        );
         store(compute, instance_id, recipient, &new_message).await?;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The metadata of a Message Object about to be added to a Mail Account.
+pub(crate) fn new_message(
+    id: MessageId,
+    message_object: MessageObjectKey,
+    fingerprint: DeliveryFingerprint,
+    message: &[u8],
+    received_at: i64,
+) -> NewMessage {
+    let metadata = MessageMetadata::parse(message);
+    NewMessage {
+        id,
+        message_object,
+        fingerprint,
+        size: u64::try_from(message.len()).unwrap_or(u64::MAX),
+        received_at,
+        subject: metadata.subject,
+        header_message_id: metadata.message_id,
+        references: metadata.references,
+        headers: metadata.headers,
+        sent_date: metadata.sent_date,
+        imap_metadata: haku_protocol::imap::message_metadata(message),
+    }
 }
 
 async fn read_message_body(compute: &Arc<Compute>, body: Body) -> Result<Vec<u8>, StatusCode> {

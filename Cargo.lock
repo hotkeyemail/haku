@@ -828,6 +828,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "haku-contract",
+ "haku-core",
  "haku-delivery",
  "haku-telemetry",
  "secrecy",

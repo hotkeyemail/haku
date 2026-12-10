@@ -7,6 +7,10 @@ use sqlx::{Connection, SqliteConnection};
 
 use crate::{InstanceDatabases, InstanceId, MailAccountId, MessageObjectKey};
 
+mod status;
+
+pub use status::{StatusChange, SubmissionRecipient, SubmissionStatus};
+
 /// Length of the rolling recipient quota window, in seconds.
 const QUOTA_WINDOW: i64 = 24 * 60 * 60;
 
@@ -79,6 +83,10 @@ pub struct NewSubmission<'a> {
     pub has_8bit_body: bool,
     /// The acceptance timestamp, in Unix seconds.
     pub accepted_at: i64,
+    /// The Message's `Message-ID` without angle brackets, to name it in a failure notice.
+    pub original_message_id: Option<&'a str>,
+    /// The Message's decoded `Subject`, to name it in a failure notice.
+    pub original_subject: Option<&'a str>,
 }
 
 impl std::fmt::Debug for NewSubmission<'_> {
@@ -329,8 +337,9 @@ async fn insert_submission(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO submissions (id, mail_account_id, envelope_sender, message_object,
-                                  message_size, has_8bit_body, accepted_at, recipient_count)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                  message_size, has_8bit_body, accepted_at, recipient_count,
+                                  original_message_id, original_subject)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(submission.mail_account_id.as_str())
@@ -340,6 +349,8 @@ async fn insert_submission(
     .bind(submission.has_8bit_body)
     .bind(submission.accepted_at)
     .bind(i64::try_from(submission.recipients.len()).unwrap_or(i64::MAX))
+    .bind(submission.original_message_id)
+    .bind(submission.original_subject)
     .execute(&mut *tx)
     .await?;
     for (position, recipient) in (0_i64..).zip(submission.recipients) {

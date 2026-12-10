@@ -9,6 +9,7 @@ mod imap;
 mod jmap;
 mod outbox;
 mod routing;
+mod status;
 mod submission;
 mod test_send;
 
@@ -217,6 +218,10 @@ fn router(
         ));
     let worker = Router::new()
         .route(
+            haku_contract::SUBMISSION_STATUS_PATH,
+            post(status::apply).layer(DefaultBodyLimit::max(status::STATUS_BODY_LIMIT)),
+        )
+        .route(
             haku_contract::RELEASE_TEST_SEND_PATH,
             post(test_send::release),
         )
@@ -390,7 +395,7 @@ mod tests {
     use axum::http::{HeaderMap, HeaderValue};
     use haku_contract::{
         DKIM_PATH, PREPARE_TEST_SEND_PATH, RELEASE_TEST_SEND_PATH, REQUEST_ID_HEADER,
-        SUBMIT_MESSAGE_PATH,
+        SUBMISSION_STATUS_PATH, SUBMIT_MESSAGE_PATH,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -440,6 +445,12 @@ mod tests {
             ),
             (
                 RELEASE_TEST_SEND_PATH,
+                &worker,
+                [&edge, &control_plane],
+                missing_json,
+            ),
+            (
+                SUBMISSION_STATUS_PATH,
                 &worker,
                 [&edge, &control_plane],
                 missing_json,

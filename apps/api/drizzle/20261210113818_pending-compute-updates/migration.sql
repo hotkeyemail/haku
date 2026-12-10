@@ -1,0 +1,1 @@
+CREATE INDEX "jobs_pending_compute_updates" ON "jobs" ((("pending_compute_updates" -> 0 ->> 'retry_at')::bigint)) WHERE "pending_compute_updates" <> '[]'::jsonb;

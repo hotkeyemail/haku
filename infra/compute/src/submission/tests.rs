@@ -569,6 +569,8 @@ async fn the_guarded_write_rechecks_the_instance_quota() -> Result<()> {
         message_size: 11,
         has_8bit_body: false,
         accepted_at: NOW,
+        original_message_id: None,
+        original_subject: None,
     };
     let second = NewSubmission {
         id: Uuid::from_u128(2).into(),
@@ -579,6 +581,8 @@ async fn the_guarded_write_rechecks_the_instance_quota() -> Result<()> {
         message_size: 11,
         has_8bit_body: false,
         accepted_at: NOW,
+        original_message_id: None,
+        original_subject: None,
     };
     compute
         .databases
@@ -622,6 +626,8 @@ async fn the_guarded_write_rechecks_the_mail_account_quota() -> Result<()> {
         message_size: 11,
         has_8bit_body: false,
         accepted_at: NOW,
+        original_message_id: None,
+        original_subject: None,
     };
     let second = NewSubmission {
         id: Uuid::from_u128(2).into(),
@@ -747,6 +753,8 @@ async fn lost_commit_reply_reads_the_same_id_before_any_retry() -> Result<()> {
         message_size: 11,
         has_8bit_body: false,
         accepted_at: NOW,
+        original_message_id: None,
+        original_subject: None,
     };
     let writes = AtomicUsize::new(0);
     let outcome = compute
@@ -1008,6 +1016,8 @@ async fn closing_a_flag_while_acceptance_is_in_flight_requires_a_new_version() -
         message_size: 11,
         has_8bit_body: false,
         accepted_at: NOW,
+        original_message_id: None,
+        original_subject: None,
     };
     let first_flag = std::sync::OnceLock::new();
     let earlier = NewSubmission {

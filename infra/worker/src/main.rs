@@ -6,6 +6,7 @@ mod config;
 mod external_smtp;
 mod submission;
 mod test_send;
+mod updates;
 
 use std::time::Duration;
 

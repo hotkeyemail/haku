@@ -45,7 +45,8 @@ pub use read::{
 };
 
 pub use submissions::{
-    NewSubmission, RecordSubmissionError, SendingLimits, SubmissionQuota,
+    NewSubmission, RecordSubmissionError, SendingLimits, StatusChange, SubmissionQuota,
+    SubmissionRecipient, SubmissionStatus,
     jmap::{
         JmapSubmissionCommit, JmapSubmissionRow, NewJmapSubmission, SubmissionGuard,
         SubmissionSource,
@@ -107,6 +108,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_dkim_selectors.sql"),
     include_str!("../migrations/0009_submissions.sql"),
     include_str!("../migrations/0010_jmap_submissions.sql"),
+    include_str!("../migrations/0011_submission_status.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.
@@ -204,6 +206,8 @@ impl InstanceDatabases {
                 "DELETE FROM changes WHERE mail_account_id = ?",
                 "DELETE FROM subscriptions WHERE mail_account_id = ?",
                 "DELETE FROM uploads WHERE mail_account_id = ?",
+                // The Submissions stay for delivery and quota, without what named their Messages.
+                "UPDATE submissions SET original_message_id = NULL, original_subject = NULL WHERE mail_account_id = ?",
                 "DELETE FROM mail_accounts WHERE id = ?",
             ] {
                 sqlx::query(sql).bind(id).execute(&mut *transaction).await?;

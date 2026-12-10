@@ -29,6 +29,7 @@ use crate::{
     config::{Config, ConnectionSettings, SendingConfig},
     external_smtp::{self, SmtpSetupError},
     submission::{self, SubmissionDelivery},
+    updates::ComputeUpdates,
 };
 
 /// Bound the number of open SMTP exchanges per Worker in addition to the per-Instance limit.
@@ -54,6 +55,7 @@ pub(crate) struct Worker {
     pub(crate) submissions: SubmissionDelivery,
     client: reqwest::Client,
     release_url: reqwest::Url,
+    updates: ComputeUpdates,
 }
 
 impl Worker {
@@ -72,6 +74,7 @@ impl Worker {
         let release_url = config.compute_url.join(RELEASE_TEST_SEND_PATH)?;
         let storage = MessageStorage::new(config.message_directory.join(TEST_SEND_DIRECTORY));
         let submissions = SubmissionDelivery::new(config.message_directory.clone(), verifier);
+        let updates = ComputeUpdates::new(&config.compute_url, config.compute_secret.clone())?;
         Ok(Arc::new(Self {
             registry,
             id,
@@ -80,6 +83,7 @@ impl Worker {
             submissions,
             client,
             release_url,
+            updates,
         }))
     }
 
@@ -96,6 +100,8 @@ impl Worker {
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut attempts = JoinSet::new();
         let mut releases = JoinSet::new();
+        // Apart from delivery, so a slow or absent Compute holds up no Job.
+        let mut updates = JoinSet::new();
         loop {
             tokio::select! {
                 () = next_poll(&mut tick, wake) => {
@@ -105,9 +111,16 @@ impl Worker {
                         let worker = Arc::clone(self);
                         releases.spawn(async move { worker.release_objects().await });
                     }
+                    if updates.is_empty() {
+                        let worker = Arc::clone(self);
+                        updates.spawn(async move {
+                            worker.updates.send(&worker.delivery_queue()).await;
+                        });
+                    }
                 }
                 Some(finished) = attempts.join_next() => report_task(finished),
                 Some(finished) = releases.join_next() => report_task(finished),
+                Some(finished) = updates.join_next() => report_task(finished),
             }
         }
     }

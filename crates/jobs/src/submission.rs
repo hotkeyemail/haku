@@ -16,6 +16,7 @@ use crate::{
 };
 
 mod checkpoint;
+mod updates;
 
 use checkpoint::DeliveryState;
 pub use checkpoint::{AttemptOutcome, Checkpointed, Completion, ExpiredJob, Retry};

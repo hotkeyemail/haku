@@ -89,6 +89,10 @@ after submission. Set `HAKU_RETRY_FIRST_DELAY_SECONDS`,
 do not start with a value outside it. [Retries and recipient outcomes](../../docs/architecture.md#retries-and-recipient-outcomes)
 describes the rules.
 
+When Worker stops trying a recipient without a confirmed acceptance, the sender finds a
+failure notice in their INBOX. Compute applies it, so while Compute is down delivery
+continues and notices arrive once it returns.
+
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project

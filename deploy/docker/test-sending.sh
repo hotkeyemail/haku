@@ -263,3 +263,40 @@ assert attempts("Compose lost reply") == [
 PYTHON
   rm "$HAKU_SMTP_FIXTURES/starttls.json"
 }
+
+NOTICES=(bad@retry.test:confirmed_failed gone@retry.test:unconfirmed)
+
+# While Compute is down, Worker keeps to the retry schedule and holds the Mail Account update. The
+# sender gets the notice when Compute returns.
+check_compute_outage() {
+  local job_id pending=
+  cat > "$HAKU_SMTP_FIXTURES/starttls.json" <<'EOF_SCRIPT'
+{
+  "recipient_sequences": {
+    "outage@retry.test": ["451 4.2.1 Later", "451 4.2.1 Later", "451 4.2.1 Later", "550 5.1.1 No"]
+  }
+}
+EOF_SCRIPT
+  job_id=$(python3 deploy/docker/test-submission.py outage) || return 1
+  for _ in {1..40}; do
+    [[ "$(registry_query "SELECT count(*) FROM jobs WHERE job_id = '$job_id'")" == 1 ]] && break
+    sleep 0.25
+  done
+  docker compose kill compute || return 1
+  wait_for_outcomes "$job_id" '["confirmed_failed"]' || return 1
+  [[ "$(registry_query "SELECT pending_compute_updates <> '[]' FROM jobs
+    WHERE job_id = '$job_id'")" == t ]] || return 1
+  docker compose logs --no-color worker | grep -F '"event":"job.compute_update_failed"' |
+    grep -F "$job_id" >/dev/null || return 1
+  docker compose start compute || return 1
+  for _ in {1..60}; do
+    pending=$(registry_query "SELECT pending_compute_updates <> '[]' FROM jobs
+      WHERE job_id = '$job_id'")
+    [[ "$pending" == f ]] && break
+    sleep 1
+  done
+  [[ "$pending" == f ]] || return 1
+  python3 deploy/docker/test-notices.py "${NOTICES[@]}" outage@retry.test:confirmed_failed ||
+    return 1
+  rm "$HAKU_SMTP_FIXTURES/starttls.json"
+}

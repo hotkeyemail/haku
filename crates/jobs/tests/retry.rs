@@ -2,6 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use haku_contract::SubmissionStatusUpdate;
 use haku_delivery::{DeliveryFailure, DeliveryReason, RecipientOutcome};
 use haku_jobs::{
     progress::{Outcome, RecipientProgress, TerminalReason},
@@ -20,6 +21,137 @@ const HOUR: Duration = Duration::from_hours(1);
 const DAY: Duration = Duration::from_hours(24);
 /// Distance from a due time at which the injected clock proves which side of it a Job is on.
 const SLACK: Duration = Duration::from_secs(1);
+
+#[tokio::test]
+async fn a_status_update_is_pending_until_acknowledged_and_names_envelope_positions() -> Result<()>
+{
+    let Some(fixture) = Fixture::new(&["first@example.net", "second@example.net"]).await? else {
+        return Ok(());
+    };
+    let start = fixture.submitted;
+    assert_eq!(fixture.queue(start).due_updates().await?, []);
+    let claim = fixture.claim(start).await?;
+    assert!(fixture.queue(start).record_handoff(&claim, &[0]).await?);
+    fixture
+        .queue(start)
+        .checkpoint(
+            &claim,
+            &AttemptOutcome::Recipients(vec![
+                RecipientOutcome::Accepted,
+                RecipientOutcome::Temporary(refused(451)),
+            ]),
+        )
+        .await?;
+    let first = fixture.queue(start).due_updates().await?;
+    let [update] = first.as_slice() else {
+        return Err(format!("expected one pending update: {first:?}").into());
+    };
+    assert_eq!(update.submission_id, fixture.job.into());
+    assert_eq!(
+        summary(update),
+        [
+            (0, Outcome::AcceptedByRemote),
+            (1, Outcome::TemporaryFailed)
+        ]
+    );
+
+    // The next change replaces the unacknowledged update with a newer version.
+    let retry_at = start + 30 * MINUTE + SLACK;
+    let retry = fixture.claim(retry_at).await?;
+    fixture
+        .queue(retry_at)
+        .checkpoint(
+            &retry,
+            &AttemptOutcome::Recipients(vec![RecipientOutcome::Permanent(refused(550))]),
+        )
+        .await?;
+    let second = fixture.queue(retry_at).due_updates().await?;
+    let [newer] = second.as_slice() else {
+        return Err(format!("expected one pending update: {second:?}").into());
+    };
+    assert!(newer.version > update.version);
+    assert_eq!(
+        summary(newer),
+        [
+            (0, Outcome::AcceptedByRemote),
+            (1, Outcome::ConfirmedFailed)
+        ]
+    );
+    // The completed Job has dropped the addresses while the update is still pending.
+    fixture.assert_released().await?;
+
+    // Acknowledging the older version leaves the newer one pending.
+    fixture.queue(retry_at).acknowledge_update(update).await?;
+    assert_eq!(fixture.queue(retry_at).due_updates().await?, second);
+    fixture.queue(retry_at).acknowledge_update(newer).await?;
+    assert_eq!(fixture.queue(retry_at).due_updates().await?, []);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn a_refused_status_update_waits_without_causing_another_delivery() -> Result<()> {
+    let Some(fixture) = Fixture::new(&["one@example.net"]).await? else {
+        return Ok(());
+    };
+    let start = fixture.submitted;
+    let claim = fixture.claim(start).await?;
+    assert!(fixture.queue(start).record_handoff(&claim, &[0]).await?);
+    let accepted = AttemptOutcome::Recipients(vec![RecipientOutcome::Accepted]);
+    fixture.queue(start).checkpoint(&claim, &accepted).await?;
+    let pending = fixture.queue(start).due_updates().await?;
+    // A lost checkpoint reply is repeated, which must neither resend nor add a version.
+    assert!(matches!(
+        fixture.queue(start).checkpoint(&claim, &accepted).await?,
+        Some(Checkpointed::Repeated)
+    ));
+    assert_eq!(fixture.queue(start).due_updates().await?, pending);
+
+    let [update] = pending.as_slice() else {
+        return Err(format!("expected one pending update: {pending:?}").into());
+    };
+    fixture.queue(start).defer_update(update).await?;
+    assert_eq!(fixture.queue(start).due_updates().await?, []);
+    assert!(fixture.queue(start + DAY).claim().await?.is_none());
+    assert_eq!(fixture.queue(start + MINUTE).due_updates().await?, pending);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn expiry_leaves_a_status_update_and_a_repeated_deferral_adds_none() -> Result<()> {
+    let Some(fixture) = Fixture::new(&["one@example.net"]).await? else {
+        return Ok(());
+    };
+    let not_ready = AttemptOutcome::DeferredNotReady {
+        reason: "not_verified",
+    };
+    let mut now = fixture.submitted;
+    let claim = fixture.claim(now).await?;
+    fixture.queue(now).checkpoint(&claim, &not_ready).await?;
+    let first = fixture.queue(now).due_updates().await?;
+    fixture
+        .queue(now)
+        .acknowledge_update(first.first().ok_or("no update for the deferral")?)
+        .await?;
+    now += 30 * MINUTE + SLACK;
+    let claim = fixture.claim(now).await?;
+    fixture.queue(now).checkpoint(&claim, &not_ready).await?;
+    assert_eq!(fixture.queue(now).due_updates().await?, []);
+
+    let after_window = fixture.submitted + 6 * DAY;
+    assert_eq!(fixture.queue(after_window).expire().await?.len(), 1);
+    let expired = fixture.queue(after_window).due_updates().await?;
+    let update = expired.first().ok_or("no update for the expiry")?;
+    assert_eq!(summary(update), [(0, Outcome::RetryExhausted)]);
+    fixture.cleanup().await
+}
+
+fn summary(update: &SubmissionStatusUpdate) -> Vec<(u32, Outcome)> {
+    update
+        .recipients
+        .iter()
+        .map(|recipient| (recipient.position, recipient.delivery.outcome))
+        .collect()
+}
 
 #[tokio::test]
 async fn temporary_failures_retry_after_30_minutes_doubling_to_a_4_hour_cap() -> Result<()> {

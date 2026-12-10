@@ -1,0 +1,55 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "30151aef-73f5-4fd0-9c0f-ea30871d1df7",
+  "prevIds": [
+    "e08e2177-f872-4789-bef1-0c736685228b"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "jobs",
+        "jobs_pending_compute_updates"
+      ],
+      "writes": [
+        "s|idx|public.jobs_pending_compute_updates",
+        "n|idx|public.jobs_pending_compute_updates",
+        "e|idx|public.jobs_pending_compute_updates",
+        "n|rel|public.jobs_pending_compute_updates"
+      ],
+      "reads": [
+        "n|tbl|public.jobs",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
+        "name": "jobs_pending_compute_updates",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "((\"pending_compute_updates\" -> 0 ->> 'retry_at')::bigint)",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"pending_compute_updates\" <> '[]'::jsonb",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

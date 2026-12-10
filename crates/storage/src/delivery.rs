@@ -89,7 +89,7 @@ impl StoredMessage {
 pub struct DeliverMessageError(#[from] sqlx::Error);
 
 /// What a delivery reads before writing, guarded by the change counter.
-struct Snapshot {
+pub(crate) struct Snapshot {
     mail_account_id: String,
     change_counter: i64,
     inbox_id: String,
@@ -119,7 +119,9 @@ impl InstanceDatabases {
     ) -> Result<Option<StoredMessage>, DeliverMessageError> {
         let mut connection = self.open(instance_id).await?;
         for _ in 0..MAX_WRITE_ATTEMPTS {
-            let Some(snapshot) = read_snapshot(&mut connection, recipient, message).await? else {
+            let Some(snapshot) =
+                read_snapshot(&mut connection, recipient.as_str(), message).await?
+            else {
                 return Ok(None);
             };
             // The batch's guard on the change counter keeps this check valid until it commits.
@@ -136,9 +138,9 @@ impl InstanceDatabases {
     }
 }
 
-async fn read_snapshot(
+pub(crate) async fn read_snapshot(
     connection: &mut SqliteConnection,
-    recipient: &EmailAddress,
+    recipient: &str,
     message: &NewMessage,
 ) -> Result<Option<Snapshot>, sqlx::Error> {
     let Some((mail_account_id, change_counter, inbox_id, uid_next)) =
@@ -148,7 +150,7 @@ async fn read_snapshot(
                ON m.mail_account_id = a.id AND m.role = 'inbox'
              WHERE a.address = ?",
         )
-        .bind(recipient.as_str())
+        .bind(recipient)
         .fetch_optional(&mut *connection)
         .await?
     else {
@@ -275,37 +277,52 @@ async fn write_batch(
     snapshot: &Snapshot,
     message: &NewMessage,
 ) -> Result<Option<StoredMessage>, sqlx::Error> {
+    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+    let stored = insert_into_inbox(&mut transaction, snapshot, message).await?;
+    if stored.is_some() {
+        transaction.commit().await?;
+    } else {
+        transaction.rollback().await?;
+    }
+    Ok(stored)
+}
+
+/// Adds the message to the snapshot's INBOX within the caller's write transaction. Returns `None`,
+/// leaving the caller to roll back, if the change counter moved since the snapshot.
+pub(crate) async fn insert_into_inbox(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    snapshot: &Snapshot,
+    message: &NewMessage,
+) -> Result<Option<StoredMessage>, sqlx::Error> {
     let change = snapshot.change_counter + 1;
     let stored = StoredMessage::from_snapshot(snapshot, change, message.id)?;
     let message_id = message.id.to_string();
-    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
 
     let guard = increment_change_counter(
-        &mut transaction,
+        transaction,
         &snapshot.mail_account_id,
         snapshot.change_counter,
     )
     .await?;
     let uid_updated =
-        increment_uid_next(&mut transaction, &snapshot.inbox_id, snapshot.uid_next).await?;
+        increment_uid_next(transaction, &snapshot.inbox_id, snapshot.uid_next).await?;
 
     if guard.rows_affected() != 1 || uid_updated.rows_affected() != 1 {
-        transaction.rollback().await?;
         return Ok(None);
     }
 
-    insert_message(&mut transaction, snapshot, message, &message_id).await?;
+    insert_message(transaction, snapshot, message, &message_id).await?;
     insert_thread_key_list(
-        &mut transaction,
+        transaction,
         &snapshot.mail_account_id,
         &message_id,
         &thread_keys(message).collect::<Vec<_>>(),
     )
     .await?;
-    insert_message_headers(&mut transaction, &message_id, &message.headers).await?;
-    insert_sent_date(&mut transaction, &message_id, message.sent_date.as_deref()).await?;
+    insert_message_headers(transaction, &message_id, &message.headers).await?;
+    insert_sent_date(transaction, &message_id, message.sent_date.as_deref()).await?;
     insert_mailbox_message(
-        &mut transaction,
+        transaction,
         &snapshot.inbox_id,
         &message_id,
         snapshot.uid_next,
@@ -313,15 +330,13 @@ async fn write_batch(
     )
     .await?;
     insert_change_log(
-        &mut transaction,
+        transaction,
         &snapshot.mail_account_id,
         change,
         message.id,
         snapshot,
     )
     .await?;
-
-    transaction.commit().await?;
     Ok(Some(stored))
 }
 

@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 argon2.workspace = true
 haku-contract.workspace = true
+haku-core.workspace = true
 haku-delivery.workspace = true
 haku-telemetry.workspace = true
 secrecy.workspace = true

@@ -219,6 +219,10 @@ export const jobs = pgTable(
       .where(sql`${table.claimExpiresAt} IS NOT NULL AND ${table.completedAt} IS NULL`),
     index("jobs_submission_id").on(table.submissionId),
     uniqueIndex("jobs_test_id").on(table.testId),
+    // Worker reads the status updates Compute has not acknowledged on every poll.
+    index("jobs_pending_compute_updates")
+      .on(sql`((${table.pendingComputeUpdates} -> 0 ->> 'retry_at')::bigint)`)
+      .where(sql`${table.pendingComputeUpdates} <> '[]'::jsonb`),
     index("jobs_test_objects_to_release")
       .on(table.completedAt)
       .where(

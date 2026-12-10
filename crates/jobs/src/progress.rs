@@ -1,86 +1,10 @@
 //! Where each recipient of a Submission stands, as the closed set of delivery outcomes.
 
+use haku_core::delivery::RecipientDelivery;
+pub use haku_core::delivery::{Outcome, TerminalReason};
 use haku_delivery::{DeliveryFailure, DeliveryReason};
 use haku_telemetry::redact::ReplyStage;
 use serde::{Deserialize, Serialize};
-
-/// The closed set of outcomes Haku records for one recipient.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Outcome {
-    /// The last attempt failed without crossing the handoff boundary, and will be retried.
-    TemporaryFailed,
-    /// The batch waits for its Sending Activation to be ready.
-    DeferredNotReady,
-    /// The Relay was at capacity and started no attempt.
-    RelaySaturated,
-    /// An attempt may have delivered the Message, and Haku is retrying.
-    HandoffUnconfirmedRetrying,
-    /// The remote server confirmed acceptance.
-    AcceptedByRemote,
-    /// Delivery failed for good, and no attempt may have delivered the Message.
-    ConfirmedFailed,
-    /// The retry window ended, and no attempt may have delivered the Message.
-    RetryExhausted,
-    /// Haku stopped trying, and an attempt may have delivered the Message.
-    Unconfirmed,
-}
-
-impl Outcome {
-    /// The name stored in the Platform Registry and written to diagnostics.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TemporaryFailed => "temporary_failed",
-            Self::DeferredNotReady => "deferred_not_ready",
-            Self::RelaySaturated => "relay_saturated",
-            Self::HandoffUnconfirmedRetrying => "handoff_unconfirmed_retrying",
-            Self::AcceptedByRemote => "accepted_by_remote",
-            Self::ConfirmedFailed => "confirmed_failed",
-            Self::RetryExhausted => "retry_exhausted",
-            Self::Unconfirmed => "unconfirmed",
-        }
-    }
-
-    /// Whether Haku has stopped trying this recipient.
-    #[must_use]
-    pub const fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            Self::AcceptedByRemote
-                | Self::ConfirmedFailed
-                | Self::RetryExhausted
-                | Self::Unconfirmed
-        )
-    }
-
-    /// Whether the recipient may have the Message although Haku cannot confirm it.
-    #[must_use]
-    pub const fn delivery_uncertain(self) -> bool {
-        matches!(self, Self::HandoffUnconfirmedRetrying | Self::Unconfirmed)
-    }
-}
-
-/// Why Haku stopped trying a recipient it could not confirm delivery for.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TerminalReason {
-    /// The remote server rejected the recipient or cannot carry the Message.
-    PermanentFailure,
-    /// The retry window ended.
-    RetryWindowExpired,
-}
-
-impl TerminalReason {
-    /// The name stored in the Platform Registry and written to diagnostics.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::PermanentFailure => "permanent_failure",
-            Self::RetryWindowExpired => "retry_window_expired",
-        }
-    }
-}
 
 /// What the last attempt reported, already redacted and bounded.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -139,6 +63,27 @@ pub struct RecipientProgress {
     /// What the last attempt or deferral reported.
     #[serde(flatten)]
     pub diagnostic: Diagnostic,
+}
+
+impl From<&RecipientProgress> for RecipientDelivery {
+    fn from(progress: &RecipientProgress) -> Self {
+        let Diagnostic {
+            stage,
+            reason,
+            smtp_code,
+            enhanced_status,
+            smtp_reply_summary,
+        } = progress.diagnostic.clone();
+        Self {
+            outcome: progress.outcome,
+            terminal_reason: progress.terminal_reason,
+            stage,
+            reason,
+            smtp_code,
+            enhanced_status,
+            smtp_reply_summary,
+        }
+    }
 }
 
 /// What happened to one recipient since its progress was last saved.

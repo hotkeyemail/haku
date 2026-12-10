@@ -31,6 +31,9 @@ pub(super) struct DeliveryState {
     /// Attempts that left recipients to retry, which sets the backoff.
     #[serde(default)]
     failed_attempts: u32,
+    /// Counts the changes to `progress`, so Compute can apply them in order.
+    #[serde(default)]
+    pub(super) status_version: u64,
 }
 
 impl DeliveryState {
@@ -55,6 +58,23 @@ impl DeliveryState {
         }
     }
 
+    /// Gives changed progress a new version and returns the `pending_compute_updates` value
+    /// that asks for it to be sent. A newer status carries all of an older one, so it replaces
+    /// whatever was still pending.
+    pub(super) fn pending_update(
+        &mut self,
+        previous: &[Option<RecipientProgress>],
+    ) -> Option<Json<[PendingUpdate; 1]>> {
+        if self.progress == previous {
+            return None;
+        }
+        self.status_version = self.status_version.saturating_add(1);
+        Some(Json([PendingUpdate {
+            version: self.status_version,
+            retry_at: 0,
+        }]))
+    }
+
     fn count(&self, outcome: Outcome) -> usize {
         self.progress
             .iter()
@@ -62,6 +82,14 @@ impl DeliveryState {
             .filter(|progress| progress.outcome == outcome)
             .count()
     }
+}
+
+/// A status Compute has not acknowledged, in a Job's `pending_compute_updates`.
+#[derive(Serialize)]
+pub(super) struct PendingUpdate {
+    version: u64,
+    /// When to try again, in microseconds since the Unix epoch.
+    retry_at: i64,
 }
 
 /// The result of one claim of a Submission.
@@ -244,9 +272,10 @@ impl DeliveryQueue<'_> {
         if remaining.is_zero() {
             state.expire();
         }
+        let update = state.pending_update(&claim.state.progress);
         let saved = if state.eligible().is_empty() {
             let completion = self
-                .complete(&mut tx, claim.job_id, Some(claim.attempt_id), state)
+                .complete(&mut tx, claim.job_id, Some(claim.attempt_id), state, update)
                 .await?;
             Checkpointed::Completed(completion)
         } else {
@@ -254,7 +283,10 @@ impl DeliveryQueue<'_> {
             let delay = outcome
                 .retry_delay(&self.policy, state.failed_attempts)
                 .min(remaining);
-            Checkpointed::Scheduled(self.schedule(&mut tx, claim, state, now, delay).await?)
+            Checkpointed::Scheduled(
+                self.schedule(&mut tx, claim, state, update, now, delay)
+                    .await?,
+            )
         };
         tx.commit().await?;
         Ok(Some(saved))
@@ -323,8 +355,10 @@ impl DeliveryQueue<'_> {
             return Ok(None);
         };
         state.progress.resize(state.addresses.len(), None);
+        let previous = state.progress.clone();
         state.expire();
-        let completion = self.complete(&mut tx, job_id, None, state).await?;
+        let update = state.pending_update(&previous);
+        let completion = self.complete(&mut tx, job_id, None, state, update).await?;
         tx.commit().await?;
         Ok(Some(completion))
     }
@@ -344,6 +378,7 @@ impl DeliveryQueue<'_> {
         tx: &mut Transaction<'_, Postgres>,
         claim: &DeliveryClaim,
         state: DeliveryState,
+        update: Option<Json<[PendingUpdate; 1]>>,
         now: i64,
         delay: Duration,
     ) -> Result<Retry, sqlx::Error> {
@@ -352,6 +387,7 @@ impl DeliveryQueue<'_> {
         let (next_retry_at, expires_at, queue_age_ms): (String, String, i64) = sqlx::query_as(
             "UPDATE jobs SET checkpointed_attempt_id = $2, possible_handoff = NULL,
                  claimed_by = NULL, claim_expires_at = NULL, recipients = $3,
+                 pending_compute_updates = coalesce($7, pending_compute_updates),
                  due_at = 'epoch'::timestamptz + $4::bigint * interval '1 microsecond'
              WHERE job_id = $1
              RETURNING to_char(due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
@@ -367,6 +403,7 @@ impl DeliveryQueue<'_> {
         .bind(due)
         .bind(self.policy.window.as_secs_f64())
         .bind(now)
+        .bind(update)
         .fetch_one(&mut **tx)
         .await?;
         Ok(Retry {
@@ -385,6 +422,7 @@ impl DeliveryQueue<'_> {
         job_id: Uuid,
         attempt_id: Option<Uuid>,
         mut state: DeliveryState,
+        update: Option<Json<[PendingUpdate; 1]>>,
     ) -> Result<Completion, sqlx::Error> {
         state.addresses.clear();
         let accepted_by_remote = state.count(Outcome::AcceptedByRemote);
@@ -399,7 +437,8 @@ impl DeliveryQueue<'_> {
                      checkpointed_attempt_id = coalesce($2, checkpointed_attempt_id),
                      possible_handoff = NULL, claimed_by = NULL, claim_expires_at = NULL,
                      message_object = NULL, message_size = NULL, envelope_sender = NULL,
-                     recipients = $3
+                     recipients = $3,
+                     pending_compute_updates = coalesce($5, pending_compute_updates)
                  WHERE job_id = $1
                  RETURNING job_id, instance_id, outbox_version, created_at, completed_at
              ), tombstone AS (
@@ -413,6 +452,7 @@ impl DeliveryQueue<'_> {
         .bind(attempt_id)
         .bind(Json(state))
         .bind(self.now)
+        .bind(update)
         .fetch_one(&mut **tx)
         .await?;
         Ok(Completion {

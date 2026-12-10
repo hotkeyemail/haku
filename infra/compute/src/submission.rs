@@ -27,7 +27,11 @@ use haku_storage::{
 };
 use tracing::Instrument as _;
 
-use crate::{Compute, access::parse_access, delivery::received_at};
+use crate::{
+    Compute,
+    access::parse_access,
+    delivery::{MessageMetadata, received_at},
+};
 
 /// How often acceptance can retry after flag closure or a lost commit reply with no stored ID.
 const WRITE_ATTEMPTS: usize = 4;
@@ -47,6 +51,8 @@ pub(crate) struct StoredSubmission {
     key: MessageObjectKey,
     message_size: i64,
     has_8bit_body: bool,
+    original_message_id: Option<String>,
+    original_subject: Option<String>,
 }
 
 impl StoredSubmission {
@@ -64,6 +70,8 @@ impl StoredSubmission {
             message_size: self.message_size,
             has_8bit_body: self.has_8bit_body,
             accepted_at: account.now,
+            original_message_id: self.original_message_id.as_deref(),
+            original_subject: self.original_subject.as_deref(),
         }
     }
 
@@ -298,6 +306,7 @@ impl Compute {
             .await?;
         let message_size =
             i64::try_from(bytes.len()).map_err(|_overflow| SubmissionRejection::TooLarge)?;
+        let original = MessageMetadata::parse(&bytes);
         let key = self
             .message_storage
             .put(account.instance_id, &bytes)
@@ -309,6 +318,8 @@ impl Compute {
             key,
             message_size,
             has_8bit_body,
+            original_message_id: original.message_id,
+            original_subject: original.subject,
         })
     }
 

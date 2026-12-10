@@ -240,6 +240,10 @@ echo "Compose setup accepted SMTP Submission on 465 and 587, delivered both, and
 # Runs before the sign-in throttling checks, which lock this Mail Account out.
 check_retries
 echo "Compose setup retried only the remaining recipients after a temporary failure and a lost reply"
+python3 deploy/docker/test-notices.py "${NOTICES[@]}"
+echo "Compose setup left a notice after a permanent rejection and after an unconfirmed ending"
+check_compute_outage
+echo "Compose setup delivered through a Compute outage and added the notice afterwards"
 
 python3 deploy/docker/test-jmap-submission.py
 
@@ -308,7 +312,8 @@ with sqlite3.connect((data / f"{instance}.sqlite3").as_uri() + "?mode=ro", uri=T
     [(uid, name, key)] = db.execute(
         "SELECT mm.uid, mb.name, m.message_object FROM mailbox_messages mm"
         " JOIN mailboxes mb ON mb.id = mm.mailbox_id JOIN messages m ON m.id = mm.message_id"
-        " WHERE mb.name = 'INBOX'"
+        # The rest of the INBOX is failure notices.
+        " WHERE mb.name = 'INBOX' AND m.subject = 'Hello'"
     )
     assert (uid, name) == (1, "INBOX")
     prepared = [

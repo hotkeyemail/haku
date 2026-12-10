@@ -1,5 +1,6 @@
 //! Internal Compute API contract.
 
+use haku_core::delivery::RecipientDelivery;
 use haku_core::email_address::EmailAddress;
 use haku_core::message::Uid;
 use haku_core::submission::SubmissionId;
@@ -48,6 +49,38 @@ pub const PREPARE_TEST_SEND_PATH: &str = "/internal/sending/test";
 
 /// Releases the Message Object of a finished Test Send using Worker's credential.
 pub const RELEASE_TEST_SEND_PATH: &str = "/internal/worker/sending/test/release";
+
+/// Applies the status of a Submission using Worker's credential.
+///
+/// Compute answers `204 No Content` once nothing is left for Worker to repeat, including when it
+/// already applied this version or no longer has the Submission.
+pub const SUBMISSION_STATUS_PATH: &str = "/internal/worker/sending/status";
+
+/// The status of a Submission's recipients, as of one version.
+///
+/// Recipients are named by envelope position, so no address leaves the Instance for this.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubmissionStatusUpdate {
+    /// Instance that accepted the Submission.
+    pub instance_id: Uuid,
+    /// The Submission.
+    pub submission_id: SubmissionId,
+    /// Increases with each change, so an older status never replaces a newer one.
+    pub version: u64,
+    /// Every recipient that has a status.
+    pub recipients: Vec<RecipientStatus>,
+}
+
+/// The status of one envelope recipient.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RecipientStatus {
+    /// Zero-based place of the recipient in the envelope.
+    pub position: u32,
+    /// Where the recipient stands.
+    #[serde(flatten)]
+    pub delivery: RecipientDelivery,
+}
 
 /// Isolates ephemeral Test Send objects from ordinary Message Objects.
 pub const TEST_SEND_DIRECTORY: &str = "test-sends";

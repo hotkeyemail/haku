@@ -86,15 +86,12 @@ def check_after_activation():
         assert status == "OK" and messages[0][1] == MESSAGE
 
 
-def submit_retries():
+def submit_each(*scenarios):
     """Queues one Message per delivery scenario and prints their Submission IDs."""
     queued = []
     with smtplib.SMTP_SSL("127.0.0.1", SUBMISSIONS_PORT, timeout=10, context=TLS) as smtp:
         smtp.login(ADDRESS, PASSWORD)
-        for subject, recipients in (
-            ("Compose retry", ["ok@retry.test", "later@retry.test", "bad@retry.test"]),
-            ("Compose lost reply", ["lost@retry.test", "gone@retry.test"]),
-        ):
+        for subject, recipients in scenarios:
             check_code(smtp.mail(ADDRESS), 250)
             for recipient in recipients:
                 check_code(smtp.rcpt(recipient), 250)
@@ -108,6 +105,11 @@ if sys.argv[1:] == ["before-activation"]:
 elif sys.argv[1:] == ["after-activation"]:
     check_after_activation()
 elif sys.argv[1:] == ["retries"]:
-    submit_retries()
+    submit_each(
+        ("Compose retry", ["ok@retry.test", "later@retry.test", "bad@retry.test"]),
+        ("Compose lost reply", ["lost@retry.test", "gone@retry.test"]),
+    )
+elif sys.argv[1:] == ["outage"]:
+    submit_each(("Compose outage", ["outage@retry.test"]))
 else:
     raise SystemExit("expected a Submission test phase")

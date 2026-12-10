@@ -65,6 +65,14 @@ The native interface **Worker** calls to hand off a prepared **Message** batch a
 Where one envelope recipient of a **Submission** stands, one of a closed set that keeps confirmed failure apart from delivery that may have happened.
 _Avoid_: Delivery status (except JMAP's `deliveryStatus`), bounce state
 
+**Submission status**:
+The **Delivery outcome** and last diagnostic of each envelope recipient of a **Submission**, in versions that **Worker** reports and **Compute** applies.
+_Avoid_: Delivery status (except JMAP's `deliveryStatus`)
+
+**Failure notice**:
+The report **Compute** stores in the submitting **Mail Account**'s INBOX for a recipient **Haku** stopped trying without confirming acceptance.
+_Avoid_: Bounce, DSN, NDR
+
 **Retry window**:
 The time after a **Submission** is accepted during which **Worker** can start another delivery attempt.
 _Avoid_: TTL, queue lifetime
