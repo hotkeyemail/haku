@@ -5,3 +5,6 @@
 pub mod email_address;
 pub mod message;
 pub mod thread;
+
+/// Shared validation and outcomes for accepting outbound mail.
+pub mod submission;

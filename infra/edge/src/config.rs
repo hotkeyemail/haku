@@ -4,6 +4,7 @@ use std::{env, net::SocketAddr};
 
 use anyhow::{Context, Result, ensure};
 use haku_contract::DEFAULT_MAX_MESSAGE_SIZE;
+use haku_protocol::smtp::SessionConfig;
 use haku_telemetry::logging::Logging;
 use reqwest::Url;
 use secrecy::{ExposeSecret, SecretString};
@@ -13,15 +14,22 @@ use crate::tls::CertificateFiles;
 /// Edge's token for Compute is 32 random bytes encoded in hex.
 const EDGE_SECRET_LENGTH: usize = 64;
 
+/// SMTP listeners and their shared session settings.
+pub(crate) struct SmtpConfig {
+    pub(crate) inbound: SocketAddr,
+    pub(crate) submission: SocketAddr,
+    pub(crate) submissions: SocketAddr,
+    pub(crate) session: SessionConfig,
+}
+
 /// Edge's deployment settings.
 pub(crate) struct Config {
-    pub(crate) smtp_bind: SocketAddr,
+    pub(crate) smtp: SmtpConfig,
     pub(crate) imap_bind: SocketAddr,
     pub(crate) imap_tls_bind: SocketAddr,
     pub(crate) jmap_bind: SocketAddr,
     /// The origin clients reach JMAP at, such as `https://mail.example.com`.
     pub(crate) jmap_origin: String,
-    pub(crate) hostname: String,
     pub(crate) compute_url: Url,
     pub(crate) edge_secret: SecretString,
     pub(crate) max_message_size: u64,
@@ -34,6 +42,12 @@ impl Config {
         let smtp_bind = setting("HAKU_EDGE_SMTP_BIND")?
             .parse()
             .context("HAKU_EDGE_SMTP_BIND must be a socket address")?;
+        let starttls_bind = setting("HAKU_EDGE_SUBMISSION_BIND")?
+            .parse()
+            .context("HAKU_EDGE_SUBMISSION_BIND must be a socket address")?;
+        let implicit_tls_bind = setting("HAKU_EDGE_SUBMISSIONS_BIND")?
+            .parse()
+            .context("HAKU_EDGE_SUBMISSIONS_BIND must be a socket address")?;
         let imap_bind = setting("HAKU_EDGE_IMAP_BIND")?
             .parse()
             .context("HAKU_EDGE_IMAP_BIND must be a socket address")?;
@@ -80,12 +94,19 @@ impl Config {
             optional_setting("RUST_LOG")?.as_deref(),
         )?;
         Ok(Self {
-            smtp_bind,
+            smtp: SmtpConfig {
+                inbound: smtp_bind,
+                submission: starttls_bind,
+                submissions: implicit_tls_bind,
+                session: SessionConfig {
+                    hostname,
+                    max_message_size,
+                },
+            },
             imap_bind,
             imap_tls_bind,
             jmap_bind,
             jmap_origin,
-            hostname,
             compute_url,
             edge_secret,
             max_message_size,

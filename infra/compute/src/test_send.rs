@@ -23,7 +23,7 @@ const QUEUE_LIFETIME_SECONDS: i32 = 15 * 60;
 const TEST_SEND_LOCK_NAMESPACE: i64 = 148;
 /// A fixed 7-bit body, with a leading dot to exercise the same DATA escaping as regular mail.
 const TEST_BODY: &str = "This is a Haku Test Send.\r\n.No reply is needed.";
-/// RFC 5321 §4.1.1.4 requires the final CRLF to be present in the prepared bytes.
+/// Separates RFC 5322 header fields and the body.
 const CRLF: &str = "\r\n";
 
 /// Why a Test Send was not queued.
@@ -142,10 +142,11 @@ async fn store_job(
         .fetch_one(&mut **tx)
         .await
         .map_err(|error| registry_error(&error))?;
-    let bytes = message(request, timestamp);
+    let mut bytes = message(request, timestamp).into_bytes();
+    haku_protocol::submission::ensure_final_crlf(&mut bytes);
     let key = compute
         .test_message_storage
-        .put(owner.into(), bytes.as_bytes())
+        .put(owner.into(), &bytes)
         .await
         .map_err(|error| internal_error_caused_by("cannot store the Test Send Message", error))?;
     let size = i64::try_from(bytes.len())
@@ -232,7 +233,7 @@ fn message(request: &PrepareTestSendRequest, timestamp: i64) -> String {
         "From: <{from}>{CRLF}To: <{to}>{CRLF}Date: {date}{CRLF}\
          Message-ID: <{test_id}@{domain}>{CRLF}Subject: Haku Test Send{CRLF}\
          MIME-Version: 1.0{CRLF}Content-Type: text/plain; charset=us-ascii{CRLF}\
-         Content-Transfer-Encoding: 7bit{CRLF}{CRLF}{TEST_BODY}{CRLF}"
+         Content-Transfer-Encoding: 7bit{CRLF}{CRLF}{TEST_BODY}"
     )
 }
 

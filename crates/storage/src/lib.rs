@@ -8,6 +8,7 @@ mod jmap_write;
 mod mailboxes;
 mod message_storage;
 mod read;
+mod submissions;
 
 use std::{fmt, path::PathBuf, time::Duration};
 
@@ -41,6 +42,8 @@ pub use read::{
     EmailSort, EmailSortProperty, LoggedChangeRow, MailAccountCredential, MailAccountId,
     MailboxRow, MailboxSnapshot, ReadMailError, ThreadSnapshot,
 };
+
+pub use submissions::{NewSubmission, RecordSubmissionError, SendingLimits};
 
 /// Registry identity used to select a local instance database.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -95,6 +98,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_imap_organise.sql"),
     include_str!("../migrations/0007_imap_metadata.sql"),
     include_str!("../migrations/0008_dkim_selectors.sql"),
+    include_str!("../migrations/0009_submissions.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.

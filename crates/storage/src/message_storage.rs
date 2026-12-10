@@ -2,6 +2,7 @@
 
 use std::{
     fmt,
+    io::ErrorKind,
     path::{Path, PathBuf},
     str::FromStr,
     sync::atomic::{AtomicU64, Ordering},
@@ -105,13 +106,35 @@ impl MessageStorage {
         let key = MessageObjectKey::of(bytes);
         let directory = self.instance_directory(instance_id);
         let path = directory.join(key.as_str());
-        if fs::try_exists(&path).await? {
-            return Ok(key);
+        match fs::File::open(&path).await {
+            Ok(file) => file.sync_all().await?,
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                self.write_object(&directory, &path, &key, bytes).await?;
+            }
+            Err(error) => return Err(error.into()),
         }
-        if !fs::try_exists(&directory).await? {
-            fs::create_dir_all(&directory).await?;
-            sync_directory(&self.directory).await?;
+        // A visible object or directory may belong to a writer that has not synced it yet.
+        sync_directory(&directory).await?;
+        sync_directory(&self.directory).await?;
+        if let Some(parent) = self.directory.parent() {
+            let path = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            sync_directory(path).await?;
         }
+        Ok(key)
+    }
+
+    async fn write_object(
+        &self,
+        directory: &Path,
+        path: &Path,
+        key: &MessageObjectKey,
+        bytes: &[u8],
+    ) -> std::io::Result<()> {
+        fs::create_dir_all(directory).await?;
         let partial = directory.join(format!(
             "{key}.{}.{}.partial",
             std::process::id(),
@@ -121,9 +144,14 @@ impl MessageStorage {
         file.write_all(bytes).await?;
         file.sync_all().await?;
         drop(file);
-        fs::rename(&partial, &path).await?;
-        sync_directory(&directory).await?;
-        Ok(key)
+        match fs::hard_link(&partial, path).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                fs::File::open(path).await?.sync_all().await?;
+            }
+            Err(error) => return Err(error),
+        }
+        fs::remove_file(partial).await
     }
 
     /// Reads a message object of the instance.

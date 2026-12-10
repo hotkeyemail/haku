@@ -5,3 +5,6 @@
 pub mod imap;
 pub mod jmap;
 pub mod smtp;
+
+/// Shared validation and preparation for outbound Messages.
+pub mod submission;

@@ -14,12 +14,11 @@ use std::future::Future;
 
 use anyhow::{Context, Result};
 use axum::http::HeaderValue;
-use haku_protocol::smtp::SessionConfig;
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::{
     compute::Compute,
-    config::Config,
+    config::{Config, SmtpConfig},
     routing::Routes,
     tls::{Certificates, RELOAD_INTERVAL},
 };
@@ -37,13 +36,8 @@ async fn main() -> Result<()> {
     refresh_routes_on_hangup(routes.clone())?;
     tokio::spawn(routing::signal_routing_changes(compute.clone()));
     let max_message_size = config.max_message_size;
-    let session = SessionConfig {
-        hostname: config.hostname,
-        max_message_size,
-    };
-    let smtp = TcpListener::bind(config.smtp_bind)
-        .await
-        .context("cannot listen on HAKU_EDGE_SMTP_BIND")?;
+    let limits = sign_in::SignInLimits::default();
+    start_smtp(config.smtp, &tls, &compute, routes, &limits).await?;
     let imap = TcpListener::bind(config.imap_bind)
         .await
         .context("cannot listen on HAKU_EDGE_IMAP_BIND")?;
@@ -56,18 +50,6 @@ async fn main() -> Result<()> {
     let origin = HeaderValue::from_str(&config.jmap_origin)
         .context("HAKU_EDGE_JMAP_ORIGIN must be a valid header value")?;
     let jmap_tls = tls.clone();
-    let smtp_tls = tls.clone();
-    tokio::spawn(accept(
-        smtp,
-        "SMTP",
-        move |stream, peer: std::net::SocketAddr| {
-            let routes = routes.clone();
-            let session = session.clone();
-            let tls = smtp_tls.clone();
-            async move { smtp::serve(stream, peer.ip().to_canonical(), session, &routes, &tls).await }
-        },
-    ));
-    let limits = sign_in::SignInLimits::default();
     let jmap = axum::serve(
         jmap_tls::JmapTlsListener::new(jmap_listener, jmap_tls),
         jmap::router(compute.clone(), origin, limits.clone())
@@ -119,6 +101,62 @@ async fn main() -> Result<()> {
         },
     ));
     jmap.await.context("JMAP listener failed")?;
+    Ok(())
+}
+
+/// Binds inbound SMTP, required STARTTLS Submission and implicit TLS Submission.
+async fn start_smtp(
+    config: SmtpConfig,
+    tls: &tokio_rustls::TlsAcceptor,
+    compute: &Compute,
+    routes: Routes,
+    limits: &sign_in::SignInLimits,
+) -> Result<()> {
+    let smtp = TcpListener::bind(config.inbound)
+        .await
+        .context("cannot listen on HAKU_EDGE_SMTP_BIND")?;
+    let submission = TcpListener::bind(config.submission)
+        .await
+        .context("cannot listen on HAKU_EDGE_SUBMISSION_BIND")?;
+    let submissions = TcpListener::bind(config.submissions)
+        .await
+        .context("cannot listen on HAKU_EDGE_SUBMISSIONS_BIND")?;
+    let session = config.session;
+    let inbound = session.clone();
+    let inbound_tls = tls.clone();
+    tokio::spawn(accept(smtp, "SMTP", move |stream, peer| {
+        let routes = routes.clone();
+        let session = inbound.clone();
+        let tls = inbound_tls.clone();
+        async move { smtp::serve(stream, peer.ip().to_canonical(), session, &routes, &tls).await }
+    }));
+    for (listener, implicit_tls, name) in [
+        (submission, false, "Submission"),
+        (submissions, true, "Submissions"),
+    ] {
+        let session = session.clone();
+        let compute = compute.clone();
+        let limits = limits.clone();
+        let tls = tls.clone();
+        tokio::spawn(accept(listener, name, move |stream, peer| {
+            let session = session.clone();
+            let compute = compute.clone();
+            let limits = limits.clone();
+            let tls = tls.clone();
+            async move {
+                smtp::serve_submission(
+                    stream,
+                    peer.ip().to_canonical(),
+                    session,
+                    &compute,
+                    &limits,
+                    &tls,
+                    implicit_tls,
+                )
+                .await
+            }
+        }));
+    }
     Ok(())
 }
 

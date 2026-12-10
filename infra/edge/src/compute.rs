@@ -1,5 +1,9 @@
 //! The internal Compute API, as Edge calls it.
 
+mod submission;
+
+pub(crate) use submission::SubmissionUpload;
+
 use std::{io, net::IpAddr, num::NonZeroU32};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -167,7 +171,7 @@ impl Compute {
         Upload { parts, response }
     }
 
-    /// Checks IMAP credentials; `Err` means Compute could not answer.
+    /// Checks Mail Account credentials; `Err` means Compute could not answer.
     pub(crate) async fn authenticate(
         &self,
         credentials: Credentials,

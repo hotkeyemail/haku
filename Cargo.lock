@@ -734,6 +734,7 @@ dependencies = [
  "haku-auth",
  "haku-contract",
  "haku-core",
+ "haku-jobs",
  "haku-protocol",
  "haku-storage",
  "haku-telemetry",

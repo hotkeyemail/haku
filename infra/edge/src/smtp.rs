@@ -1,4 +1,6 @@
-//! Inbound SMTP connections, driven by the portable session.
+//! Inbound SMTP and Submission connections, driven by the portable session.
+
+mod submission;
 
 use std::{collections::HashMap, net::IpAddr, time::Duration};
 
@@ -13,17 +15,25 @@ use tokio_rustls::TlsAcceptor;
 use uuid::Uuid;
 
 use crate::{
-    compute::{Envelope, Upload},
+    compute::{Compute, Envelope, Upload},
     routing::{Route, Routes},
+    sign_in::SignInLimits,
 };
 
 /// One connection's state outside the portable session.
 struct Connection<'a> {
     client_ip: IpAddr,
     received_by: &'a str,
-    upload: Option<Upload>,
-    /// The instance of each accepted recipient, by address.
-    instances: HashMap<String, Uuid>,
+    mail: Mail<'a>,
+}
+
+enum Mail<'a> {
+    Inbound {
+        routes: &'a Routes,
+        upload: Option<Upload>,
+        instances: HashMap<String, Uuid>,
+    },
+    Submission(submission::Connection<'a>),
 }
 
 /// How long Edge waits for the client between reads; RFC 5321 section 4.5.3.2.7 suggests 5 minutes.
@@ -34,7 +44,6 @@ const READ_BUFFER_SIZE: usize = 16 * 1024;
 
 /// What the session asks of the connection after an event.
 enum Next {
-    Continue,
     Close,
     StartTls,
 }
@@ -46,7 +55,7 @@ enum Next {
 /// Returns an error if writing to or reading from the connection fails, or if
 /// the TLS handshake the client asked for fails.
 pub(crate) async fn serve<S>(
-    mut stream: S,
+    stream: S,
     client_ip: IpAddr,
     config: SessionConfig,
     routes: &Routes,
@@ -56,46 +65,130 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let received_by = config.hostname.clone();
-    let mut session = Session::new(config);
-    stream.write_all(session.greeting().as_bytes()).await?;
-    stream.flush().await?;
-    if matches!(
-        converse(&mut stream, &mut session, routes, client_ip, &received_by).await?,
-        Next::StartTls
-    ) {
-        let mut stream = tls.accept(stream).await?;
-        session.tls_started();
-        // The session never asks for TLS twice.
-        converse(&mut stream, &mut session, routes, client_ip, &received_by).await?;
-    }
-    Ok(())
+    let mail = Mail::Inbound {
+        routes,
+        upload: None,
+        instances: HashMap::new(),
+    };
+    serve_session(
+        stream,
+        Session::new(config),
+        Connection {
+            client_ip,
+            received_by: &received_by,
+            mail,
+        },
+        tls,
+    )
+    .await
 }
 
-/// Runs the session over `stream` until it closes or asks for TLS.
+/// Serves a Submission connection, securing the transport before greeting on the implicit port.
+pub(crate) async fn serve_submission<S>(
+    stream: S,
+    client_ip: IpAddr,
+    config: SessionConfig,
+    compute: &Compute,
+    limits: &SignInLimits,
+    tls: &TlsAcceptor,
+    implicit_tls: bool,
+) -> std::io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let received_by = config.hostname.clone();
+    let mail = Mail::Submission(submission::Connection {
+        compute,
+        limits,
+        access: None,
+        upload: None,
+        refusal: None,
+    });
+    let connection = Connection {
+        client_ip,
+        received_by: &received_by,
+        mail,
+    };
+    let session = Session::submission(config, implicit_tls);
+    if implicit_tls {
+        serve_session(negotiate_tls(stream, tls).await?, session, connection, tls).await
+    } else {
+        serve_session(stream, session, connection, tls).await
+    }
+}
+
+async fn serve_session<S>(
+    mut stream: S,
+    mut session: Session,
+    mut connection: Connection<'_>,
+    tls: &TlsAcceptor,
+) -> std::io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    stream.write_all(session.greeting().as_bytes()).await?;
+    stream.flush().await?;
+    let mut result = converse(&mut stream, &mut session, &mut connection).await;
+    if matches!(result, Ok(Next::StartTls)) {
+        let mut secure = negotiate_tls(stream, tls).await?;
+        session.tls_started();
+        // The session never asks for TLS twice.
+        result = converse(&mut secure, &mut session, &mut connection).await;
+    }
+    if let Mail::Inbound {
+        upload: Some(upload),
+        ..
+    } = connection.mail
+    {
+        upload.abort().await;
+    }
+    result.map(|_next| ())
+}
+
+async fn negotiate_tls<S>(
+    stream: S,
+    tls: &TlsAcceptor,
+) -> std::io::Result<tokio_rustls::server::TlsStream<S>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    timeout(READ_TIMEOUT, tls.accept(stream))
+        .await
+        .map_err(|_elapsed| {
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "SMTP TLS handshake timed out")
+        })?
+}
+
+/// Runs the session over the current transport until it closes or asks for TLS.
 async fn converse<S>(
     stream: &mut S,
     session: &mut Session,
-    routes: &Routes,
-    client_ip: IpAddr,
-    received_by: &str,
+    connection: &mut Connection<'_>,
 ) -> std::io::Result<Next>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let mut connection = Connection {
-        client_ip,
-        received_by,
-        upload: None,
-        instances: HashMap::new(),
-    };
     let mut buffer = vec![0; READ_BUFFER_SIZE];
     loop {
         while let Some(event) = session.next_event() {
-            match handle(event, stream, session, &mut connection, routes).await? {
-                Next::Continue => {}
-                next @ (Next::Close | Next::StartTls) => {
+            match event {
+                Event::Reply(reply) => stream.write_all(&reply).await?,
+                Event::StartTls => {
                     stream.flush().await?;
-                    return Ok(next);
+                    return Ok(Next::StartTls);
+                }
+                Event::Close => {
+                    stream.flush().await?;
+                    return Ok(Next::Close);
+                }
+                event @ (Event::CheckRecipient(_)
+                | Event::Authenticate(_)
+                | Event::MessageStarted { .. }) => {
+                    stream.flush().await?;
+                    connection.handle(event, session).await;
+                }
+                event @ (Event::MessageData(_) | Event::MessageEnded | Event::MessageAborted) => {
+                    connection.handle(event, session).await;
                 }
             }
         }
@@ -111,91 +204,131 @@ where
             }
         };
         if read == 0 {
-            if let Some(upload) = connection.upload.take() {
-                upload.abort().await;
-            }
             return Ok(Next::Close);
         }
         session.receive(&buffer[..read]);
     }
 }
 
-/// Acts on one session event.
-async fn handle<S>(
-    event: Event,
-    stream: &mut S,
-    session: &mut Session,
-    connection: &mut Connection<'_>,
-    routes: &Routes,
-) -> std::io::Result<Next>
-where
-    S: AsyncWrite + Unpin,
-{
-    match event {
-        Event::Reply(reply) => stream.write_all(&reply).await?,
-        Event::CheckRecipient(address) => {
-            stream.flush().await?;
-            let status = match routes.resolve(&address).await {
-                Some(Route::Accepted(instance_id)) => {
-                    connection
-                        .instances
-                        .insert(address.as_str().to_owned(), instance_id);
-                    RecipientStatus::Accepted
+impl Connection<'_> {
+    async fn handle(&mut self, event: Event, session: &mut Session) {
+        match event {
+            Event::Authenticate(payload) => {
+                if let Mail::Submission(connection) = &mut self.mail {
+                    session.submission_authenticated(
+                        connection.authenticate(self.client_ip, payload).await,
+                    );
                 }
-                Some(Route::UnknownMailAccount) => RecipientStatus::UnknownMailAccount,
-                Some(Route::NotRouted) => RecipientStatus::RelayDenied,
-                None => RecipientStatus::Unavailable,
-            };
-            session.recipient_checked(status);
-        }
-        Event::MessageStarted {
-            helo,
-            mail_from,
-            recipients,
-            protocol,
-        } => {
-            stream.flush().await?;
-            // The session only passes on recipients that were accepted above.
-            let recipients: Vec<DeliveryRecipient> = recipients
-                .into_iter()
-                .filter_map(|address| {
-                    let instance_id = *connection.instances.get(address.as_str())?;
-                    Some(DeliveryRecipient {
-                        instance_id,
-                        address,
-                    })
-                })
-                .collect();
-            connection.upload = Some(routes.compute().upload(&Envelope {
-                client_ip: connection.client_ip,
-                received_by: connection.received_by,
+            }
+            Event::CheckRecipient(address) => {
+                if let Mail::Inbound {
+                    routes, instances, ..
+                } = &mut self.mail
+                {
+                    let status = match routes.resolve(&address).await {
+                        Some(Route::Accepted(instance_id)) => {
+                            instances.insert(address.as_str().to_owned(), instance_id);
+                            RecipientStatus::Accepted
+                        }
+                        Some(Route::UnknownMailAccount) => RecipientStatus::UnknownMailAccount,
+                        Some(Route::NotRouted) => RecipientStatus::RelayDenied,
+                        None => RecipientStatus::Unavailable,
+                    };
+                    session.recipient_checked(status);
+                }
+            }
+            Event::MessageStarted {
+                helo,
+                mail_from,
+                recipients,
                 protocol,
-                helo: &helo,
-                mail_from: &mail_from,
-                recipients: &recipients,
-            }));
-        }
-        Event::MessageData(part) => {
-            if let Some(upload) = &connection.upload {
-                upload.send(part).await;
+            } => {
+                self.start_message(helo, mail_from, recipients, protocol);
             }
+            Event::MessageData(part) => self.send_part(part).await,
+            Event::MessageEnded => match &mut self.mail {
+                Mail::Inbound { upload, .. } => {
+                    let stored = match upload.take() {
+                        Some(upload) => upload.finish().await,
+                        None => false,
+                    };
+                    session.message_stored(stored);
+                }
+                Mail::Submission(connection) => {
+                    session.submission_finished(connection.finish_message().await);
+                }
+            },
+            Event::MessageAborted => self.reject_oversized().await,
+            Event::Reply(_) | Event::StartTls | Event::Close => {}
         }
-        Event::MessageEnded => {
-            let stored = match connection.upload.take() {
-                Some(upload) => upload.finish().await,
-                None => false,
-            };
-            session.message_stored(stored);
-        }
-        Event::MessageAborted => {
-            if let Some(upload) = connection.upload.take() {
-                upload.abort().await;
-            }
-        }
-        Event::StartTls => return Ok(Next::StartTls),
-        Event::Close => return Ok(Next::Close),
     }
-    Ok(Next::Continue)
+
+    async fn send_part(&self, part: Vec<u8>) {
+        match &self.mail {
+            Mail::Inbound { upload, .. } => {
+                if let Some(upload) = upload {
+                    upload.send(part).await;
+                }
+            }
+            Mail::Submission(connection) => {
+                if let Some(upload) = &connection.upload {
+                    upload.send(part).await;
+                }
+            }
+        }
+    }
+
+    async fn reject_oversized(&mut self) {
+        match &mut self.mail {
+            Mail::Inbound { upload, .. } => {
+                if let Some(upload) = upload.take() {
+                    upload.abort().await;
+                }
+            }
+            Mail::Submission(connection) => connection.reject_oversized(),
+        }
+    }
+
+    fn start_message(
+        &mut self,
+        helo: String,
+        mail_from: String,
+        recipients: Vec<haku_core::email_address::EmailAddress>,
+        protocol: haku_protocol::smtp::TransmissionProtocol,
+    ) {
+        match &mut self.mail {
+            Mail::Inbound {
+                routes,
+                upload,
+                instances,
+            } => {
+                let recipients: Vec<DeliveryRecipient> = recipients
+                    .into_iter()
+                    .filter_map(|address| {
+                        Some(DeliveryRecipient {
+                            instance_id: *instances.get(address.as_str())?,
+                            address,
+                        })
+                    })
+                    .collect();
+                *upload = Some(routes.compute().upload(&Envelope {
+                    client_ip: self.client_ip,
+                    received_by: self.received_by,
+                    protocol,
+                    helo: &helo,
+                    mail_from: &mail_from,
+                    recipients: &recipients,
+                }));
+            }
+            Mail::Submission(connection) => connection.start_message(
+                self.client_ip,
+                self.received_by,
+                helo,
+                mail_from,
+                recipients,
+            ),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ docker compose up --build --detach
 | `compute` | Mail operations; holds the `compute-data` volume with instance databases and message objects |
 | `worker` | Publishes the Sending Connection catalog, runs Test Sends and mounts Message Storage read-only |
 | `seed` | Creates the seed instance, its domain and mail account through Compute, then exits |
-| `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), IMAP STARTTLS on `HAKU_IMAP_PORT` (143 by default), implicit TLS IMAP on `HAKU_IMAPS_PORT` (993 by default), and JMAP on loopback at `HAKU_JMAP_PORT` (8080 by default) |
+| `edge` | Inbound SMTP, published on `HAKU_SMTP_PORT` (25 by default), SMTP Submission with required STARTTLS on `HAKU_SUBMISSION_PORT` (587) and implicit TLS on `HAKU_SUBMISSIONS_PORT` (465), IMAP STARTTLS on `HAKU_IMAP_PORT` (143 by default), implicit TLS IMAP on `HAKU_IMAPS_PORT` (993 by default), and JMAP on loopback at `HAKU_JMAP_PORT` (8080 by default) |
 
 Edge, Compute and Worker build from [`services.Dockerfile`](services.Dockerfile) into
 separate images. `migrate` and `seed` share the control plane's image, built
@@ -197,6 +197,12 @@ older than two minutes. Outside Compose, set `HAKU_SENDING_STALE_SECONDS`
 to change that interval. Set `HAKU_WORKER_INSTANCE_CLAIM_LIMIT` to change the
 default limit of four live claims per Instance.
 
+### SMTP clients
+
+Configure your mail client with the Edge hostname and port 465 (implicit TLS) or 587 (required STARTTLS). Use your Mail Account address and password. Sending requires a passing Test Send for the Domain. The client can save its own Sent copy over IMAP.
+
+Compute allows 500 envelope recipients per Mail Account and 5,000 across an Instance over a rolling 24-hour window. Set `HAKU_MAIL_ACCOUNT_DAILY_RECIPIENT_LIMIT` and `HAKU_INSTANCE_DAILY_RECIPIENT_LIMIT` to positive integers to override these limits.
+
 ## Opt-in direct-to-MX Relay
 
 Enable the Relay on a host that can reach destination MX servers on TCP port 25
@@ -236,19 +242,6 @@ Relay defaults to `127.0.0.1:8082` and accepts a different bind address through
 
 ## Outgoing mail workaround
 
-To send mail from clients configured against Haku (Thunderbird, Apple Mail,
-aerc, meli, etc.), configure the client's outgoing SMTP server to an external
-provider such as Gmail, Fastmail, or a transactional email service. Use the
-same email address for the account in Haku and the external SMTP server so
-replies thread correctly.
+Until [Outbox publication](https://github.com/hotkeyemail/haku/issues/151) is available, a mail client can send directly through an external SMTP provider. Use the same address for incoming mail in Haku and the provider account so replies thread correctly. Configure the provider's outgoing server in Thunderbird or Apple Mail, the `outgoing` account setting in aerc, or the `smtp_*` account settings in meli.
 
-- Thunderbird / Apple Mail: set the outgoing server to your external provider's
-  SMTP (e.g., `smtp.gmail.com:587` with STARTTLS) and authenticate with an app
-  password.
-- aerc: add an `outgoing` section to the account config pointing to the
-  external SMTP server.
-- meli: configure `smtp_*` settings in the account config for the external
-  provider.
-
-The seed mail account created by `seed` uses the password from
-`HAKU_SEED_MAIL_PASSWORD` for both IMAP and JMAP authentication.
+The seed Mail Account uses `HAKU_SEED_MAIL_PASSWORD` for IMAP, JMAP and SMTP Submission.

@@ -20,6 +20,8 @@ Start Compute in another terminal. Its PostgreSQL role needs `SELECT` on
 | `HAKU_EDGE_SECRET` | Edge's own random token, generated the same way |
 | `HAKU_WORKER_SECRET` | A separate random token shared with Worker, generated the same way |
 | `HAKU_MAX_MESSAGE_SIZE` | Optional; largest message in octets, 25 MB by default |
+| `HAKU_MAIL_ACCOUNT_DAILY_RECIPIENT_LIMIT` | Optional, rolling per-Mail Account recipient quota. Defaults to 500. |
+| `HAKU_INSTANCE_DAILY_RECIPIENT_LIMIT` | Optional, rolling per-Instance recipient quota. Defaults to 5,000. |
 | `HAKU_DKIM_KEY_ENCRYPTION_KEY` | Optional; 64 hexadecimal digits that seal DKIM private keys. DKIM changes are refused without it |
 | `HAKU_DKIM_DNS_SERVER` | Optional; `address:port` of the name server for DKIM record checks instead of the system's |
 | `HAKU_MAX_RETRY_WINDOW_DAYS` | Optional; longest a Message is retried, 5 days by default |
@@ -57,7 +59,9 @@ Start Edge in another terminal with the same `HAKU_EDGE_SECRET` as Compute.
 
 | Edge setting | Value |
 | --- | --- |
-| `HAKU_EDGE_SMTP_BIND` | SMTP listener address, for example `127.0.0.1:2525` |
+| `HAKU_EDGE_SMTP_BIND` | Inbound SMTP listener address, for example `127.0.0.1:2525` |
+| `HAKU_EDGE_SUBMISSION_BIND` | SMTP Submission STARTTLS listener address, for example `127.0.0.1:2587` |
+| `HAKU_EDGE_SUBMISSIONS_BIND` | SMTP Submission implicit TLS listener address, for example `127.0.0.1:2465` |
 | `HAKU_EDGE_IMAP_TLS_BIND` | Implicit TLS IMAP listener address, for example `127.0.0.1:1993` |
 | `HAKU_EDGE_IMAP_BIND` | IMAP listener address, for example `127.0.0.1:1143` |
 | `HAKU_EDGE_JMAP_BIND` | JMAP HTTP listener address, for example `127.0.0.1:8080` |

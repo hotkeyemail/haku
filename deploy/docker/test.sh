@@ -26,6 +26,8 @@ export HAKU_EDGE_HOSTNAME=mx.example.test
 export HAKU_SEED_INSTANCE_ID=ddd38c02-be36-4a2e-a537-b104ddebeea0
 export HAKU_SEED_MAIL_ADDRESS=seed-mail@example.test
 export HAKU_SMTP_PORT=${HAKU_SMTP_PORT:-2525}
+export HAKU_SUBMISSION_PORT=${HAKU_SUBMISSION_PORT:-2587}
+export HAKU_SUBMISSIONS_PORT=${HAKU_SUBMISSIONS_PORT:-2465}
 
 export HAKU_IMAP_PORT=${HAKU_IMAP_PORT:-1143}
 export HAKU_IMAPS_PORT=${HAKU_IMAPS_PORT:-1993}
@@ -106,6 +108,7 @@ docker compose up --detach seed
 # The seed runs once Compute is up; wait for it to finish.
 seed=$(docker compose ps --all --quiet seed)
 test "$(docker wait "$seed")" = 0
+python3 deploy/docker/test-submission.py before-activation
 
 sending_status() {
   docker compose run --rm --no-deps migrate bun src/sending.ts status
@@ -218,10 +221,14 @@ with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) a
     assert status == "OK" and b"Subject: Hello" in messages[0][1] and b"Hello" in messages[0][1]
 PYTHON
 
+python3 deploy/docker/test-submission.py after-activation
+echo "Compose setup accepted SMTP Submission on 465 and 587 and saved a client Sent copy"
+
 python3 - <<'PYTHON'
 import base64
 import imaplib
 import os
+import smtplib
 import ssl
 import urllib.error
 import urllib.request
@@ -244,9 +251,17 @@ address = os.environ["HAKU_SEED_MAIL_ADDRESS"]
 bad_authorization = "Basic " + base64.b64encode((address + ":wrong").encode()).decode()
 for _ in range(2):
     assert_jmap_sign_in_rejected(bad_authorization)
+with smtplib.SMTP_SSL("127.0.0.1", int(os.environ["HAKU_SUBMISSIONS_PORT"]), timeout=10,
+                      context=context) as smtp:
+    try:
+        smtp.login(address, "wrong")
+    except smtplib.SMTPAuthenticationError as error:
+        assert error.smtp_code == 535
+    else:
+        raise AssertionError("SMTP sign-in unexpectedly succeeded")
 with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) as imap:
     imap.starttls(ssl_context=ssl._create_unverified_context())
-    for _ in range(3):
+    for _ in range(2):
         try:
             imap.login(address, "wrong")
         except imaplib.IMAP4.error as error:
@@ -270,8 +285,10 @@ with sqlite3.connect((data / f"{instance}.sqlite3").as_uri() + "?mode=ro", uri=T
     [(uid, name, key)] = db.execute(
         "SELECT mm.uid, mb.name, m.message_object FROM mailbox_messages mm"
         " JOIN mailboxes mb ON mb.id = mm.mailbox_id JOIN messages m ON m.id = mm.message_id"
+        " WHERE mb.name = 'INBOX'"
     )
     assert (uid, name) == (1, "INBOX")
+    assert db.execute("SELECT COUNT(*) FROM submissions").fetchone() == (2,)
 assert (data / "messages" / instance / key).read_bytes().endswith(b"Hello\r\n")
 PYTHON
 echo "Compose setup received a message"

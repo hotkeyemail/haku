@@ -1,4 +1,4 @@
-//! Shared limits for IMAP and JMAP mail account sign-ins.
+//! Shared limits for SMTP Submission, IMAP and JMAP mail account sign-ins.
 
 use std::{
     collections::HashMap,
@@ -9,7 +9,7 @@ use std::{
 
 use haku_core::email_address::EmailAddress;
 
-/// Sliding window length for failed IMAP and JMAP sign-in limits (`docs/architecture.md#imap-access`).
+/// Sliding window length for failed SMTP Submission, IMAP and JMAP sign-in limits (`docs/architecture.md#imap-access`).
 const WINDOW: Duration = Duration::from_secs(60);
 
 /// Maximum failed sign-in attempts allowed per client IP address inside [`WINDOW`].

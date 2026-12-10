@@ -25,7 +25,8 @@ fn replies(events: &[Event]) -> Vec<String> {
         .iter()
         .filter_map(|event| match event {
             Event::Reply(reply) => Some(String::from_utf8_lossy(reply).into_owned()),
-            Event::CheckRecipient(_)
+            Event::Authenticate(_)
+            | Event::CheckRecipient(_)
             | Event::MessageStarted { .. }
             | Event::MessageData(_)
             | Event::MessageEnded
@@ -74,6 +75,7 @@ fn message_data(events: &[Event]) -> Vec<u8> {
         .filter_map(|event| match event {
             Event::MessageData(data) => Some(data.as_slice()),
             Event::Reply(_)
+            | Event::Authenticate(_)
             | Event::CheckRecipient(_)
             | Event::MessageStarted { .. }
             | Event::MessageEnded

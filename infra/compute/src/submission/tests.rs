@@ -1,0 +1,436 @@
+//! Durable acceptance against a real Instance Database, Message Storage and Platform Registry.
+
+use std::{
+    io,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+use anyhow::{Context, Result};
+use haku_core::submission::{SubmissionOutcome, SubmissionRejection};
+use haku_storage::{InstanceDatabases, MessageStorage, SendingLimits};
+use sqlx::{AssertSqlSafe, Connection, PgPool, SqliteConnection, postgres::PgConnectOptions};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+use super::*;
+
+const DOMAIN: &str = "example.test";
+const ADDRESS: &str = "mail@example.test";
+const NOW: i64 = 1_798_000_000;
+const MESSAGE: &[u8] = b"From: mail@example.test\r\nBcc: blind@external.test\r\n\r\nsynthetic\xff";
+
+#[tokio::test]
+async fn readiness_and_message_durability_precede_acceptance() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    let address: EmailAddress = ADDRESS.parse()?;
+    let account = fixture.mail_account(&address).await?;
+    let id = Uuid::from_u128(1).into();
+    let recipients = ["blind@external.test".parse()?];
+    let envelope = || SubmissionEnvelope {
+        instance_id: fixture.instance,
+        mail_account_id: &account,
+        id,
+        sender: ADDRESS,
+        recipients: &recipients,
+    };
+    let accept = || {
+        fixture
+            .compute
+            .accept_submission(envelope(), MESSAGE, "", NOW)
+    };
+
+    assert_eq!(accept().await, Err(SubmissionRejection::NoActivation));
+    assert_eq!(fixture.committed().await?, 0);
+    assert!(!fixture.message_directory().exists());
+    fixture.activate().await?;
+
+    let prepared = b"From: mail@example.test\r\n\r\nsynthetic\xff\r\n";
+    let key = fixture
+        .compute
+        .message_storage
+        .put(fixture.instance, prepared)
+        .await?;
+    let directory = fixture.message_directory();
+    // Another writer may already have linked the object while its directory still needs syncing.
+    let permissions = tokio::fs::metadata(&directory).await?.permissions();
+    tokio::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o300)).await?;
+    let refused = accept().await;
+    tokio::fs::set_permissions(&directory, permissions).await?;
+    assert_eq!(refused, Err(SubmissionRejection::Unavailable));
+    assert_eq!(fixture.committed().await?, 0);
+
+    let (first, second) = tokio::join!(
+        accept(),
+        fixture.compute.accept_submission(
+            SubmissionEnvelope {
+                id: Uuid::from_u128(2).into(),
+                ..envelope()
+            },
+            MESSAGE,
+            "",
+            NOW,
+        ),
+    );
+    assert_eq!(first, Ok(SubmissionOutcome::Accepted(id)));
+    assert_eq!(
+        second,
+        Ok(SubmissionOutcome::Accepted(Uuid::from_u128(2).into()))
+    );
+    assert_eq!(fixture.committed().await?, 2);
+    let mut sqlite = fixture.sqlite().await?;
+    let (object, octets, is_8bit, recipient): (String, i64, bool, String) = sqlx::query_as(
+        "SELECT s.message_object, s.message_size, s.has_8bit_body, r.address
+         FROM submissions s JOIN submission_recipients r ON r.submission_id = s.id
+         WHERE s.id = ?",
+    )
+    .bind(id.to_string())
+    .fetch_one(&mut sqlite)
+    .await?;
+    assert_eq!(object, key.as_str());
+    assert_eq!(octets, i64::try_from(prepared.len())?);
+    assert!(is_8bit);
+    assert_eq!(recipient, "blind@external.test");
+    assert_eq!(
+        fixture
+            .compute
+            .message_storage
+            .get(fixture.instance, &key)
+            .await?,
+        prepared
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn concurrent_mail_accounts_share_the_instance_quota() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 2,
+        instance: 1,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let other_address = "other@example.test";
+    let other_account = fixture.mail_account(&other_address.parse()?).await?;
+    let recipients = ["someone@outside.test".parse()?];
+    let (first, second) = tokio::join!(
+        fixture.compute.accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id: Uuid::from_u128(1).into(),
+                sender: ADDRESS,
+                recipients: &recipients,
+            },
+            MESSAGE,
+            "",
+            NOW,
+        ),
+        fixture.compute.accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &other_account,
+                id: Uuid::from_u128(2).into(),
+                sender: other_address,
+                recipients: &recipients,
+            },
+            b"From: other@example.test\r\n\r\nother\r\n",
+            "",
+            NOW,
+        ),
+    );
+    assert!(matches!(
+        (first, second),
+        (
+            Ok(SubmissionOutcome::Accepted(_)),
+            Err(SubmissionRejection::RateLimit)
+        ) | (
+            Err(SubmissionRejection::RateLimit),
+            Ok(SubmissionOutcome::Accepted(_))
+        )
+    ));
+    assert_eq!(fixture.committed().await?, 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn lost_commit_reply_reads_the_same_id_before_any_retry() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 1,
+        instance: 1,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    let compute = &fixture.compute;
+    let instance = fixture.instance;
+    let sender = ADDRESS.parse()?;
+    let account = fixture.mail_account(&sender).await?;
+    let key = compute
+        .message_storage
+        .put(instance, b"synthetic\r\n")
+        .await?;
+    let submission = NewSubmission {
+        id: Uuid::from_u128(1).into(),
+        mail_account_id: &account,
+        sender: &sender,
+        recipients: &["someone@outside.test".parse()?],
+        message_object: &key,
+        message_size: 11,
+        has_8bit_body: false,
+        accepted_at: NOW,
+    };
+    let writes = AtomicUsize::new(0);
+    let outcome = compute
+        .record_submission(instance, &submission, |flag| {
+            let submission = &submission;
+            let writes = &writes;
+            async move {
+                writes.fetch_add(1, Ordering::SeqCst);
+                compute
+                    .databases
+                    .record_submission(instance, submission, flag, compute.sending_limits)
+                    .await?;
+                Err(RecordSubmissionError::Commit(sqlx::Error::Io(
+                    io::Error::other("ack lost"),
+                )))
+            }
+        })
+        .await;
+    assert_eq!(outcome, Ok(SubmissionOutcome::Accepted(submission.id)));
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.committed().await?, 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn closing_a_flag_while_acceptance_is_in_flight_requires_a_new_version() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    let compute = &fixture.compute;
+    let instance = fixture.instance;
+    let sender = ADDRESS.parse()?;
+    let account = fixture.mail_account(&sender).await?;
+    let key = compute
+        .message_storage
+        .put(instance, b"synthetic\r\n")
+        .await?;
+    let submission = NewSubmission {
+        id: Uuid::from_u128(1).into(),
+        mail_account_id: &account,
+        sender: &sender,
+        recipients: &["someone@outside.test".parse()?],
+        message_object: &key,
+        message_size: 11,
+        has_8bit_body: false,
+        accepted_at: NOW,
+    };
+    let first_flag = std::sync::OnceLock::new();
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(fixture.directory.path().join(format!("{instance}.sqlite3")));
+    let outcome = compute.record_submission(instance, &submission, |flag| {
+        let submission = &submission;
+        let first_flag = &first_flag;
+        let options = &options;
+        async move {
+            if first_flag.set(flag).is_ok() {
+                let mut sqlite = SqliteConnection::connect_with(options).await?;
+                sqlx::query("UPDATE outbox_state SET closed_through = ?")
+                    .bind(flag).execute(&mut sqlite).await?;
+                sqlx::query("UPDATE instance_outbox_flags SET flagged_at = NULL WHERE instance_id = $1 AND version = $2")
+                    .bind(Uuid::from(instance)).bind(flag).execute(&compute.registry).await?;
+            }
+            compute.databases.record_submission(instance, submission, flag, compute.sending_limits).await
+        }
+    }).await;
+    assert_eq!(outcome, Ok(SubmissionOutcome::Accepted(submission.id)));
+    assert_eq!(fixture.committed().await?, 1);
+    let mut sqlite = fixture.sqlite().await?;
+    let recorded: i64 = sqlx::query_scalar("SELECT flag_version FROM outbox")
+        .fetch_one(&mut sqlite)
+        .await?;
+    assert!(recorded > *first_flag.get().context("first flag was not obtained")?);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn missing_current_flag_refuses_before_creating_an_outbox_entry() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    sqlx::query("ALTER TABLE instance_outbox_flags ADD CHECK (flagged_at IS NULL)")
+        .execute(&fixture.compute.registry)
+        .await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let outcome = fixture
+        .compute
+        .accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id: Uuid::from_u128(1).into(),
+                sender: ADDRESS,
+                recipients: &["blind@external.test".parse()?],
+            },
+            MESSAGE,
+            "",
+            NOW,
+        )
+        .await;
+    assert_eq!(outcome, Err(SubmissionRejection::Unavailable));
+    assert_eq!(fixture.committed().await?, 0);
+    fixture.cleanup().await
+}
+
+struct Fixture {
+    directory: TempDir,
+    registry: PgPool,
+    schema: String,
+    instance: InstanceId,
+    compute: Compute,
+}
+
+impl Fixture {
+    async fn new(sending_limits: SendingLimits) -> Result<Option<Self>> {
+        let Ok(url) = std::env::var("HAKU_TEST_REGISTRY_URL") else {
+            return Ok(None);
+        };
+        let registry = PgPool::connect(&url).await?;
+        let mut random = [0; 16];
+        getrandom::fill(&mut random).context("could not create fixture ID")?;
+        let id = Uuid::from_bytes(random);
+        let schema = format!("test_submission_{}", id.simple());
+        sqlx::query(AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+            .execute(&registry)
+            .await?;
+        let options: PgConnectOptions = url.parse()?;
+        let scoped =
+            PgPool::connect_with(options.options([("search_path", format!("{schema},public"))]))
+                .await?;
+        for table in ["domains", "sending_activations", "instance_outbox_flags"] {
+            sqlx::query(AssertSqlSafe(format!(
+                "CREATE TABLE {table} (LIKE public.{table} INCLUDING ALL)"
+            )))
+            .execute(&scoped)
+            .await?;
+        }
+        sqlx::raw_sql(include_str!(
+            "../../../../apps/api/drizzle/20261210043546_activation-readiness/migration.sql"
+        ))
+        .execute(&scoped)
+        .await?;
+        sqlx::query("CREATE VIEW domain_routes AS SELECT name AS domain, instance_id FROM domains")
+            .execute(&scoped)
+            .await?;
+        sqlx::query("INSERT INTO domains (name, instance_id) VALUES ($1, $2)")
+            .bind(DOMAIN)
+            .bind(id)
+            .execute(&scoped)
+            .await?;
+
+        let directory = tempfile::tempdir()?;
+        let compute = Compute {
+            credential_cache: crate::jmap::CredentialCache::new(
+                &[0; crate::jmap::CREDENTIAL_CACHE_KEY_LENGTH],
+            ),
+            routing_revision: tokio::sync::watch::channel(Uuid::nil()).0,
+            mail_changes: tokio::sync::broadcast::channel(8).0,
+            registry: scoped,
+            databases: InstanceDatabases::new(directory.path().to_path_buf()),
+            message_storage: MessageStorage::new(directory.path().join("messages")),
+            test_message_storage: MessageStorage::new(directory.path().join("test-sends")),
+            max_message_size: haku_contract::DEFAULT_MAX_MESSAGE_SIZE,
+            sending_limits,
+            stand_in_password_hash: String::new(),
+            authenticator: haku_auth::Authenticator::with_name_servers(&[])?,
+            dkim: crate::dkim::unconfigured(),
+            jmap_concurrency: crate::jmap::ConcurrencyLimits::new(&crate::jmap::LIMITS),
+        };
+        Ok(Some(Self {
+            directory,
+            registry,
+            schema,
+            instance: id.into(),
+            compute,
+        }))
+    }
+
+    async fn activate(&self) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO sending_activations (domain, instance_id, connection_name,
+                connection_kind, connection_settings, credential_fingerprint, credential_salt,
+                activation_generation, verified_generation, verified_status,
+                verified_at, verified_worker_id)
+             VALUES ($1, $2, 'fixture', 'external_smtp', '{}', 'digest', 'salt',
+                     1, 1, 'ready', now() - interval '1 hour', $3)",
+        )
+        .bind(DOMAIN)
+        .bind(Uuid::from(self.instance))
+        .bind(Uuid::from_u128(3))
+        .execute(&self.compute.registry)
+        .await?;
+        Ok(())
+    }
+
+    async fn mail_account(&self, address: &EmailAddress) -> Result<MailAccountId> {
+        self.compute
+            .databases
+            .create_mail_account(self.instance, address, "fixture")
+            .await?;
+        Ok(self
+            .compute
+            .databases
+            .mail_account_credential(self.instance, address)
+            .await?
+            .context("new Mail Account missing")?
+            .id)
+    }
+
+    fn message_directory(&self) -> PathBuf {
+        self.directory
+            .path()
+            .join("messages")
+            .join(self.instance.to_string())
+    }
+
+    async fn sqlite(&self) -> Result<SqliteConnection> {
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(
+            self.directory
+                .path()
+                .join(format!("{}.sqlite3", self.instance)),
+        );
+        Ok(SqliteConnection::connect_with(&options).await?)
+    }
+
+    async fn committed(&self) -> Result<i64> {
+        let mut connection = self.sqlite().await?;
+        let (submissions, outbox): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM submissions), (SELECT count(*) FROM outbox)",
+        )
+        .fetch_one(&mut connection)
+        .await?;
+        assert_eq!(submissions, outbox);
+        Ok(submissions)
+    }
+
+    async fn cleanup(self) -> Result<()> {
+        self.compute.registry.close().await;
+        sqlx::query(AssertSqlSafe(format!(
+            "DROP SCHEMA {} CASCADE",
+            self.schema
+        )))
+        .execute(&self.registry)
+        .await?;
+        Ok(())
+    }
+}

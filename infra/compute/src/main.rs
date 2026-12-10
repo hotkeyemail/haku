@@ -8,6 +8,7 @@ mod dkim;
 mod imap;
 mod jmap;
 mod routing;
+mod submission;
 mod test_send;
 
 use std::{fmt::Display, sync::Arc};
@@ -58,6 +59,7 @@ struct Compute {
     message_storage: MessageStorage,
     test_message_storage: MessageStorage,
     max_message_size: u64,
+    sending_limits: haku_storage::SendingLimits,
     /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
     stand_in_password_hash: String,
     authenticator: haku_auth::Authenticator,
@@ -92,6 +94,7 @@ async fn main() -> Result<()> {
         None => haku_auth::dkim::HickoryTxtResolver::from_system(),
     }?;
     let compute = Arc::new(Compute {
+        sending_limits: config.sending_limits,
         credential_cache: jmap::CredentialCache::new(&credential_cache_key),
         dkim: dkim::DkimService::new(
             config.key_encryption_key,
@@ -165,6 +168,10 @@ fn router(
                 .layer(DefaultBodyLimit::max(delivery::CHECK_RECIPIENT_BODY_LIMIT)),
         )
         .route(DELIVER_MESSAGE_PATH, post(delivery::deliver_message))
+        .route(
+            haku_contract::SUBMIT_MESSAGE_PATH,
+            post(submission::submit_smtp),
+        )
         .route(
             AUTHENTICATE_MAIL_ACCOUNT_PATH,
             post(access::authenticate).layer(DefaultBodyLimit::max(access::ACCESS_BODY_LIMIT)),

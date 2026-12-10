@@ -12,6 +12,8 @@ GRANT EXECUTE ON FUNCTION public.lock_sending_domain(text) TO compute_reader, wo
 GRANT SELECT ON sending_catalog, sending_activations, test_send_results TO compute_reader;
 GRANT SELECT ON sending_readiness TO compute_reader;
 GRANT INSERT ON test_send_results, jobs TO compute_reader;
+GRANT SELECT, INSERT, UPDATE ON instance_outbox_flags TO compute_reader;
+GRANT USAGE ON SEQUENCE outbox_flag_version TO compute_reader;
 GRANT SELECT (test_id, instance_id, message_object, completed_at),
       UPDATE (message_object, message_size) ON jobs TO compute_reader;
 

@@ -17,6 +17,7 @@ getrandom.workspace = true
 haku-auth.workspace = true
 haku-contract.workspace = true
 haku-core.workspace = true
+haku-jobs.workspace = true
 haku-protocol.workspace = true
 haku-storage.workspace = true
 hmac.workspace = true

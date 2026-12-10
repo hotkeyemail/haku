@@ -5,7 +5,7 @@ use std::{env, net::SocketAddr, path::PathBuf};
 use anyhow::{Context, Result, ensure};
 use haku_auth::dkim::KeyEncryptionKey;
 use haku_contract::{DEFAULT_MAX_MESSAGE_SIZE, DEFAULT_MAX_RETRY_WINDOW_DAYS};
-use haku_storage::RetentionSeconds;
+use haku_storage::{RetentionSeconds, SendingLimits};
 use haku_telemetry::logging::Logging;
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::postgres::PgConnectOptions;
@@ -25,6 +25,7 @@ pub(crate) struct Config {
     pub(crate) edge_secret: SecretString,
     pub(crate) worker_secret: SecretString,
     pub(crate) max_message_size: u64,
+    pub(crate) sending_limits: SendingLimits,
     pub(crate) key_encryption_key: Option<KeyEncryptionKey>,
     pub(crate) dns_server: Option<SocketAddr>,
     /// How long a demoted selector's record stays published before it may be removed.
@@ -75,6 +76,14 @@ impl Config {
             optional_setting("HAKU_MAX_RETRY_WINDOW_DAYS")?,
             optional_setting("HAKU_DKIM_TRANSIT_MARGIN_DAYS")?,
         )?;
+        let defaults = SendingLimits::default();
+        let sending_limits = SendingLimits {
+            mail_account: recipient_limit(
+                "HAKU_MAIL_ACCOUNT_DAILY_RECIPIENT_LIMIT",
+                defaults.mail_account,
+            )?,
+            instance: recipient_limit("HAKU_INSTANCE_DAILY_RECIPIENT_LIMIT", defaults.instance)?,
+        };
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
             optional_setting("RUST_LOG")?.as_deref(),
@@ -87,12 +96,25 @@ impl Config {
             edge_secret,
             worker_secret,
             max_message_size,
+            sending_limits,
             key_encryption_key,
             dns_server,
             dkim_retention,
             logging,
         })
     }
+}
+
+/// Reads a rolling sending quota in recipients.
+fn recipient_limit(name: &str, default: i64) -> Result<i64> {
+    let Some(value) = optional_setting(name)? else {
+        return Ok(default);
+    };
+    value
+        .parse()
+        .ok()
+        .filter(|limit| *limit > 0)
+        .with_context(|| format!("{name} must be a positive whole number of recipients"))
 }
 
 /// Reads the optional key-encryption key. Compute starts without one; DKIM operations that need

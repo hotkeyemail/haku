@@ -66,6 +66,8 @@ services:
       HAKU_WORKER_SECRET: ${HAKU_WORKER_SECRET:?set HAKU_WORKER_SECRET}
       HAKU_EDGE_SECRET: ${HAKU_EDGE_SECRET:?set HAKU_EDGE_SECRET}
       HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
+      HAKU_MAIL_ACCOUNT_DAILY_RECIPIENT_LIMIT: ${HAKU_MAIL_ACCOUNT_DAILY_RECIPIENT_LIMIT:-}
+      HAKU_INSTANCE_DAILY_RECIPIENT_LIMIT: ${HAKU_INSTANCE_DAILY_RECIPIENT_LIMIT:-}
       # Optional: needed only for Haku-managed DKIM. Compute starts without it.
       HAKU_DKIM_KEY_ENCRYPTION_KEY: ${HAKU_DKIM_KEY_ENCRYPTION_KEY:-}
       HAKU_MAX_RETRY_WINDOW_DAYS: ${HAKU_MAX_RETRY_WINDOW_DAYS:-}
@@ -184,6 +186,8 @@ services:
     image: ${COMPOSE_PROJECT_NAME:-haku}-edge
     environment:
       HAKU_EDGE_SMTP_BIND: 0.0.0.0:2525
+      HAKU_EDGE_SUBMISSION_BIND: 0.0.0.0:2587
+      HAKU_EDGE_SUBMISSIONS_BIND: 0.0.0.0:2465
       HAKU_EDGE_IMAP_BIND: 0.0.0.0:1143
       HAKU_EDGE_IMAP_TLS_BIND: 0.0.0.0:1993
       HAKU_TLS_CERTIFICATE: /certificates/chain.pem
@@ -196,6 +200,8 @@ services:
       HAKU_MAX_MESSAGE_SIZE: ${HAKU_MAX_MESSAGE_SIZE:-}
     ports:
       - ${HAKU_SMTP_PORT:-25}:2525
+      - ${HAKU_SUBMISSION_PORT:-587}:2587
+      - ${HAKU_SUBMISSIONS_PORT:-465}:2465
       - ${HAKU_IMAP_PORT:-143}:1143
       - ${HAKU_IMAPS_PORT:-993}:1993
       - 127.0.0.1:${HAKU_JMAP_PORT:-8080}:8080
@@ -205,7 +211,7 @@ services:
       compute:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/usr/local/bin/healthcheck", "127.0.0.1:2525", "127.0.0.1:1143", "127.0.0.1:1993", "127.0.0.1:8080"]
+      test: ["CMD", "/usr/local/bin/healthcheck", "127.0.0.1:2525", "127.0.0.1:2587", "127.0.0.1:2465", "127.0.0.1:1143", "127.0.0.1:1993", "127.0.0.1:8080"]
       interval: 2s
       timeout: 10s
       retries: 30

@@ -1,4 +1,4 @@
-//! The inbound SMTP session, as a state machine that does no I/O.
+//! The inbound and Submission SMTP session, as a state machine that does no I/O.
 //!
 //! The host feeds the bytes it reads to [`Session::receive`], then takes
 //! [`Event`]s from [`Session::next_event`] until it returns `None`. Replies
@@ -10,8 +10,15 @@
 
 use std::{collections::VecDeque, fmt, mem, net::IpAddr, str::FromStr};
 
-use haku_core::email_address::EmailAddress;
+mod submission;
+
+use haku_core::{
+    email_address::EmailAddress,
+    submission::{SubmissionRejection, add_recipient, validate_sender},
+};
 use smtp_proto::{Request, request::receiver::DataReceiver};
+use submission::rejection_reply;
+pub use submission::{AuthPayload, SubmissionAuthentication};
 
 /// Longest command line accepted, including CRLF.
 ///
@@ -22,7 +29,7 @@ pub const MAX_COMMAND_LINE_LENGTH: usize = 4096;
 /// Maximum length of a domain name in SMTP commands and trace headers (RFC 5321 section 4.5.3.1.2).
 const MAX_DOMAIN_LEN: usize = 255;
 
-/// Recipients accepted in one transaction, the minimum RFC 5321 section 4.5.3.1.8 requires.
+/// Recipients accepted per inbound transaction (RFC 5321 §4.5.3.1.8).
 pub const MAX_RECIPIENTS: usize = 100;
 
 /// The SMTP transmission protocol recorded in the `Received` header's `with` clause (RFC 3848).
@@ -36,6 +43,8 @@ pub enum TransmissionProtocol {
     Esmtp,
     /// `EHLO` after `STARTTLS`.
     Esmtps,
+    /// Authenticated SMTP Submission over TLS.
+    Esmtpsa,
 }
 
 /// The text is not a supported SMTP transmission protocol name.
@@ -52,6 +61,7 @@ impl TransmissionProtocol {
             Self::Smtps => "SMTPS",
             Self::Esmtp => "ESMTP",
             Self::Esmtps => "ESMTPS",
+            Self::Esmtpsa => "ESMTPSA",
         }
     }
 }
@@ -71,6 +81,7 @@ impl FromStr for TransmissionProtocol {
             "SMTPS" => Ok(Self::Smtps),
             "ESMTP" => Ok(Self::Esmtp),
             "ESMTPS" => Ok(Self::Esmtps),
+            "ESMTPSA" => Ok(Self::Esmtpsa),
             _ => Err(InvalidTransmissionProtocol),
         }
     }
@@ -127,12 +138,14 @@ pub struct SessionConfig {
 }
 
 /// Something the host must act on.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub enum Event {
     /// Bytes to write to the client.
     Reply(Vec<u8>),
     /// The session waits for [`Session::recipient_checked`] about this address.
     CheckRecipient(EmailAddress),
+    /// A TLS-protected Submission client presented SASL PLAIN credentials.
+    Authenticate(AuthPayload),
     /// A message for these recipients begins; its data follows.
     MessageStarted {
         /// The domain the client gave in `EHLO` or `HELO`.
@@ -156,6 +169,36 @@ pub enum Event {
     Close,
 }
 
+impl fmt::Debug for Event {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reply(reply) => formatter
+                .debug_tuple("Reply")
+                .field(&String::from_utf8_lossy(reply))
+                .finish(),
+            Self::CheckRecipient(_) => formatter.write_str("CheckRecipient([redacted])"),
+            Self::Authenticate(_) => formatter.write_str("Authenticate([redacted])"),
+            Self::MessageStarted {
+                recipients,
+                protocol,
+                ..
+            } => formatter
+                .debug_struct("MessageStarted")
+                .field("recipient_count", &recipients.len())
+                .field("protocol", protocol)
+                .finish_non_exhaustive(),
+            Self::MessageData(bytes) => formatter
+                .debug_struct("MessageData")
+                .field("size", &bytes.len())
+                .finish(),
+            Self::MessageEnded => formatter.write_str("MessageEnded"),
+            Self::MessageAborted => formatter.write_str("MessageAborted"),
+            Self::StartTls => formatter.write_str("StartTls"),
+            Self::Close => formatter.write_str("Close"),
+        }
+    }
+}
+
 /// The outcome of checking one recipient address.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecipientStatus {
@@ -169,8 +212,7 @@ pub enum RecipientStatus {
     Unavailable,
 }
 
-/// One inbound SMTP connection.
-#[derive(Debug)]
+/// One inbound SMTP or Submission connection.
 pub struct Session {
     config: SessionConfig,
     input: Vec<u8>,
@@ -179,9 +221,25 @@ pub struct Session {
     greeted: bool,
     extended: bool,
     secured: bool,
+    mode: Mode,
     helo: String,
     mail_from: String,
     transaction: Option<Vec<EmailAddress>>,
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Session")
+            .field("secured", &self.secured)
+            .field("submission", &self.is_submission())
+            .finish_non_exhaustive()
+    }
+}
+
+enum Mode {
+    Inbound,
+    Submission { mail_account: Option<EmailAddress> },
 }
 
 #[derive(Debug)]
@@ -190,6 +248,8 @@ enum State {
     AwaitingRecipient(EmailAddress),
     Data(Data),
     AwaitingStorage,
+    AuthChallenge,
+    AwaitingAuthentication,
     AwaitingTls,
     Closed,
 }
@@ -222,6 +282,7 @@ impl Session {
             greeted: false,
             extended: false,
             secured: false,
+            mode: Mode::Inbound,
             helo: String::new(),
             mail_from: String::new(),
             transaction: None,
@@ -246,9 +307,10 @@ impl Session {
                 return Some(event);
             }
             let progressed = match &mut self.state {
-                State::Command => self.read_command(),
+                State::Command | State::AuthChallenge => self.read_command(),
                 State::Data(_) => self.read_data(),
                 State::AwaitingRecipient(_)
+                | State::AwaitingAuthentication
                 | State::AwaitingStorage
                 | State::AwaitingTls
                 | State::Closed => false,
@@ -299,7 +361,7 @@ impl Session {
     ///
     /// `250` is sent only when the message is durably stored for every recipient.
     pub fn message_stored(&mut self, stored: bool) {
-        if !matches!(self.state, State::AwaitingStorage) {
+        if self.is_submission() || !matches!(self.state, State::AwaitingStorage) {
             return;
         }
         self.state = State::Command;
@@ -327,7 +389,17 @@ impl Session {
             return false;
         };
         let line: Vec<u8> = self.input.drain(..=end).collect();
-        if line.len() > MAX_COMMAND_LINE_LENGTH {
+        if matches!(self.state, State::AuthChallenge) {
+            if let Some(response) = line.strip_suffix(b"\r\n")
+                && line.len() <= MAX_COMMAND_LINE_LENGTH
+                && let Ok(response) = String::from_utf8(response.to_vec())
+            {
+                self.auth_response(response);
+            } else {
+                self.state = State::Command;
+                self.reply("501 5.5.2 Invalid AUTH response");
+            }
+        } else if line.len() > MAX_COMMAND_LINE_LENGTH {
             self.reply("500 5.5.2 Line too long");
         } else if !line.ends_with(b"\r\n") {
             // A bare LF can end a command in some servers and not others,
@@ -368,10 +440,35 @@ impl Session {
                 let reply = format!("250 {}", self.config.hostname);
                 self.reply(&reply);
             }
+            Request::Auth {
+                mechanism,
+                initial_response,
+            } => self.auth(mechanism, &initial_response),
             Request::Mail { from } => {
+                if self.is_submission()
+                    && (from.flags & !(smtp_proto::MAIL_BODY_7BIT | smtp_proto::MAIL_BODY_8BITMIME)
+                        != 0
+                        || from.hold_for != 0
+                        || from.hold_until != 0
+                        || from.env_id.is_some()
+                        || from.auth.is_some()
+                        || from.trans_id.is_some()
+                        || from.solicit.is_some()
+                        || from.mtrk.is_some()
+                        || from.mt_priority != 0
+                        || from.by != 0)
+                {
+                    return self.reply("555 5.5.4 Unsupported MAIL parameter");
+                }
                 self.mail(u64::try_from(from.size).unwrap_or(u64::MAX), &from.address);
             }
-            Request::Rcpt { to } => self.rcpt(&to.address),
+            Request::Rcpt { to } => {
+                if self.is_submission() && (to.flags != 0 || to.orcpt.is_some() || to.rrvs != 0) {
+                    return self.reply("555 5.5.4 Unsupported RCPT parameter");
+                }
+                self.rcpt(&to.address);
+            }
+
             Request::Data => self.data(),
             Request::Rset => {
                 self.transaction = None;
@@ -385,7 +482,6 @@ impl Session {
             }
             Request::Lhlo { .. }
             | Request::Bdat { .. }
-            | Request::Auth { .. }
             | Request::Expn { .. }
             | Request::Help { .. }
             | Request::Etrn { .. }
@@ -401,8 +497,13 @@ impl Session {
         host.clone_into(&mut self.helo);
         self.transaction = None;
         let starttls = if self.secured { "" } else { "250-STARTTLS\r\n" };
+        let auth = if self.secured && matches!(self.mode, Mode::Submission { mail_account: None }) {
+            "250-AUTH PLAIN\r\n"
+        } else {
+            ""
+        };
         let reply = format!(
-            "250-{}\r\n250-SIZE {}\r\n250-8BITMIME\r\n{starttls}250 ENHANCEDSTATUSCODES",
+            "250-{}\r\n250-SIZE {}\r\n250-8BITMIME\r\n{starttls}{auth}250 ENHANCEDSTATUSCODES",
             self.config.hostname, self.config.max_message_size
         );
         self.reply(&reply);
@@ -428,6 +529,14 @@ impl Session {
         } else if declared_size > self.config.max_message_size {
             self.reply("552 5.3.4 Message exceeds the size limit");
         } else {
+            if let Mode::Submission { mail_account } = &self.mode {
+                let Some(mail_account) = mail_account else {
+                    return self.reply("530 5.7.0 Authentication required");
+                };
+                if let Err(reason) = validate_sender(from, mail_account) {
+                    return self.reply(rejection_reply(reason));
+                }
+            }
             self.transaction = Some(Vec::new());
             from.clone_into(&mut self.mail_from);
             self.reply("250 2.1.0 Sender OK");
@@ -435,9 +544,16 @@ impl Session {
     }
 
     fn rcpt(&mut self, address: &str) {
-        let Some(recipients) = &self.transaction else {
+        let Some(recipients) = &mut self.transaction else {
             return self.reply("503 5.5.1 Send MAIL first");
         };
+        if matches!(self.mode, Mode::Submission { .. }) {
+            let reply = match add_recipient(recipients, address) {
+                Ok(()) => "250 2.1.5 Recipient OK",
+                Err(reason) => rejection_reply(reason),
+            };
+            return self.reply(reply);
+        }
         if recipients.len() >= MAX_RECIPIENTS {
             return self.reply("452 4.5.3 Too many recipients");
         }
@@ -454,6 +570,9 @@ impl Session {
     fn data(&mut self) {
         match &self.transaction {
             None => self.reply("503 5.5.1 Send MAIL first"),
+            Some(recipients) if self.is_submission() && recipients.is_empty() => {
+                self.reply(rejection_reply(SubmissionRejection::NoRecipients));
+            }
             Some(recipients) if recipients.is_empty() => {
                 self.reply("554 5.5.1 No valid recipients");
             }
