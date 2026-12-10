@@ -18,4 +18,11 @@ export const designNav: DesignNavGroup[] = [
     title: "Foundations",
     items: [{ title: "Overview", to: "/design" }],
   },
+  {
+    title: "Components",
+    items: [
+      { title: "Button", to: "/design/components/button" },
+      { title: "Text", to: "/design/components/text" },
+    ],
+  },
 ];

@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
+import { Route as DesignComponentsButtonRouteImport } from './routes/design/components/button'
+import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -28,28 +30,55 @@ const DesignIndexRoute = DesignIndexRouteImport.update({
   path: '/',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsButtonRoute = DesignComponentsButtonRouteImport.update({
+  id: '/components/button',
+  path: '/components/button',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
+  id: '/components/text',
+  path: '/components/text',
+  getParentRoute: () => DesignRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
+  '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/design': typeof DesignIndexRoute
+  '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
+  '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/design' | '/design/'
+  fullPaths:
+    | '/'
+    | '/design'
+    | '/design/'
+    | '/design/components/button'
+    | '/design/components/text'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/design'
-  id: '__root__' | '/' | '/design' | '/design/'
+  to: '/' | '/design' | '/design/components/button' | '/design/components/text'
+  id:
+    | '__root__'
+    | '/'
+    | '/design'
+    | '/design/'
+    | '/design/components/button'
+    | '/design/components/text'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -80,15 +109,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignIndexRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/button': {
+      id: '/design/components/button'
+      path: '/components/button'
+      fullPath: '/design/components/button'
+      preLoaderRoute: typeof DesignComponentsButtonRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/text': {
+      id: '/design/components/text'
+      path: '/components/text'
+      fullPath: '/design/components/text'
+      preLoaderRoute: typeof DesignComponentsTextRouteImport
+      parentRoute: typeof DesignRoute
+    }
   }
 }
 
 interface DesignRouteChildren {
   DesignIndexRoute: typeof DesignIndexRoute
+  DesignComponentsButtonRoute: typeof DesignComponentsButtonRoute
+  DesignComponentsTextRoute: typeof DesignComponentsTextRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
   DesignIndexRoute: DesignIndexRoute,
+  DesignComponentsButtonRoute: DesignComponentsButtonRoute,
+  DesignComponentsTextRoute: DesignComponentsTextRoute,
 }
 
 const DesignRouteWithChildren =
