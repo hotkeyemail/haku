@@ -19,6 +19,8 @@ import { Route as DesignIconsRouteImport } from './routes/design/icons'
 import { Route as DesignSpacingRouteImport } from './routes/design/spacing'
 import { Route as DesignTypographyRouteImport } from './routes/design/typography'
 import { Route as DesignWordsRouteImport } from './routes/design/words'
+import { Route as DesignComponentsButtonRouteImport } from './routes/design/components/button'
+import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -70,6 +72,16 @@ const DesignWordsRoute = DesignWordsRouteImport.update({
   path: '/words',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsButtonRoute = DesignComponentsButtonRouteImport.update({
+  id: '/components/button',
+  path: '/components/button',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
+  id: '/components/text',
+  path: '/components/text',
+  getParentRoute: () => DesignRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -82,6 +94,8 @@ export interface FileRoutesByFullPath {
   '/design/typography': typeof DesignTypographyRoute
   '/design/words': typeof DesignWordsRoute
   '/design/': typeof DesignIndexRoute
+  '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -93,6 +107,8 @@ export interface FileRoutesByTo {
   '/design/typography': typeof DesignTypographyRoute
   '/design/words': typeof DesignWordsRoute
   '/design': typeof DesignIndexRoute
+  '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -106,6 +122,8 @@ export interface FileRoutesById {
   '/design/typography': typeof DesignTypographyRoute
   '/design/words': typeof DesignWordsRoute
   '/design/': typeof DesignIndexRoute
+  '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -120,6 +138,8 @@ export interface FileRouteTypes {
     | '/design/typography'
     | '/design/words'
     | '/design/'
+    | '/design/components/button'
+    | '/design/components/text'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -131,6 +151,8 @@ export interface FileRouteTypes {
     | '/design/typography'
     | '/design/words'
     | '/design'
+    | '/design/components/button'
+    | '/design/components/text'
   id:
     | '__root__'
     | '/'
@@ -143,6 +165,8 @@ export interface FileRouteTypes {
     | '/design/typography'
     | '/design/words'
     | '/design/'
+    | '/design/components/button'
+    | '/design/components/text'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -222,6 +246,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignWordsRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/button': {
+      id: '/design/components/button'
+      path: '/components/button'
+      fullPath: '/design/components/button'
+      preLoaderRoute: typeof DesignComponentsButtonRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/text': {
+      id: '/design/components/text'
+      path: '/components/text'
+      fullPath: '/design/components/text'
+      preLoaderRoute: typeof DesignComponentsTextRouteImport
+      parentRoute: typeof DesignRoute
+    }
   }
 }
 
@@ -234,6 +272,8 @@ interface DesignRouteChildren {
   DesignTypographyRoute: typeof DesignTypographyRoute
   DesignWordsRoute: typeof DesignWordsRoute
   DesignIndexRoute: typeof DesignIndexRoute
+  DesignComponentsButtonRoute: typeof DesignComponentsButtonRoute
+  DesignComponentsTextRoute: typeof DesignComponentsTextRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
@@ -245,6 +285,8 @@ const DesignRouteChildren: DesignRouteChildren = {
   DesignTypographyRoute: DesignTypographyRoute,
   DesignWordsRoute: DesignWordsRoute,
   DesignIndexRoute: DesignIndexRoute,
+  DesignComponentsButtonRoute: DesignComponentsButtonRoute,
+  DesignComponentsTextRoute: DesignComponentsTextRoute,
 }
 
 const DesignRouteWithChildren =

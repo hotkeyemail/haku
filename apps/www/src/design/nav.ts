@@ -27,4 +27,11 @@ export const designNav: DesignNavGroup[] = [
       { title: "Words", to: "/design/words" },
     ],
   },
+  {
+    title: "Components",
+    items: [
+      { title: "Button", to: "/design/components/button" },
+      { title: "Text", to: "/design/components/text" },
+    ],
+  },
 ];

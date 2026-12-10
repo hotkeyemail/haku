@@ -1,0 +1,44 @@
+import { Demo } from "../../../design/demo";
+import { ButtonVariants } from "../../../demos/button/variants";
+import buttonVariantsSource from "../../../demos/button/variants.tsx?raw";
+import { ButtonSizes } from "../../../demos/button/sizes";
+import buttonSizesSource from "../../../demos/button/sizes.tsx?raw";
+import { ButtonStates } from "../../../demos/button/states";
+import buttonStatesSource from "../../../demos/button/states.tsx?raw";
+
+# Button
+
+Start an action. Use the default variant for the one main action in a view and outline for the rest.
+
+## When to use
+
+- For an action the user takes: add, check, refresh, copy, remove.
+- For the one primary action in a view, as the `default` variant.
+- For every secondary action, as `outline`.
+- For deletion, as `destructive`, once the user has confirmed it.
+- For an inline text link, as `link`.
+
+## When not to use
+
+- Not for a second `default` button in the same view. Only the primary action is filled.
+- Not for a `ghost` or `secondary` button. Those variants do not exist; use `outline`.
+- Not for a deletion that cannot be undone without asking first. Confirm it with `AlertDialog`.
+- Not for an icon-only control without an `aria-label`. The name is what a screen reader reads.
+
+## Variants
+
+<Demo label="Variants" source={buttonVariantsSource}>
+  <ButtonVariants />
+</Demo>
+
+## Sizes
+
+<Demo label="Sizes" source={buttonSizesSource}>
+  <ButtonSizes />
+</Demo>
+
+## States
+
+<Demo label="Disabled" source={buttonStatesSource}>
+  <ButtonStates />
+</Demo>
