@@ -18,6 +18,10 @@ The shadcn chart primitive, restyled to Haku: a Recharts chart in Haku's frame, 
 - Not for a sparkline in a table or card. Use `Sparkline`.
 - Not with a palette colour. Pick a theme token, such as `var(--success)`.
 
+## Styling
+
+Axis ticks are 10px CommitMono in muted text. The grid is a hairline dashed line in `--border`, and bars have square corners. The tooltip matches `Tooltip`: plain rows, a small square swatch, mono values and an optional total (`showTotal`). The legend is sentence case in mono, with square swatches.
+
 ## Line
 
 <Demo label="Received and delivered, last 7 days" source={chartLineSource}>

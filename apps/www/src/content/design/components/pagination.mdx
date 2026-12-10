@@ -19,6 +19,8 @@ Move through a `Ledger` that has more rows than fit. Always show how many rows t
 
 ## Pages
 
+The current page is in brackets, `[3]`, with `aria-current="page"`. Page numbers take up to seven slots of equal width with tabular figures, so the list never changes width while paging. `paginationRange` returns the numbers and gaps.
+
 <Demo label="312 messages, 5 a page" source={paginationPagesSource}>
   <PaginationPages />
 </Demo>

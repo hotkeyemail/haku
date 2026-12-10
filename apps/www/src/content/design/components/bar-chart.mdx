@@ -8,7 +8,7 @@ import barChartTexturesSource from "../../../demos/bar-chart/textures.tsx?raw";
 
 # Bar chart
 
-Show how a count, such as mail, moves over time. The bars are dither cells, built on `Chart`.
+Show how a count, such as mail, moves over time. The bars are dither cells, built on `Chart`. Hover a bar for its values; the chart is focusable with arrow keys, and its figure carries a summary label. Bars grow on mount, never under reduced motion.
 
 ## When to use
 
@@ -35,6 +35,8 @@ Show how a count, such as mail, moves over time. The bars are dither cells, buil
 </Demo>
 
 ## Textures
+
+`fill` picks `gradient` (dense), `dotted`, `hatched` or `solid`. Each series fills with 2px cells coloured by its `--color-<key>` variable, and each segment ends in a solid cell.
 
 <Demo label="Dotted and solid" source={barChartTexturesSource}>
   <BarChartTextures />

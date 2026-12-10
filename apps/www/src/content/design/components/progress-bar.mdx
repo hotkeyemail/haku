@@ -10,7 +10,7 @@ import progressIndeterminateSource from "../../../demos/progress-bar/indetermina
 
 # Progress bar
 
-How far a task has got, or how full something is, as a bar of dither cells. It is the only progress bar in Haku.
+How far a task has got, or how full something is, as a bar of dither cells. It is the only progress bar in Haku. It has one fixed height and no `size` prop, and it is subtle and monochrome first. It is derived from dithercn (MIT); see `packages/ui/THIRD_PARTY_NOTICES.md`.
 
 ## When to use
 
@@ -42,6 +42,8 @@ How far a task has got, or how full something is, as a bar of dither cells. It i
 </Demo>
 
 ## Indeterminate
+
+The same dithered sweep as `Skeleton` runs across the track when no value is known yet.
 
 <Demo label="No value yet" source={progressIndeterminateSource}>
   <ProgressIndeterminate />

@@ -23,6 +23,14 @@ Set every piece of text through one scale: a variant for its role, a fixed size 
 - Not for `as`. `Text` has no `as` prop; `render` replaces the element.
 - Not for a colour outside the tones. Pick the tone that carries the meaning.
 
+## Elements
+
+- `heading` and `kicker` render `<h1>` to `<h6>`, by `level`.
+- `body` and `muted` render `<p>`, and `code` renders `<code>`.
+- `label`, `caption` and `stat` render `<span>`.
+- `size` and `tone` adjust any of them.
+- Layout classes such as `truncate`, `tabular-nums` and alignment are still allowed on `Text`. Other components build their text from `textVariants`, so text classes are not written by hand.
+
 ## Variants
 
 <Demo label="Variants" source={textVariantsSource}>
