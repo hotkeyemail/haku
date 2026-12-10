@@ -139,7 +139,7 @@ The detail for each rule is in the [design guide](docs/design.md) and the [TypeS
 - **Only classes that exist.** Enforced by: oxlint (`better-tailwindcss/no-unknown-classes`).
 - **Headings have a level.** Enforced by: the type check.
 - **Interfaces are accessible.** Enforced by: oxlint (`jsx-a11y`), and review.
-- **Blocks are copied, never imported.** Enforced by: review.
+- **Examples are copied, never imported.** Enforced by: review.
 - **Reach for an existing component first.** Enforced by: review.
 
 ## Rust
