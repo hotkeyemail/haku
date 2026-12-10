@@ -261,7 +261,18 @@ async fn send_payload<S: AsyncRead + AsyncWrite + Unpin>(
         biased;
         () = batch.cancellation.cancelled() => return Err(temporary(stage, DeliveryReason::Cancelled)),
         result = write_payload(batch.message, &mut client.stream, Some(batch.message_length)) => {
-            result.map_err(|error| temporary(stage, data_reason(&error)))?;
+            result.map_err(|error| match error {
+                // The Message itself is unfit for SMTP, so a retry would fail the same way.
+                DataError::BareLineEnding => RecipientOutcome::Permanent(DeliveryFailure::new(
+                    stage,
+                    data_reason(&error),
+                )),
+                DataError::Io(_)
+                | DataError::MissingFinalCrlf
+                | DataError::LengthMismatch
+                | DataError::Timeout
+                | DataError::PermissionDenied => temporary(stage, data_reason(&error)),
+            })?;
         }
     }
 
@@ -379,6 +390,7 @@ fn data_reason(error: &DataError) -> DeliveryReason {
     match error {
         DataError::Io(_) => DeliveryReason::Io,
         DataError::MissingFinalCrlf => DeliveryReason::MessageMissingFinalCrlf,
+        DataError::BareLineEnding => DeliveryReason::MessageBareLineEnding,
         DataError::LengthMismatch => DeliveryReason::MessageLengthMismatch,
         DataError::Timeout => DeliveryReason::Timeout,
         DataError::PermissionDenied => DeliveryReason::HandoffDenied,

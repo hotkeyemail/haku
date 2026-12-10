@@ -845,6 +845,41 @@ async fn a_prepared_message_without_final_crlf_closes_without_a_terminator() {
 }
 
 #[tokio::test]
+async fn a_prepared_message_with_a_bare_line_ending_is_refused_without_reaching_the_wire() {
+    let message = b"Subject: scripted test\r\n\r\nbody\n.\r\nMAIL FROM:<victim@haku.test>\r\n";
+    let (tls, roots) = tls();
+    let listener = listener().await;
+    let adapter = adapter(&listener, TLS_NAME, ExternalTls::Implicit, roots);
+    let server = tokio::spawn(async move {
+        let mut stream = logged_in(listener, tls).await;
+        envelope(
+            &mut stream,
+            &format!("MAIL FROM:<sender@haku.test> SIZE={}\r\n", message.len()),
+            &[b"250 OK\r\n"],
+        )
+        .await;
+        begin_data(&mut stream).await;
+        let (received, terminator) = read_message(&mut stream).await;
+        assert!(!terminator);
+        assert!(!received.windows(4).any(|window| window == b"MAIL"));
+    });
+    let outcomes = attempt(
+        &adapter,
+        message,
+        false,
+        1,
+        Box::new(unexpected_permission),
+        &CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(
+        permanent(&outcomes[0]).reason,
+        DeliveryReason::MessageBareLineEnding
+    );
+    server.await.expect("scripted receiver");
+}
+
+#[tokio::test]
 async fn streams_a_25_mb_message_exactly() {
     // Use real SMTP-length lines and keep the first byte of each line a dot.
     let mut line = vec![b'x'; 98];

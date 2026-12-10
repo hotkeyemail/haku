@@ -12,6 +12,11 @@ pub enum DataError {
     /// A prepared Message must end in CRLF before it is handed off.
     #[error("prepared Message does not end in CRLF")]
     MissingFinalCrlf,
+    /// The Message holds a CR not followed by LF or an LF not preceded by CR.
+    ///
+    /// A receiver that accepts bare line endings could end DATA early (SMTP smuggling).
+    #[error("prepared Message contains a bare CR or LF")]
+    BareLineEnding,
     /// The stream did not contain the declared number of bytes.
     #[error("prepared Message length does not match declaration")]
     LengthMismatch,
@@ -30,7 +35,8 @@ pub enum DataError {
 ///
 /// # Errors
 ///
-/// Returns an error on I/O failure, a block timeout, a missing final CRLF, or denied permission.
+/// Returns an error on I/O failure, a block timeout, a bare CR or LF, a missing final CRLF, or
+/// denied permission.
 pub async fn write_data<R, W, F, P>(
     reader: &mut R,
     writer: &mut W,
@@ -112,7 +118,19 @@ where
         if length.is_some_and(|expected| count > expected) {
             return Err(DataError::LengthMismatch);
         }
+        // Refuse before writing any of this block, so the bare byte never reaches the wire.
+        let mut cr = previous[1] == b'\r';
+        for &byte in &buffer[..n] {
+            if cr != (byte == b'\n') {
+                return Err(DataError::BareLineEnding);
+            }
+            cr = byte == b'\r';
+        }
+        // A CR that ended the last block is written only now that its LF has arrived.
         stuffed.clear();
+        if previous[1] == b'\r' {
+            stuffed.push(b'\r');
+        }
         for &byte in &buffer[..n] {
             if line_start && byte == b'.' {
                 stuffed.push(b'.');
@@ -121,10 +139,16 @@ where
             line_start = byte == b'\n' && previous[1] == b'\r';
             previous = [previous[1], byte];
         }
+        if previous[1] == b'\r' {
+            stuffed.pop();
+        }
         block_timeout(writer.write_all(&stuffed)).await?;
     }
     if length.is_some_and(|expected| count != expected) {
         return Err(DataError::LengthMismatch);
+    }
+    if previous[1] == b'\r' {
+        return Err(DataError::BareLineEnding);
     }
     if count < 2 || previous != *b"\r\n" {
         return Err(DataError::MissingFinalCrlf);

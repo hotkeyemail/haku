@@ -129,6 +129,7 @@ fn reason_name(reason: DeliveryReason) -> &'static str {
         DeliveryReason::EightBitMimeUnavailable => "eight_bit_mime_unavailable",
         DeliveryReason::MessageLengthMismatch => "message_length_mismatch",
         DeliveryReason::MessageMissingFinalCrlf => "message_missing_final_crlf",
+        DeliveryReason::MessageBareLineEnding => "message_bare_line_ending",
         DeliveryReason::HandoffDenied => "handoff_denied",
         DeliveryReason::Cancelled => "cancelled",
     }

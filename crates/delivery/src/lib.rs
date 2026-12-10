@@ -146,6 +146,8 @@ pub enum DeliveryReason {
     MessageLengthMismatch,
     /// The prepared Message did not end in CRLF.
     MessageMissingFinalCrlf,
+    /// The prepared Message held a CR not followed by LF or an LF not preceded by CR.
+    MessageBareLineEnding,
     /// The caller did not grant handoff permission.
     HandoffDenied,
     /// The caller cancelled before handoff.
