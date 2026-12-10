@@ -263,18 +263,14 @@ impl Connection<'_> {
         }
     }
 
-    async fn send_part(&self, part: Vec<u8>) {
-        match &self.mail {
+    async fn send_part(&mut self, part: Vec<u8>) {
+        match &mut self.mail {
             Mail::Inbound { upload, .. } => {
                 if let Some(upload) = upload {
                     upload.send(part).await;
                 }
             }
-            Mail::Submission(connection) => {
-                if let Some(upload) = &connection.upload {
-                    upload.send(part).await;
-                }
-            }
+            Mail::Submission(connection) => connection.send_part(part).await,
         }
     }
 

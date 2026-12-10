@@ -87,6 +87,15 @@ impl Connection<'_> {
         }
     }
 
+    pub(super) async fn send_part(&mut self, bytes: Vec<u8>) {
+        if let Some(upload) = &self.upload
+            && let Err(reason) = upload.send(bytes).await
+        {
+            self.upload = None;
+            self.refusal = Some(reason);
+        }
+    }
+
     pub(super) async fn finish_message(&mut self) -> SubmissionOutcome {
         if let Some(upload) = self.upload.take() {
             upload.finish().await

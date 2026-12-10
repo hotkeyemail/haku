@@ -15,6 +15,9 @@ use tokio::{sync::mpsc, task::JoinHandle};
 
 use super::{Compute, UPLOAD_QUEUE_LENGTH, new_request_id};
 
+/// Bounds backpressure from Compute using RFC 5321 §4.5.3.2.5's DATA block timeout.
+const UPLOAD_PART_TIMEOUT: Duration = Duration::from_mins(3);
+
 /// RFC 5321 §4.5.3.2.6 recommends ten minutes for the reply after the final DATA marker.
 const FINAL_REPLY_TIMEOUT: Duration = Duration::from_mins(10);
 
@@ -97,22 +100,39 @@ async fn next_part(
 }
 
 impl SubmissionUpload {
-    pub(crate) async fn send(&self, bytes: Vec<u8>) {
-        self.send_part(Part::Bytes(bytes)).await;
+    pub(crate) async fn send(&self, bytes: Vec<u8>) -> Result<(), SubmissionRejection> {
+        self.send_part(Part::Bytes(bytes)).await
     }
 
-    async fn send_part(&self, part: Part) {
-        if self.parts.send(part).await.is_err() {
+    async fn send_part(&self, part: Part) -> Result<(), SubmissionRejection> {
+        let sent = tokio::time::timeout(UPLOAD_PART_TIMEOUT, self.parts.send(part))
+            .await
+            .map_err(|_elapsed| self.abort_timed_out_upload())?;
+        if sent.is_err() {
             tracing::debug!(
                 event = "submission.upload_ended",
                 "Submission upload already ended"
             );
         }
+        Ok(())
     }
 
-    pub(crate) async fn finish(self) -> SubmissionOutcome {
-        self.send_part(Part::End).await;
-        let outcome = match tokio::time::timeout(FINAL_REPLY_TIMEOUT, self.reply).await {
+    fn abort_timed_out_upload(&self) -> SubmissionRejection {
+        self.reply.abort();
+        tracing::warn!(
+            event = "submission.upload_timed_out",
+            request_id = %self.request_id,
+            submission_id = %self.submission_id,
+            "Timed out sending Submission to Compute"
+        );
+        SubmissionRejection::Unavailable
+    }
+
+    pub(crate) async fn finish(mut self) -> SubmissionOutcome {
+        if let Err(reason) = self.send_part(Part::End).await {
+            return SubmissionOutcome::Rejected(reason);
+        }
+        let outcome = match tokio::time::timeout(FINAL_REPLY_TIMEOUT, &mut self.reply).await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) | Err(_) => SubmissionOutcome::Unknown,
         };
@@ -139,3 +159,12 @@ impl SubmissionUpload {
         );
     }
 }
+
+impl Drop for SubmissionUpload {
+    fn drop(&mut self) {
+        self.reply.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests;
