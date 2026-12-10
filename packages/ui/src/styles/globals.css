@@ -179,7 +179,8 @@
     font-family: var(--font-mono);
     font-variant-ligatures: none;
   }
-  :root {
+  :root,
+  .light {
     --dither-ink: var(--primary);
     --dither-paper: var(--background);
     --dither-cell: 3px;
