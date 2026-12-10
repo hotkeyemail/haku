@@ -386,6 +386,7 @@ mod tests {
     use axum::http::{HeaderMap, HeaderValue};
     use haku_contract::{
         DKIM_PATH, PREPARE_TEST_SEND_PATH, RELEASE_TEST_SEND_PATH, REQUEST_ID_HEADER,
+        SUBMIT_MESSAGE_PATH,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -424,21 +425,40 @@ mod tests {
         let address = listener.local_addr()?;
         tokio::spawn(async move { axum::serve(listener, application).await });
 
-        for (path, allowed, denied) in [
-            (DKIM_PATH, &control_plane, [&edge, &worker]),
-            (PREPARE_TEST_SEND_PATH, &control_plane, [&edge, &worker]),
-            (RELEASE_TEST_SEND_PATH, &worker, [&edge, &control_plane]),
+        let missing_json = "HTTP/1.1 415 Unsupported Media Type";
+        for (path, allowed, denied, handler_status) in [
+            (DKIM_PATH, &control_plane, [&edge, &worker], missing_json),
+            (
+                PREPARE_TEST_SEND_PATH,
+                &control_plane,
+                [&edge, &worker],
+                missing_json,
+            ),
+            (
+                RELEASE_TEST_SEND_PATH,
+                &worker,
+                [&edge, &control_plane],
+                missing_json,
+            ),
+            (
+                SUBMIT_MESSAGE_PATH,
+                &edge,
+                [&control_plane, &worker],
+                "HTTP/1.1 400 Bad Request",
+            ),
         ] {
             for token in denied {
                 assert_eq!(
                     post_status(address, path, token).await?,
-                    "HTTP/1.1 401 Unauthorized"
+                    "HTTP/1.1 401 Unauthorized",
+                    "unexpected status from {path} for another caller"
                 );
             }
-            // The authorized caller reaches the handler, which requires a body.
+            // The authorized caller reaches the handler, which requires request data.
             assert_eq!(
                 post_status(address, path, allowed).await?,
-                "HTTP/1.1 415 Unsupported Media Type"
+                handler_status,
+                "unexpected status from {path} for its authorized caller"
             );
         }
         Ok(())
