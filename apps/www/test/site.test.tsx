@@ -44,6 +44,7 @@ const waitingForPage = [
   "collapsible",
   "combobox",
   "command",
+  "context-menu",
   "copy-field",
   "dialog",
   "divider",
