@@ -82,7 +82,9 @@ async fn expire_attempt(url: &str, schema: &str) -> Result<()> {
         .execute(&mut *blocker)
         .await?;
     // Simulate the last two seconds of the local claim (120 s less the 10 s margin).
-    let claiming_at = Instant::now() - Duration::from_secs(CLAIM_SECONDS - 12);
+    let claiming_at = Instant::now()
+        .checked_sub(Duration::from_secs(CLAIM_SECONDS - 12))
+        .context("the monotonic clock is too young to place the claim in the past")?;
     tokio::time::timeout(
         Duration::from_secs(8),
         delivery.attempt(&queue, &sending, claim, claiming_at),
