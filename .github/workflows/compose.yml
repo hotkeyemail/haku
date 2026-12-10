@@ -20,6 +20,8 @@ jobs:
           mkdir "$RUNNER_TEMP/himalaya"
           tar --extract --gzip --file "$RUNNER_TEMP/himalaya.tgz" --directory "$RUNNER_TEMP/himalaya"
           find "$RUNNER_TEMP/himalaya" -type f -name himalaya -exec dirname {} \; >>"$GITHUB_PATH"
+      - name: Install Rust toolchain for the DKIM verifier
+        run: rustup toolchain install --no-self-update
       - name: Check inbound mail, IMAP and Test Send through Docker Compose
         run: deploy/docker/test.sh
 

@@ -10,6 +10,8 @@ services:
   dns-fixture:
     image: python:3.13-slim
     command: ["python3", "-I", "/dns_fixture.py"]
+    ports:
+      - "127.0.0.1:${HAKU_DKIM_TEST_DNS_PORT:-0}:53/udp"
     volumes:
       - ./deploy/docker/dns-fixture.py:/dns_fixture.py:ro
       - ${HAKU_DNS_FIXTURE_DIRECTORY:?set HAKU_DNS_FIXTURE_DIRECTORY}:/fixture:ro

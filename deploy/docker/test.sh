@@ -445,14 +445,27 @@ assert selector(removed, name)["state"] == "removed", removed
 # Haku-managed signing needs the active selector; switching back retires it.
 enabled = dkim_ok(*in_domain("mode", "--mode", "haku"))
 assert enabled["mode"] == "haku_managed", enabled
-unsigned = subprocess.run(
+fixtures = Path(os.environ["HAKU_SMTP_FIXTURES"])
+(fixtures / "implicit.json").write_text("{}", encoding="utf-8")
+capture = fixtures / "implicit.eml"
+capture.unlink(missing_ok=True)
+signed = subprocess.run(
     ["docker", "compose", "run", "--rm", "-T", "--no-deps", "seed", "bun", "src/sending.ts",
      "test", "--domain", domain, "--from", os.environ["HAKU_SEED_MAIL_ADDRESS"],
-     "--to", "external-recipient@example.net"],
+     "--to", "external-recipient@example.net", "--connection", "implicit"],
     capture_output=True,
     text=True,
 )
-assert unsigned.returncode != 0 and "Haku-managed DKIM isn't supported yet" in unsigned.stderr + unsigned.stdout
+assert signed.returncode == 0, signed.stdout + signed.stderr
+assert '"state":"passed"' in signed.stdout and '"activated":true' in signed.stdout, signed.stdout
+dns_address = subprocess.check_output(
+    ["docker", "compose", "port", "--protocol", "udp", "dns-fixture", "53"], text=True
+).strip()
+subprocess.run(
+    ["cargo", "test", "--locked", "-p", "haku-auth", "--test", "dkim_smtp", "--", "--ignored"],
+    env={**os.environ, "HAKU_DKIM_TEST_MESSAGE": str(capture), "HAKU_DKIM_TEST_DNS_ADDRESS": dns_address},
+    check=True,
+)
 switched = dkim_ok(*in_domain("mode", "--mode", "provider"))
 assert switched["mode"] == "provider_managed", switched
 assert selector(switched, "mail-2026")["state"] == "retiring", switched

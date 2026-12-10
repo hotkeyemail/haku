@@ -7,6 +7,10 @@ use uuid::Uuid;
 
 use crate::email_address::{EmailAddress, InvalidEmailAddress};
 
+/// Maximum growth for trace and DKIM headers and final CRLF during preparation,
+/// also allowed by the Relay above the configured submission size limit.
+pub const PREPARED_MESSAGE_OVERHEAD: u64 = 8 * 1024;
+
 /// Maximum distinct envelope recipients per Submission (RFC 5321 §4.5.3.1.8).
 pub const MAX_SUBMISSION_RECIPIENTS: usize = 100;
 
@@ -69,7 +73,13 @@ pub enum SubmissionRejection {
     SettingsMismatch,
     /// The active Sending Connection's secret changed.
     SecretMismatch,
-    /// The Domain requires Haku-managed DKIM preparation.
+    /// No verified active DKIM selector is available for a Domain that requires signing.
+    DkimNoActiveSelector,
+    /// Compute has no key-encryption key for DKIM signing.
+    DkimKekMissing,
+    /// The active selector was sealed with a different key-encryption key.
+    DkimKekMismatch,
+    /// The active DKIM selector could not produce a signature.
     DkimUnavailable,
     /// A dependency failed before acceptance.
     Unavailable,
@@ -92,6 +102,9 @@ impl SubmissionRejection {
             Self::MissingConnection => "missing_connection",
             Self::SettingsMismatch => "settings_mismatch",
             Self::SecretMismatch => "secret_mismatch",
+            Self::DkimNoActiveSelector => "dkim_no_active_selector",
+            Self::DkimKekMissing => "dkim_kek_missing",
+            Self::DkimKekMismatch => "dkim_kek_mismatch",
             Self::DkimUnavailable => "dkim_unavailable",
             Self::Unavailable => "unavailable",
         }

@@ -21,7 +21,7 @@ use haku_protocol::{
     smtp::{TransmissionProtocol, received_header},
     submission::{PreparedMessage, prepare_submission},
 };
-use haku_storage::{DkimMode, InstanceId, MailAccountId, NewSubmission, RecordSubmissionError};
+use haku_storage::{InstanceId, MailAccountId, NewSubmission, RecordSubmissionError};
 use tracing::Instrument as _;
 
 use crate::{Compute, access::parse_access, delivery::received_at};
@@ -181,13 +181,9 @@ impl Compute {
             return Err(SubmissionRejection::NoRecipients);
         }
         let sender = &mail_account;
-        let PreparedMessage {
-            bytes,
-            has_8bit_body,
-        } = prepare_submission(&mail_account, source, trace.as_bytes())?;
-
-        self.require_sending_activation(instance_id, sender.domain())
-            .await?;
+        let prepared = prepare_submission(sender, source, trace.as_bytes())?;
+        let connection =
+            registry::connection_kind(&self.registry, instance_id, sender.domain()).await?;
         self.databases
             .check_submission(
                 instance_id,
@@ -200,6 +196,18 @@ impl Compute {
             .await
             .map_err(|error| storage_refusal(&error))?;
 
+        let PreparedMessage {
+            bytes,
+            has_8bit_body,
+        } = self
+            .prepare_outbound_message(
+                instance_id,
+                sender.domain(),
+                source.len(),
+                prepared,
+                connection,
+            )
+            .await?;
         let message_size =
             i64::try_from(bytes.len()).map_err(|_overflow| SubmissionRejection::TooLarge)?;
         let key = self
@@ -231,24 +239,6 @@ impl Compute {
             self.outbox.submission_committed();
         }
         Ok(outcome)
-    }
-
-    async fn require_sending_activation(
-        &self,
-        instance_id: InstanceId,
-        domain: &str,
-    ) -> Result<(), SubmissionRejection> {
-        let kind = registry::connection_kind(&self.registry, instance_id, domain).await?;
-        let mode = self
-            .databases
-            .dkim_domain(instance_id, domain)
-            .await
-            .map_err(|_cause| dependency_failed("read_dkim_mode"))?
-            .mode;
-        if kind != "external_smtp" || mode == DkimMode::HakuManaged {
-            return Err(SubmissionRejection::DkimUnavailable);
-        }
-        Ok(())
     }
 
     async fn record_submission<F, Fut>(

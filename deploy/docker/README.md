@@ -157,11 +157,11 @@ Register your sending domain with the provider and complete its DNS verification
 Configure the provider's SMTP hostname, port, TLS mode and authentication
 username in `connections.json`. Use the provider's SMTP credential in the
 password file. Worker verifies the provider's certificate and authenticates
-over implicit TLS or required STARTTLS. Test Send currently uses
-provider-managed DKIM. Configure signing with the provider and publish the
-DNS records it supplies. A Test Send for a Domain in Haku-managed DKIM mode
-is refused until signing is supported
-([#160](https://github.com/hotkeyemail/haku/issues/160)).
+over implicit TLS or required STARTTLS. With provider-managed DKIM, configure
+signing with the provider and publish the DNS records it supplies. With
+Haku-managed DKIM, Compute signs the Test Send and subsequent Submissions
+using the Domain's active selector. Configure the key-encryption key and
+publish and verify the selector before running the Test Send.
 
 Run a Test Send from an existing Mail Account to a mailbox you can check.
 

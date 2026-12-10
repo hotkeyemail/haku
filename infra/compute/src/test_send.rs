@@ -8,14 +8,13 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use haku_contract::{
-    HAKU_MANAGED_DKIM_UNSUPPORTED, PrepareTestSendRequest, TestSendErrorResponse, TestSendId,
-};
-use haku_storage::DkimMode;
+use haku_contract::{PrepareTestSendRequest, TestSendErrorResponse, TestSendId};
+use haku_core::submission::SubmissionRejection;
+use haku_protocol::submission::prepare_submission;
 use sqlx::{Postgres, Transaction, types::Json as SqlJson};
 use uuid::Uuid;
 
-use crate::{Compute, internal_error_caused_by};
+use crate::{Compute, dkim::signing::ConnectionKind, internal_error_caused_by};
 
 /// An unclaimed test should finish with a diagnostic even if Worker was offline for a long time.
 const QUEUE_LIFETIME_SECONDS: i32 = 15 * 60;
@@ -30,8 +29,8 @@ const CRLF: &str = "\r\n";
 pub(crate) enum Refusal {
     /// The status alone describes the refusal.
     Status(StatusCode),
-    /// The Domain needs a signature that Test Send cannot add yet.
-    HakuManagedDkim,
+    /// The Test Send Message could not be prepared.
+    Preparation(SubmissionRejection),
 }
 
 impl From<StatusCode> for Refusal {
@@ -44,10 +43,14 @@ impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
         match self {
             Self::Status(status) => status.into_response(),
-            Self::HakuManagedDkim => (
-                StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Preparation(reason) => (
+                if reason == SubmissionRejection::TooLarge {
+                    StatusCode::PAYLOAD_TOO_LARGE
+                } else {
+                    StatusCode::SERVICE_UNAVAILABLE
+                },
                 Json(TestSendErrorResponse {
-                    error: HAKU_MANAGED_DKIM_UNSUPPORTED.to_owned(),
+                    error: reason.as_str().to_owned(),
                 }),
             )
                 .into_response(),
@@ -128,29 +131,32 @@ async fn store_job(
         .await
         .map_err(|error| internal_error_caused_by("cannot read the sending Mail Account", error))?
         .ok_or(StatusCode::NOT_FOUND)?;
-    let dkim = compute
-        .databases
-        .dkim_domain(owner.into(), request.from.domain())
-        .await
-        .map_err(|error| internal_error_caused_by("cannot read the Domain's DKIM mode", error))?;
-    if dkim.mode == DkimMode::HakuManaged {
-        return Err(Refusal::HakuManagedDkim);
-    }
-
     reserve_result(tx, request, owner).await?;
     let timestamp: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
         .fetch_one(&mut **tx)
         .await
         .map_err(|error| registry_error(&error))?;
-    let mut bytes = message(request, timestamp).into_bytes();
-    haku_protocol::submission::ensure_final_crlf(&mut bytes);
+    let source = message(request, timestamp);
+    let prepared =
+        prepare_submission(&request.from, source.as_bytes(), b"").map_err(Refusal::Preparation)?;
+    let bytes = compute
+        .prepare_outbound_message(
+            owner.into(),
+            request.from.domain(),
+            source.len(),
+            prepared,
+            ConnectionKind::ExternalSmtp,
+        )
+        .await
+        .map_err(Refusal::Preparation)?
+        .bytes;
+    let size = i64::try_from(bytes.len())
+        .map_err(|error| internal_error_caused_by("cannot encode Test Send size", error))?;
     let key = compute
         .test_message_storage
         .put(owner.into(), &bytes)
         .await
         .map_err(|error| internal_error_caused_by("cannot store the Test Send Message", error))?;
-    let size = i64::try_from(bytes.len())
-        .map_err(|error| internal_error_caused_by("cannot encode Test Send size", error))?;
     sqlx::query(
         "INSERT INTO jobs (job_id, instance_id, domain, mail_account_id, test_id, message_object,
                            message_size, envelope_sender, recipients, expires_at)
@@ -311,7 +317,7 @@ mod tests {
     };
     use haku_contract::PrepareTestSendRequest;
     use haku_storage::{DkimMode, InstanceId, NewSelector};
-    use sqlx::PgPool;
+    use sqlx::postgres::PgPoolOptions;
     use uuid::Uuid;
 
     use super::prepare;
@@ -323,13 +329,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn haku_managed_dkim_is_refused_with_its_own_code() -> anyhow::Result<()> {
+    async fn haku_managed_dkim_without_a_kek_is_temporarily_refused() -> anyhow::Result<()> {
         let Ok(url) = std::env::var("HAKU_TEST_REGISTRY_URL") else {
             return Ok(());
         };
         let (_directory, compute) = crate::delivery::tests::test_compute(1024).await?;
         let mut compute = std::sync::Arc::into_inner(compute).expect("the only handle");
-        compute.registry = PgPool::connect(&url).await?;
+        // The temporary catalog is visible only to this endpoint's registry connection.
+        compute.registry = PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await?;
+        sqlx::raw_sql(
+            r#"CREATE TEMP TABLE sending_catalog (LIKE public.sending_catalog INCLUDING ALL);
+               INSERT INTO sending_catalog (connections, assignments, refreshed_at, worker_id)
+               VALUES ('{"provider":{"kind":"external_smtp"}}', '{}', now(), gen_random_uuid());"#,
+        )
+        .execute(&compute.registry)
+        .await?;
         let owner = Uuid::new_v4();
         let instance = InstanceId::from(owner);
         let domain = format!("dkim-{}.example.test", owner.simple());
@@ -389,10 +406,10 @@ mod tests {
             .bind(owner)
             .execute(&registry)
             .await?;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&body)?,
-            serde_json::json!({"error": "haku_managed_dkim_unsupported"})
+            serde_json::json!({"error": "dkim_kek_missing"})
         );
         Ok(())
     }
@@ -400,7 +417,6 @@ mod tests {
     #[tokio::test]
     async fn a_rejected_request_body_carries_no_refusal_code() -> anyhow::Result<()> {
         let (_directory, compute) = crate::delivery::tests::test_compute(1024).await?;
-        // The same status as the DKIM refusal, so only the body tells them apart.
         let request = Request::builder()
             .header(CONTENT_TYPE, "application/json")
             .body(Body::from("{}"))?;

@@ -79,6 +79,27 @@ impl DkimMode {
     }
 }
 
+/// The active selector and its encrypted private key from one signing snapshot.
+pub struct ActiveSelector {
+    /// The selector name used in the signature and the encryption binding.
+    pub name: String,
+    /// The nonce used to seal the key.
+    pub nonce: Vec<u8>,
+    /// The encrypted private key and authentication tag.
+    pub ciphertext: Vec<u8>,
+    /// The identifier of the KEK that sealed the key.
+    pub kek_id: String,
+}
+
+impl fmt::Debug for ActiveSelector {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ActiveSelector")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
 /// One stored selector, with its public key and timestamps. The private key is never returned.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SelectorRecord {
@@ -210,6 +231,45 @@ impl InstanceDatabases {
         };
         let selectors = read_selectors(&mut connection, domain).await?;
         Ok(DomainDkim { mode, selectors })
+    }
+
+    /// Reads the Domain's mode and active selector together, so a mode switch or cutover
+    /// cannot mix values from different versions of the Domain's DKIM state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened or read.
+    pub async fn dkim_signing_state(
+        &self,
+        instance_id: InstanceId,
+        domain: &str,
+    ) -> Result<(DkimMode, Option<ActiveSelector>), DkimError> {
+        let mut connection = self.open(instance_id).await?;
+        let row = sqlx::query(
+            "SELECT d.mode, s.name, s.private_key_nonce, s.private_key_ciphertext, s.kek_id
+             FROM dkim_domains d
+             LEFT JOIN dkim_selectors s ON s.domain = d.domain AND s.state = 'active'
+             WHERE d.domain = ?",
+        )
+        .bind(domain)
+        .fetch_optional(&mut connection)
+        .await?;
+        let Some(row) = row else {
+            return Ok((DkimMode::ProviderManaged, None));
+        };
+        let mode = DkimMode::parse(row.try_get("mode")?)?;
+        let Some(name) = row.try_get("name")? else {
+            return Ok((mode, None));
+        };
+        Ok((
+            mode,
+            Some(ActiveSelector {
+                name,
+                nonce: row.try_get("private_key_nonce")?,
+                ciphertext: row.try_get("private_key_ciphertext")?,
+                kek_id: row.try_get("kek_id")?,
+            }),
+        ))
     }
 
     /// Whether any private key in the instance, of any domain, is sealed with a key-encryption

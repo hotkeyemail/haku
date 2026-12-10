@@ -21,6 +21,191 @@ const ADDRESS: &str = "mail@example.test";
 const NOW: i64 = 1_798_000_000;
 const MESSAGE: &[u8] = b"From: mail@example.test\r\nBcc: blind@external.test\r\n\r\nsynthetic\xff";
 
+const SIGNING_KEK: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+#[tokio::test]
+async fn a_signed_submission_survives_selector_demotion_before_commit() -> Result<()> {
+    let Some(mut fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let kek = fixture.activate_signing_selector().await?;
+    fixture
+        .compute
+        .databases
+        .dkim_set_mode(
+            fixture.instance,
+            DOMAIN,
+            haku_storage::DkimMode::HakuManaged,
+            kek.id(),
+            NOW,
+            0,
+        )
+        .await?;
+    fixture.compute.dkim = crate::dkim::configured_for_test(Some(
+        haku_auth::dkim::KeyEncryptionKey::from_hex(SIGNING_KEK)?,
+    ));
+
+    let id = Uuid::from_u128(1).into();
+    let recipients = ["blind@external.test".parse()?];
+    let envelope = || SubmissionEnvelope {
+        instance_id: fixture.instance,
+        mail_account_id: &account,
+        id,
+        sender: ADDRESS,
+        recipients: &recipients,
+    };
+    // Hold the registry operation that follows the durable Message Object write.
+    let mut registry_lock = fixture.compute.registry.begin().await?;
+    sqlx::query("LOCK TABLE instance_outbox_flags IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *registry_lock)
+        .await?;
+    let (outcome, demotion) = tokio::join!(
+        fixture
+            .compute
+            .accept_submission(envelope(), MESSAGE, "", NOW),
+        async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while !fixture.message_directory().is_dir() || fixture.message_object_count()? == 0
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+            .await??;
+            fixture
+                .compute
+                .databases
+                .dkim_set_mode(
+                    fixture.instance,
+                    DOMAIN,
+                    haku_storage::DkimMode::ProviderManaged,
+                    kek.id(),
+                    NOW + 1,
+                    0,
+                )
+                .await?;
+            registry_lock.commit().await?;
+            Ok::<_, anyhow::Error>(())
+        },
+    );
+    demotion?;
+    assert_eq!(outcome, Ok(SubmissionOutcome::Accepted(id)));
+    assert_eq!(
+        fixture
+            .compute
+            .accept_submission(envelope(), MESSAGE, "", NOW + 1)
+            .await,
+        Ok(SubmissionOutcome::Accepted(id))
+    );
+    assert_eq!(fixture.committed().await?, 1);
+    assert_eq!(fixture.message_object_count()?, 1);
+    let mut sqlite = fixture.sqlite().await?;
+    let (key, size, has_8bit_body): (String, i64, bool) =
+        sqlx::query_as("SELECT message_object, message_size, has_8bit_body FROM submissions")
+            .fetch_one(&mut sqlite)
+            .await?;
+    let bytes = fixture
+        .compute
+        .message_storage
+        .get(fixture.instance, &key.parse()?)
+        .await?;
+    assert!(bytes.starts_with(b"DKIM-Signature: "));
+    assert!(bytes.ends_with(b"From: mail@example.test\r\n\r\nsynthetic\xff\r\n"));
+    assert_eq!(size, i64::try_from(bytes.len())?);
+    assert!(has_8bit_body);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn relay_refuses_unusable_selectors_before_writing_a_message_object() -> Result<()> {
+    let Some(mut fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    sqlx::query("UPDATE sending_activations SET connection_kind = 'haku_relay'")
+        .execute(&fixture.compute.registry)
+        .await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let recipients = ["blind@external.test".parse()?];
+    let accept = async |fixture: &Fixture| {
+        let envelope = SubmissionEnvelope {
+            instance_id: fixture.instance,
+            mail_account_id: &account,
+            id: Uuid::from_u128(1).into(),
+            sender: ADDRESS,
+            recipients: &recipients,
+        };
+        fixture
+            .compute
+            .accept_submission(envelope, MESSAGE, "", NOW)
+            .await
+    };
+
+    assert_eq!(
+        accept(&fixture).await,
+        Err(SubmissionRejection::DkimNoActiveSelector)
+    );
+    fixture.activate_signing_selector().await?;
+    fixture.compute.dkim = crate::dkim::configured_for_test(Some(
+        haku_auth::dkim::KeyEncryptionKey::from_hex(&"ab".repeat(32))?,
+    ));
+    assert_eq!(
+        accept(&fixture).await,
+        Err(SubmissionRejection::DkimKekMismatch)
+    );
+    assert_eq!(fixture.committed().await?, 0);
+    assert!(!fixture.message_directory().exists());
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn refuses_a_signature_that_expands_the_message_beyond_the_growth_allowance() -> Result<()> {
+    let Some(mut fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let kek = fixture.activate_signing_selector().await?;
+    fixture
+        .compute
+        .databases
+        .dkim_set_mode(
+            fixture.instance,
+            DOMAIN,
+            haku_storage::DkimMode::HakuManaged,
+            kek.id(),
+            NOW,
+            0,
+        )
+        .await?;
+    fixture.compute.dkim = crate::dkim::configured_for_test(Some(kek));
+    let source = format!(
+        "From: {ADDRESS}\r\n{}\r\ncontents\r\n",
+        "Subject: synthetic\r\n".repeat(1200)
+    );
+    let outcome = fixture
+        .compute
+        .accept_submission(
+            SubmissionEnvelope {
+                instance_id: fixture.instance,
+                mail_account_id: &account,
+                id: Uuid::from_u128(1).into(),
+                sender: ADDRESS,
+                recipients: &["blind@external.test".parse()?],
+            },
+            source.as_bytes(),
+            "",
+            NOW,
+        )
+        .await;
+    assert_eq!(outcome, Err(SubmissionRejection::TooLarge));
+    assert_eq!(fixture.committed().await?, 0);
+    assert!(!fixture.message_directory().exists());
+    fixture.cleanup().await
+}
+
 #[tokio::test]
 async fn smtp_rejection_logs_use_stable_snake_case_reasons() -> Result<()> {
     use tracing::instrument::WithSubscriber as _;
@@ -972,6 +1157,38 @@ impl Fixture {
 
     fn message_object_count(&self) -> Result<usize> {
         Ok(std::fs::read_dir(self.message_directory())?.count())
+    }
+
+    async fn activate_signing_selector(&self) -> Result<haku_auth::dkim::KeyEncryptionKey> {
+        use haku_auth::dkim::{KeyBinding, KeyEncryptionKey, generate_rsa_2048, seal_private_key};
+
+        let kek = KeyEncryptionKey::from_hex(SIGNING_KEK)?;
+        let key = generate_rsa_2048()?;
+        let sealed = seal_private_key(
+            &kek,
+            KeyBinding {
+                instance_id: &self.instance.to_string(),
+                domain: DOMAIN,
+                selector: "mail",
+            },
+            key.private_key_pkcs8_der.expose(),
+        )?;
+        let selector = haku_storage::NewSelector {
+            name: "mail".to_owned(),
+            public_key_spki_der: key.public_key_spki_der,
+            private_key_nonce: sealed.nonce.to_vec(),
+            private_key_ciphertext: sealed.ciphertext,
+            kek_id: kek.id().to_owned(),
+        };
+        self.compute
+            .databases
+            .dkim_stage(self.instance, DOMAIN, &selector, NOW)
+            .await?;
+        self.compute
+            .databases
+            .dkim_activate(self.instance, DOMAIN, "mail", kek.id(), NOW, 0)
+            .await?;
+        Ok(kek)
     }
 
     async fn activate(&self) -> Result<()> {

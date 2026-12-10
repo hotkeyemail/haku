@@ -19,8 +19,8 @@ use uuid::Uuid;
 
 pub use delivery::{DeliverMessageError, NewMessage, StoredMessage};
 pub use dkim::{
-    DkimConflict, DkimError, DkimMode, DomainDkim, NewSelector, RetentionSeconds, SelectorRecord,
-    SelectorState,
+    ActiveSelector, DkimConflict, DkimError, DkimMode, DomainDkim, NewSelector, RetentionSeconds,
+    SelectorRecord, SelectorState,
 };
 pub use fingerprint::DeliveryFingerprint;
 pub use imap_write::{

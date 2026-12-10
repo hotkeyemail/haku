@@ -7,13 +7,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::dependency_failed;
+use crate::dkim::signing::ConnectionKind;
 
 /// Consumes the verifier's published readiness and resolves the active connection kind.
 pub(super) async fn connection_kind(
     registry: &PgPool,
     instance: InstanceId,
     domain: &str,
-) -> Result<String, SubmissionRejection> {
+) -> Result<ConnectionKind, SubmissionRejection> {
     let owner = Uuid::from(instance);
     match readiness(registry, domain, owner)
         .await
@@ -26,7 +27,7 @@ pub(super) async fn connection_kind(
         Readiness::SettingsMismatch => return Err(SubmissionRejection::SettingsMismatch),
         Readiness::SecretMismatch => return Err(SubmissionRejection::SecretMismatch),
     }
-    sqlx::query_scalar(
+    let kind: String = sqlx::query_scalar(
         "SELECT a.connection_kind::text
          FROM domain_routes r
          JOIN sending_activations a ON a.domain = r.domain AND a.instance_id = r.instance_id
@@ -37,7 +38,12 @@ pub(super) async fn connection_kind(
     .fetch_optional(registry)
     .await
     .map_err(|_cause| dependency_failed("read_connection_kind"))?
-    .ok_or(SubmissionRejection::NoActivation)
+    .ok_or(SubmissionRejection::NoActivation)?;
+    match kind.as_str() {
+        "external_smtp" => Ok(ConnectionKind::ExternalSmtp),
+        "haku_relay" => Ok(ConnectionKind::HakuRelay),
+        _ => Err(dependency_failed("decode_connection_kind")),
+    }
 }
 
 /// Opens an Outbox flag or reuses its currently open version.

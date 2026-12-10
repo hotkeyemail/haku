@@ -284,6 +284,57 @@ pub fn open_private_key(
     Ok(Redacted::new(in_out))
 }
 
+/// Signs a prepared RFC 5322 Message and returns the header to prepend to its bytes.
+///
+/// # Errors
+///
+/// Returns an error if the RSA private key could not be decoded or signing failed.
+pub fn signature_header(
+    domain: &str,
+    selector: &SelectorName,
+    private_key: &Redacted<Vec<u8>>,
+    message: &[u8],
+) -> Result<String, KeyError> {
+    use mail_auth::{
+        crypto::{RsaKey, Sha256},
+        dkim::{Canonicalization, DkimSigner},
+        headers::HeaderWriter,
+    };
+    use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    // mail-auth signs all occurrences of every listed header and appends any list entry
+    // it did not match. Repeat critical names to sign an extra occurrence (RFC 6376 §5.4).
+    const HEADERS: [&str; 16] = [
+        "From",
+        "Subject",
+        "Date",
+        "Message-ID",
+        "To",
+        "Cc",
+        "Reply-To",
+        "In-Reply-To",
+        "References",
+        "MIME-Version",
+        "Content-Type",
+        "Content-Transfer-Encoding",
+        "From",
+        "Subject",
+        "Date",
+        "Message-ID",
+    ];
+    let der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(private_key.expose().as_slice()));
+    let key = RsaKey::<Sha256>::from_key_der(der).map_err(|_cause| KeyError::Sign)?;
+    let signature = DkimSigner::from_key(key)
+        .domain(domain)
+        .selector(selector.as_str())
+        .headers(HEADERS)
+        .header_canonicalization(Canonicalization::Relaxed)
+        .body_canonicalization(Canonicalization::Relaxed)
+        .sign(message)
+        .map_err(|_cause| KeyError::Sign)?;
+    Ok(signature.to_header())
+}
+
 /// Renders bytes as lowercase hexadecimal digits.
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
@@ -329,6 +380,9 @@ pub enum KeyError {
     /// The sealed private key does not authenticate under this key and binding.
     #[error("cannot open a DKIM private key")]
     Open,
+    /// A private key could not produce a DKIM signature.
+    #[error("cannot sign a prepared Message")]
+    Sign,
 }
 
 /// Why a published key record does not authorise a staged key.

@@ -25,7 +25,14 @@ const testArguments = Schema.Struct({
 
 const testIdSchema = Schema.String.check(Schema.isUUID());
 const ticket = Schema.Struct({ test_id: testIdSchema });
-const computeRefusal = Schema.Struct({ error: Schema.String });
+const computeRefusal = Schema.Struct({
+  error: Schema.Literals([
+    "dkim_no_active_selector",
+    "dkim_kek_missing",
+    "dkim_kek_mismatch",
+    "dkim_unavailable",
+  ]),
+});
 const externalSettings = Schema.Struct({
   kind: Schema.Literal("external_smtp"),
   host: Schema.String,
@@ -171,9 +178,9 @@ const refused = Effect.fn("refused")(function* (
     Effect.map(({ error }) => error),
     Effect.orElseSucceed(() => null),
   );
-  if (code === "haku_managed_dkim_unsupported") {
+  if (code !== null) {
     return yield* new TestSendFailed({
-      message: "Test Send for Domains with Haku-managed DKIM isn't supported yet",
+      message: `Domain DKIM signing unavailable (${code})`,
     });
   }
   if (response.status === 404) {

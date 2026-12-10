@@ -164,6 +164,15 @@ pub(super) const fn rejection_reply(reason: SubmissionRejection) -> &'static str
         SubmissionRejection::SecretMismatch => {
             "451 4.7.0 Domain sending unavailable (secret_mismatch)"
         }
+        SubmissionRejection::DkimNoActiveSelector => {
+            "451 4.7.0 Domain sending unavailable (dkim_no_active_selector)"
+        }
+        SubmissionRejection::DkimKekMissing => {
+            "451 4.7.0 Domain sending unavailable (dkim_kek_missing)"
+        }
+        SubmissionRejection::DkimKekMismatch => {
+            "451 4.7.0 Domain sending unavailable (dkim_kek_mismatch)"
+        }
         SubmissionRejection::DkimUnavailable => {
             "451 4.7.0 Domain sending unavailable (dkim_unavailable)"
         }

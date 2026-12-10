@@ -4,7 +4,7 @@ use std::{env, net::SocketAddr, str::FromStr};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use haku_contract::DEFAULT_MAX_MESSAGE_SIZE;
-use haku_delivery::relay::PREPARED_MESSAGE_OVERHEAD;
+use haku_core::submission::PREPARED_MESSAGE_OVERHEAD;
 use haku_relay::{
     destination::{
         AddressFamilies, DEFAULT_MAX_ADDRESSES, DEFAULT_MAX_MX_HOSTS, DnsName, Settings,

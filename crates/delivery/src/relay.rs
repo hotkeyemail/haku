@@ -12,8 +12,6 @@ pub const SATURATION_STATUS: u16 = 429;
 pub const MAX_RECIPIENTS: usize = 100;
 /// Maximum combined size of the Relay envelope and correlation header lines.
 pub const MAX_ENVELOPE_BYTES: usize = 32 * 1024;
-/// Additional bytes allowed for headers added during Message preparation.
-pub const PREPARED_MESSAGE_OVERHEAD: u64 = 8 * 1024;
 
 /// Envelope sender address, or `<>` for the null reverse-path.
 pub const ENVELOPE_SENDER_HEADER: &str = "x-haku-envelope-sender";

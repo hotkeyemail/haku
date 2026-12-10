@@ -4,6 +4,8 @@
 //! instance database transaction. Activation and mark-removed look at the published record first,
 //! through the injected [`TxtResolver`], so tests can answer for DNS.
 
+pub(crate) mod signing;
+
 use std::{
     fmt,
     sync::Arc,
@@ -31,12 +33,19 @@ use haku_storage::{
     RetentionSeconds, SelectorRecord, SelectorState,
 };
 
-/// A service for tests of other modules, whose mail paths never reach DKIM. Its resolver is never
-/// queried, because no test in those modules sends a DKIM request.
+/// A service for tests that do not configure a key-encryption key.
 #[cfg(test)]
 pub(crate) fn unconfigured() -> DkimService<haku_auth::dkim::HickoryTxtResolver> {
+    configured_for_test(None)
+}
+
+/// A service for tests that do not look up DKIM records.
+#[cfg(test)]
+pub(crate) fn configured_for_test(
+    kek: Option<KeyEncryptionKey>,
+) -> DkimService<haku_auth::dkim::HickoryTxtResolver> {
     DkimService::new(
-        None,
+        kek,
         haku_auth::dkim::HickoryTxtResolver::from_name_server(std::net::SocketAddr::from((
             [127, 0, 0, 1],
             53,
