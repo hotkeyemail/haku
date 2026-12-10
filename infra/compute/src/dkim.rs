@@ -4,9 +4,11 @@
 //! instance database transaction. Activation and mark-removed look at the published record first,
 //! through the injected [`TxtResolver`], so tests can answer for DNS.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use std::sync::Arc;
+use std::{
+    fmt,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use crate::Compute;
 use axum::{
@@ -65,32 +67,52 @@ pub(crate) struct Moment {
 }
 
 /// A DKIM operation was refused or could not complete.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub(crate) enum DkimFailure {
     /// No key-encryption key is configured, so no key can be sealed or opened.
-    #[error("no key-encryption key is configured")]
     KeyEncryptionKeyMissing,
     /// The instance's state refuses the change.
-    #[error("the DKIM change conflicts with the domain's state ({0})")]
     Conflict(DkimConflict),
     /// The selector name breaks the DNS label rules.
-    #[error("the selector name is not a DNS label")]
     InvalidSelectorName,
     /// A key could not be generated, sealed or opened.
-    #[error(transparent)]
-    Key(#[from] KeyError),
+    Key(KeyError),
     /// The selector's record is still published, so it cannot be marked removed.
-    #[error("the selector's DNS record is still published")]
     DnsRecordPresent,
     /// The published record does not authorise the staged key.
-    #[error("the published DNS record does not authorise the staged key ({0:?})")]
     DnsRecordRejected(RecordRejection),
     /// The DNS lookup failed, so the record's state is unknown.
-    #[error("the DNS lookup failed")]
     DnsUnavailable,
     /// The instance database failed.
-    #[error("the instance database failed")]
-    Database(#[source] sqlx::Error),
+    Database(sqlx::Error),
+}
+
+impl fmt::Display for DkimFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (_status, reason) = self.refusal();
+        write!(formatter, "the DKIM operation failed ({reason})")
+    }
+}
+
+impl std::error::Error for DkimFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Key(cause) => Some(cause),
+            Self::Database(cause) => Some(cause),
+            Self::KeyEncryptionKeyMissing
+            | Self::Conflict(_)
+            | Self::InvalidSelectorName
+            | Self::DnsRecordPresent
+            | Self::DnsRecordRejected(_)
+            | Self::DnsUnavailable => None,
+        }
+    }
+}
+
+impl From<KeyError> for DkimFailure {
+    fn from(cause: KeyError) -> Self {
+        Self::Key(cause)
+    }
 }
 
 impl From<DkimError> for DkimFailure {

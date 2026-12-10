@@ -746,7 +746,6 @@ dependencies = [
  "sqlx",
  "subtle",
  "tempfile",
- "thiserror",
  "tokio",
  "tracing",
  "uuid",
