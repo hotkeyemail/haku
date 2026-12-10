@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { RouterProvider } from "@tanstack/react-router";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { colorTokens } from "../src/design/color-tokens";
 import { designNav } from "../src/design/nav";
 import { getRouter } from "../src/router";
 
@@ -67,7 +68,7 @@ describe("design section", () => {
     const titles = within(sidebar)
       .getAllByRole("link")
       .map((link) => link.textContent);
-    expect(titles.slice(0, 2)).toEqual(["Brand", "Overview"]);
+    expect(titles.slice(0, 3)).toEqual(["Brand", "Overview", "Colors"]);
   });
 
   it.each(designNav.flatMap((group) => group.items))(
@@ -90,6 +91,28 @@ describe("brand page", () => {
     expect(screen.getByText(/clear space and minimum size are not yet decided/i)).toBeTruthy();
     expect(screen.getByRole("link", { name: "#175" }).getAttribute("href")).toBe(
       "https://github.com/hotkeyemail/haku/issues/175",
+    );
+  });
+});
+
+describe("colors page", () => {
+  it("shows every colour token in dark and light, with its meaning", async () => {
+    await renderAt("/design/colors");
+    const table = screen.getByRole("table", { name: "Colour tokens" });
+    expect(within(table).getByRole("columnheader", { name: "Dark" })).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "Light (provisional)" })).toBeTruthy();
+    expect(within(table).getAllByRole("rowheader")).toHaveLength(colorTokens.length);
+    for (const token of colorTokens) {
+      const row = within(table).getByRole("rowheader", { name: token.name }).closest("tr");
+      expect(row?.textContent).toContain(token.meaning);
+      expect(row?.querySelectorAll("td")).toHaveLength(3);
+    }
+  });
+
+  it("labels light mode as provisional and links to #166", async () => {
+    await renderAt("/design/colors");
+    expect(screen.getByRole("link", { name: "#166" }).getAttribute("href")).toBe(
+      "https://github.com/hotkeyemail/haku/issues/166",
     );
   });
 });
