@@ -146,6 +146,10 @@ pub fn parse_request(body: &[u8], limits: &Limits) -> Result<Request, RequestErr
 pub enum MethodErrorKind {
     /// The server failed while processing the call.
     ServerFail,
+    /// A temporary dependency failure prevented any changes.
+    ServerUnavailable,
+    /// The server could not determine whether its changes committed.
+    ServerPartialFail,
     /// The method is not known, or its capability is not in `using`.
     UnknownMethod,
     /// An argument is missing, of the wrong type or otherwise invalid.
@@ -176,6 +180,8 @@ impl MethodErrorKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ServerFail => "serverFail",
+            Self::ServerUnavailable => "serverUnavailable",
+            Self::ServerPartialFail => "serverPartialFail",
             Self::UnknownMethod => "unknownMethod",
             Self::InvalidArguments => "invalidArguments",
             Self::InvalidResultReference => "invalidResultReference",

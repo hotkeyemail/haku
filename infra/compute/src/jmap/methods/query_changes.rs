@@ -64,7 +64,9 @@ impl Reader<'_> {
                 .map(parse_filter::<EmailCondition>)
                 .transpose()?,
             DataType::Mailbox => None,
-            DataType::Thread => return Err(MethodError::new(MethodErrorKind::UnknownMethod)),
+            DataType::Thread | DataType::EmailSubmission => {
+                return Err(MethodError::new(MethodErrorKind::UnknownMethod));
+            }
         };
         let immutable = matches!(data_type, DataType::Email)
             && !email_filter.as_ref().is_some_and(has_mutable_email_filter);
@@ -93,7 +95,9 @@ impl Reader<'_> {
         let (query_state, ids, _) = match data_type {
             DataType::Email => self.email_query_result(&query, created_ids).await?,
             DataType::Mailbox => self.mailbox_query_result(&query, created_ids).await?,
-            DataType::Thread => return Err(MethodError::new(MethodErrorKind::UnknownMethod)),
+            DataType::Thread | DataType::EmailSubmission => {
+                return Err(MethodError::new(MethodErrorKind::UnknownMethod));
+            }
         };
         let log = self
             .databases

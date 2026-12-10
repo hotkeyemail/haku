@@ -1,5 +1,7 @@
 //! SQLite serialization of Submission acceptance, quota and Outbox work.
 
+pub(super) mod jmap;
+
 use haku_core::{email_address::EmailAddress, submission::SubmissionId};
 use sqlx::{Connection, SqliteConnection};
 
@@ -28,6 +30,34 @@ impl Default for SendingLimits {
             mail_account: DEFAULT_MAIL_ACCOUNT_RECIPIENT_LIMIT,
             instance: DEFAULT_INSTANCE_RECIPIENT_LIMIT,
         }
+    }
+}
+
+/// Recipient charges visible in one quota snapshot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SubmissionQuota {
+    mail_account: i64,
+    instance: i64,
+}
+
+impl SubmissionQuota {
+    /// Checks both limits for the given number of additional distinct recipients.
+    ///
+    /// # Errors
+    ///
+    /// Returns a rate-limit refusal if either scope lacks capacity.
+    pub fn check(
+        self,
+        recipients: usize,
+        limits: SendingLimits,
+    ) -> Result<(), RecordSubmissionError> {
+        let recipients = i64::try_from(recipients).unwrap_or(i64::MAX);
+        if self.mail_account.saturating_add(recipients) > limits.mail_account
+            || self.instance.saturating_add(recipients) > limits.instance
+        {
+            return Err(RecordSubmissionError::RateLimit);
+        }
+        Ok(())
     }
 }
 
@@ -75,6 +105,12 @@ pub enum RecordSubmissionError {
     /// Accepting the recipients would exceed a rolling quota.
     #[error("rolling recipient limit reached")]
     RateLimit,
+    /// The client's `ifInState` no longer matches the Mail Account.
+    #[error("the submission state changed")]
+    StateMismatch,
+    /// Another Submission changed the quota snapshot used by this batch.
+    #[error("the rolling recipient quota changed")]
+    QuotaChanged,
     /// SQLite failed before the commit was attempted.
     #[error("could not write the Submission")]
     Database(#[from] sqlx::Error),
@@ -151,6 +187,22 @@ impl InstanceDatabases {
         .await
     }
 
+    /// Reads both quota charges for a batch before it prepares Message Objects.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot read the quota or the sender changed.
+    pub async fn submission_quota(
+        &self,
+        instance_id: InstanceId,
+        mail_account_id: &MailAccountId,
+        sender: &EmailAddress,
+        now: i64,
+    ) -> Result<SubmissionQuota, RecordSubmissionError> {
+        let mut connection = self.open(instance_id).await?;
+        read_quota(&mut connection, mail_account_id, sender, now).await
+    }
+
     /// Commits the Submission, quota charges and Outbox entry together under the given flag.
     ///
     /// An already committed ID for this Mail Account succeeds without charging quota again.
@@ -175,25 +227,24 @@ impl InstanceDatabases {
                 Err(RecordSubmissionError::MailAccountChanged)
             };
         }
-        let closed_through: i64 =
-            sqlx::query_scalar("SELECT closed_through FROM outbox_state WHERE singleton = 1")
-                .fetch_one(&mut *tx)
-                .await?;
-        if flag_version <= closed_through {
-            return Err(RecordSubmissionError::ClosedFlag { closed_through });
-        }
-        check_acceptance(
-            &mut tx,
-            submission.mail_account_id,
-            submission.sender,
-            submission.recipients.len(),
-            submission.accepted_at,
-            limits,
-        )
-        .await?;
-        insert_submission(&mut tx, &id, submission, flag_version).await?;
+        check_flag(&mut tx, flag_version).await?;
+        record_prepared_submission(&mut tx, &id, submission, flag_version, limits).await?;
         tx.commit().await.map_err(RecordSubmissionError::Commit)
     }
+}
+
+async fn check_flag(
+    tx: &mut SqliteConnection,
+    flag_version: i64,
+) -> Result<(), RecordSubmissionError> {
+    let closed_through: i64 =
+        sqlx::query_scalar("SELECT closed_through FROM outbox_state WHERE singleton = 1")
+            .fetch_one(tx)
+            .await?;
+    if flag_version <= closed_through {
+        return Err(RecordSubmissionError::ClosedFlag { closed_through });
+    }
+    Ok(())
 }
 
 async fn submission_owner(
@@ -214,6 +265,17 @@ async fn check_acceptance(
     now: i64,
     limits: SendingLimits,
 ) -> Result<(), RecordSubmissionError> {
+    read_quota(connection, mail_account_id, sender, now)
+        .await?
+        .check(recipients, limits)
+}
+
+async fn read_quota(
+    connection: &mut SqliteConnection,
+    mail_account_id: &MailAccountId,
+    sender: &EmailAddress,
+    now: i64,
+) -> Result<SubmissionQuota, RecordSubmissionError> {
     let own_address: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM mail_accounts WHERE id = ? AND address = ?)",
     )
@@ -233,12 +295,29 @@ async fn check_acceptance(
     .bind(now.saturating_sub(QUOTA_WINDOW))
     .fetch_one(connection)
     .await?;
-    let recipients = i64::try_from(recipients).unwrap_or(i64::MAX);
-    if mail_account.saturating_add(recipients) > limits.mail_account
-        || instance.saturating_add(recipients) > limits.instance
-    {
-        return Err(RecordSubmissionError::RateLimit);
-    }
+    Ok(SubmissionQuota {
+        mail_account,
+        instance,
+    })
+}
+
+async fn record_prepared_submission(
+    tx: &mut SqliteConnection,
+    id: &str,
+    submission: &NewSubmission<'_>,
+    flag_version: i64,
+    limits: SendingLimits,
+) -> Result<(), RecordSubmissionError> {
+    check_acceptance(
+        tx,
+        submission.mail_account_id,
+        submission.sender,
+        submission.recipients.len(),
+        submission.accepted_at,
+        limits,
+    )
+    .await?;
+    insert_submission(tx, id, submission, flag_version).await?;
     Ok(())
 }
 

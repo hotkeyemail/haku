@@ -1098,16 +1098,16 @@ async fn missing_current_flag_refuses_before_creating_an_outbox_entry() -> Resul
     fixture.cleanup().await
 }
 
-struct Fixture {
+pub(crate) struct Fixture {
     directory: TempDir,
     registry: PgPool,
     schema: String,
-    instance: InstanceId,
-    compute: Compute,
+    pub(crate) instance: InstanceId,
+    pub(crate) compute: Compute,
 }
 
 impl Fixture {
-    async fn new(sending_limits: SendingLimits) -> Result<Option<Self>> {
+    pub(crate) async fn new(sending_limits: SendingLimits) -> Result<Option<Self>> {
         let Ok(url) = std::env::var("HAKU_TEST_REGISTRY_URL") else {
             return Ok(None);
         };
@@ -1217,7 +1217,7 @@ impl Fixture {
         Ok((kek, key.public_key_spki_der))
     }
 
-    async fn activate(&self) -> Result<()> {
+    pub(crate) async fn activate(&self) -> Result<()> {
         sqlx::query(
             "INSERT INTO sending_activations (domain, instance_id, connection_name,
                 connection_kind, connection_settings, credential_fingerprint, credential_salt,
@@ -1234,7 +1234,7 @@ impl Fixture {
         Ok(())
     }
 
-    async fn mail_account(&self, address: &EmailAddress) -> Result<MailAccountId> {
+    pub(crate) async fn mail_account(&self, address: &EmailAddress) -> Result<MailAccountId> {
         self.compute
             .databases
             .create_mail_account(self.instance, address, "fixture")
@@ -1275,7 +1275,7 @@ impl Fixture {
         Ok(submissions)
     }
 
-    async fn cleanup(self) -> Result<()> {
+    pub(crate) async fn cleanup(self) -> Result<()> {
         self.compute.registry.close().await;
         sqlx::query(AssertSqlSafe(format!(
             "DROP SCHEMA {} CASCADE",

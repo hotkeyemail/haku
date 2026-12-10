@@ -21,13 +21,56 @@ use haku_protocol::{
     smtp::{TransmissionProtocol, received_header},
     submission::{PreparedMessage, prepare_submission},
 };
-use haku_storage::{InstanceId, MailAccountId, NewSubmission, RecordSubmissionError};
+use haku_storage::{
+    InstanceId, MailAccountId, MessageObjectKey, NewSubmission, RecordSubmissionError,
+    SubmissionQuota,
+};
 use tracing::Instrument as _;
 
 use crate::{Compute, access::parse_access, delivery::received_at};
 
 /// How often acceptance can retry after flag closure or a lost commit reply with no stored ID.
 const WRITE_ATTEMPTS: usize = 4;
+
+/// Authenticated sending address and clock shared by the acceptance stages.
+pub(crate) struct SubmissionAccount<'a> {
+    pub(crate) instance_id: InstanceId,
+    pub(crate) mail_account_id: &'a MailAccountId,
+    pub(crate) sender: &'a EmailAddress,
+    pub(crate) now: i64,
+}
+
+/// Durable prepared bytes and the canonical envelope recipient list.
+pub(crate) struct StoredSubmission {
+    id: SubmissionId,
+    recipients: Vec<EmailAddress>,
+    key: MessageObjectKey,
+    message_size: i64,
+    has_8bit_body: bool,
+}
+
+impl StoredSubmission {
+    pub(crate) fn id(&self) -> SubmissionId {
+        self.id
+    }
+
+    pub(crate) fn record<'a>(&'a self, account: &'a SubmissionAccount<'_>) -> NewSubmission<'a> {
+        NewSubmission {
+            id: self.id,
+            mail_account_id: account.mail_account_id,
+            sender: account.sender,
+            recipients: &self.recipients,
+            message_object: &self.key,
+            message_size: self.message_size,
+            has_8bit_body: self.has_8bit_body,
+            accepted_at: account.now,
+        }
+    }
+
+    pub(crate) fn recipient_count(&self) -> usize {
+        self.recipients.len()
+    }
+}
 
 /// Authenticated context and envelope candidates for one Submission.
 pub(crate) struct SubmissionEnvelope<'a> {
@@ -138,6 +181,12 @@ async fn accept_smtp(
     result.unwrap_or_else(SubmissionOutcome::Rejected)
 }
 
+pub(crate) enum FlaggedWriteError {
+    Flag(SubmissionRejection),
+    Write(RecordSubmissionError),
+    AttemptsExhausted,
+}
+
 impl Compute {
     /// Validates and stores a Submission, then signals the Outbox publisher.
     pub(crate) async fn accept_submission(
@@ -180,29 +229,68 @@ impl Compute {
         if distinct.is_empty() {
             return Err(SubmissionRejection::NoRecipients);
         }
-        let sender = &mail_account;
-        let prepared = prepare_submission(sender, source, trace.as_bytes())?;
+        let account = SubmissionAccount {
+            instance_id,
+            mail_account_id,
+            sender: &mail_account,
+            now,
+        };
+        let stored = self
+            .prepare_and_store(&account, id, distinct, source, trace.as_bytes(), None)
+            .await?;
+        let submission = stored.record(&account);
+        self.record_submission(instance_id, &submission, |version| {
+            self.databases
+                .record_submission(instance_id, &submission, version, self.sending_limits)
+        })
+        .await
+    }
+
+    /// Checks readiness and quota, then stores the final outbound copy of a Message.
+    ///
+    /// A batch passes its quota snapshot and the recipients its earlier creates will charge.
+    pub(crate) async fn prepare_and_store(
+        &self,
+        account: &SubmissionAccount<'_>,
+        id: SubmissionId,
+        recipients: Vec<EmailAddress>,
+        source: &[u8],
+        trace: &[u8],
+        quota: Option<(SubmissionQuota, usize)>,
+    ) -> Result<StoredSubmission, SubmissionRejection> {
+        if u64::try_from(source.len()).unwrap_or(u64::MAX) > self.max_message_size {
+            return Err(SubmissionRejection::TooLarge);
+        }
+        let domain = account.sender.domain();
+        let prepared = prepare_submission(account.sender, source, trace)?;
         let connection =
-            registry::connection_kind(&self.registry, instance_id, sender.domain()).await?;
-        self.databases
-            .check_submission(
-                instance_id,
-                mail_account_id,
-                sender,
-                distinct.len(),
-                now,
+            registry::connection_kind(&self.registry, account.instance_id, domain).await?;
+        let checked = if let Some((quota, earlier_recipients)) = quota {
+            quota.check(
+                recipients.len().saturating_add(earlier_recipients),
                 self.sending_limits,
             )
-            .await
-            .map_err(|error| storage_refusal(&error))?;
+        } else {
+            self.databases
+                .check_submission(
+                    account.instance_id,
+                    account.mail_account_id,
+                    account.sender,
+                    recipients.len(),
+                    account.now,
+                    self.sending_limits,
+                )
+                .await
+        };
+        checked.map_err(|error| storage_refusal(&error))?;
 
         let PreparedMessage {
             bytes,
             has_8bit_body,
         } = self
             .prepare_outbound_message(
-                instance_id,
-                sender.domain(),
+                account.instance_id,
+                domain,
                 source.len(),
                 prepared,
                 connection,
@@ -212,33 +300,16 @@ impl Compute {
             i64::try_from(bytes.len()).map_err(|_overflow| SubmissionRejection::TooLarge)?;
         let key = self
             .message_storage
-            .put(instance_id, &bytes)
+            .put(account.instance_id, &bytes)
             .await
             .map_err(|_cause| dependency_failed("store_message_object"))?;
-        let submission = NewSubmission {
+        Ok(StoredSubmission {
             id,
-            mail_account_id,
-            sender,
-            recipients: &distinct,
-            message_object: &key,
+            recipients,
+            key,
             message_size,
             has_8bit_body,
-            accepted_at: now,
-        };
-        let outcome = self
-            .record_submission(instance_id, &submission, |version| {
-                self.databases.record_submission(
-                    instance_id,
-                    &submission,
-                    version,
-                    self.sending_limits,
-                )
-            })
-            .await?;
-        if matches!(outcome, SubmissionOutcome::Accepted(_)) {
-            self.outbox.submission_committed();
-        }
-        Ok(outcome)
+        })
     }
 
     async fn record_submission<F, Fut>(
@@ -251,43 +322,70 @@ impl Compute {
         F: Fn(i64) -> Fut + Send,
         Fut: Future<Output = Result<(), RecordSubmissionError>> + Send,
     {
+        let recover = || async {
+            self.databases
+                .submission_exists(instance_id, submission.mail_account_id, submission.id)
+                .await
+                .map(|exists| exists.then_some(()))
+        };
+        let result = self
+            .flagged_write(instance_id, submission.sender.domain(), write, recover)
+            .await;
+        match result {
+            Ok(Some(())) => Ok(SubmissionOutcome::Accepted(submission.id)),
+            Ok(None) => Ok(SubmissionOutcome::Unknown),
+            Err(FlaggedWriteError::Flag(reason)) => Err(reason),
+            Err(FlaggedWriteError::Write(error)) => Err(storage_refusal(&error)),
+            Err(FlaggedWriteError::AttemptsExhausted) => {
+                Err(dependency_failed("record_submission"))
+            }
+        }
+    }
+
+    /// Runs one guarded write with closed-flag and lost-commit recovery.
+    ///
+    /// None means the commit could not be determined. A fresh flag or write
+    /// is safe only when the previous attempt is known to have committed nothing.
+    pub(crate) async fn flagged_write<T, W, WF, R, RF>(
+        &self,
+        instance_id: InstanceId,
+        domain: &str,
+        write: W,
+        recover: R,
+    ) -> Result<Option<T>, FlaggedWriteError>
+    where
+        W: Fn(i64) -> WF,
+        WF: Future<Output = Result<T, RecordSubmissionError>>,
+        R: Fn() -> RF,
+        RF: Future<Output = Result<Option<T>, RecordSubmissionError>>,
+    {
         let mut closed_through = 0;
         for _attempt in 0..WRITE_ATTEMPTS {
-            let version = registry::flag(
-                &self.registry,
-                instance_id,
-                submission.sender.domain(),
-                closed_through,
-            )
-            .await?;
+            let version = registry::flag(&self.registry, instance_id, domain, closed_through)
+                .await
+                .map_err(FlaggedWriteError::Flag)?;
             match write(version).await {
-                Ok(()) => return Ok(SubmissionOutcome::Accepted(submission.id)),
+                Ok(result) => {
+                    self.outbox.submission_committed();
+                    return Ok(Some(result));
+                }
                 Err(RecordSubmissionError::ClosedFlag {
                     closed_through: closed,
                 }) => {
                     closed_through = closed;
                 }
-                Err(RecordSubmissionError::Commit(_cause)) => {
-                    match self
-                        .databases
-                        .submission_exists(instance_id, submission.mail_account_id, submission.id)
-                        .await
-                    {
-                        Ok(true) => return Ok(SubmissionOutcome::Accepted(submission.id)),
-                        Ok(false) => {}
-                        Err(_cause) => return Ok(SubmissionOutcome::Unknown),
+                Err(RecordSubmissionError::Commit(_cause)) => match recover().await {
+                    Ok(Some(result)) => {
+                        self.outbox.submission_committed();
+                        return Ok(Some(result));
                     }
-                }
-                Err(
-                    error @ (RecordSubmissionError::MailAccountChanged
-                    | RecordSubmissionError::RateLimit
-                    | RecordSubmissionError::Database(_)),
-                ) => {
-                    return Err(storage_refusal(&error));
-                }
+                    Ok(None) => {}
+                    Err(_cause) => return Ok(None),
+                },
+                Err(error) => return Err(FlaggedWriteError::Write(error)),
             }
         }
-        Err(dependency_failed("record_submission"))
+        Err(FlaggedWriteError::AttemptsExhausted)
     }
 }
 
@@ -296,6 +394,8 @@ fn storage_refusal(error: &RecordSubmissionError) -> SubmissionRejection {
         RecordSubmissionError::MailAccountChanged => SubmissionRejection::ForbiddenMailFrom,
         RecordSubmissionError::RateLimit => SubmissionRejection::RateLimit,
         RecordSubmissionError::ClosedFlag { .. }
+        | RecordSubmissionError::QuotaChanged
+        | RecordSubmissionError::StateMismatch
         | RecordSubmissionError::Commit(_)
         | RecordSubmissionError::Database(_) => dependency_failed("access_submission_database"),
     }
@@ -311,4 +411,4 @@ fn dependency_failed(stage: &'static str) -> SubmissionRejection {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

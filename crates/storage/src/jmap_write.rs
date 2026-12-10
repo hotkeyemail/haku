@@ -71,6 +71,7 @@ impl ChangeKind {
             DataType::Email => 0,
             DataType::Thread => 1,
             DataType::Mailbox => 2,
+            DataType::EmailSubmission => 3,
         }
     }
 }
@@ -245,6 +246,8 @@ pub struct UpdateEmailInput {
 pub struct EmailSetRequest {
     /// Required change counter before writing, if given.
     pub if_in_state: Option<u64>,
+    /// Drafts to create. Their Message Objects are already durable.
+    pub creates: Vec<ImportEmailInput>,
     /// Email updates.
     pub updates: Vec<UpdateEmailInput>,
     /// Email IDs to destroy.
@@ -271,6 +274,10 @@ pub struct EmailSetResult {
     pub old_state: u64,
     /// Change counter after the call.
     pub new_state: u64,
+    /// Created drafts, keyed by creation ID.
+    pub created: Vec<(String, ImportedEmail)>,
+    /// Failed draft creations.
+    pub not_created: Vec<(String, EmailImportFailure)>,
     /// Updated Email IDs.
     pub updated: Vec<String>,
     /// Failed updates as `(id, reason)`.
@@ -459,12 +466,19 @@ impl InstanceDatabases {
                 read_email_set_snapshot(&mut connection, mail_account_id, request).await?;
             check_state(request.if_in_state, snapshot.change_counter)?;
             let plan = plan_email_set(&snapshot, request);
-            if !plan.has_mutations() {
+            let creates = plan_email_import(
+                &mut connection,
+                mail_account_id,
+                &snapshot.mailbox_uid_next,
+                &request.creates,
+            )
+            .await?;
+            if !plan.has_mutations() && creates.created.is_empty() {
                 let state = counter_u64(snapshot.change_counter)?;
-                return Ok(plan.into_result(state, state));
+                return Ok(plan.into_result(state, state, Vec::new(), creates.not_created));
             }
             if let Some(result) =
-                commit_email_set(&mut connection, mail_account_id, &snapshot, &plan).await?
+                commit_email_set(&mut connection, mail_account_id, &snapshot, plan, creates).await?
             {
                 return Ok(result);
             }
@@ -489,8 +503,13 @@ impl InstanceDatabases {
         for _ in 0..MAX_DELIVERY_ATTEMPTS {
             let snapshot = read_import_snapshot(&mut connection, mail_account_id).await?;
             check_state(if_in_state, snapshot.change_counter)?;
-            let plan =
-                plan_email_import(&mut connection, mail_account_id, &snapshot, items).await?;
+            let plan = plan_email_import(
+                &mut connection,
+                mail_account_id,
+                &snapshot.mailbox_uid_next,
+                items,
+            )
+            .await?;
             if plan.created.is_empty() {
                 let state = counter_u64(snapshot.change_counter)?;
                 return Ok(EmailImportResult {
@@ -1329,10 +1348,18 @@ impl EmailSetPlan {
             })
     }
 
-    fn into_result(self, old_state: u64, new_state: u64) -> EmailSetResult {
+    fn into_result(
+        self,
+        old_state: u64,
+        new_state: u64,
+        created: Vec<(String, ImportedEmail)>,
+        not_created: Vec<(String, EmailImportFailure)>,
+    ) -> EmailSetResult {
         EmailSetResult {
             old_state,
             new_state,
+            created,
+            not_created,
             updated: self.updated,
             not_updated: self.not_updated,
             destroyed: self.destroyed,
@@ -1636,7 +1663,8 @@ async fn commit_email_set(
     connection: &mut SqliteConnection,
     mail_account_id: &MailAccountId,
     snapshot: &EmailSetSnapshot,
-    plan: &EmailSetPlan,
+    plan: EmailSetPlan,
+    drafts: EmailImportPlan<'_>,
 ) -> Result<Option<EmailSetResult>, sqlx::Error> {
     let change = snapshot.change_counter + 1;
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
@@ -1650,13 +1678,11 @@ async fn commit_email_set(
         transaction.rollback().await?;
         return Ok(None);
     }
-    if !bump_mailbox_uids(
-        &mut transaction,
-        &snapshot.mailbox_uid_next,
-        &plan.uid_bumps,
-    )
-    .await?
-    {
+    let mut uid_bumps = plan.uid_bumps.clone();
+    for (mailbox, count) in &drafts.uid_bumps {
+        *uid_bumps.entry(mailbox.clone()).or_default() += count;
+    }
+    if !bump_mailbox_uids(&mut transaction, &snapshot.mailbox_uid_next, &uid_bumps).await? {
         transaction.rollback().await?;
         return Ok(None);
     }
@@ -1674,18 +1700,20 @@ async fn commit_email_set(
         .await?;
     }
 
-    let mut affected_threads = BTreeSet::new();
-    for email_id in &plan.destroys {
-        if let Some(state) = snapshot.emails.get(email_id) {
-            affected_threads.insert(state.thread_id.clone());
-        }
-        delete_message_rows(&mut transaction, mail_account_id.as_str(), email_id).await?;
-        changes.push(DataType::Email, email_id.clone(), ChangeKind::Destroyed);
-    }
-    record_thread_changes_after_destroy(
+    let created = apply_email_imports(
         &mut transaction,
-        mail_account_id.as_str(),
-        &affected_threads,
+        mail_account_id,
+        &drafts,
+        &mut next_uid,
+        change,
+        &mut changes,
+    )
+    .await?;
+    apply_email_destroys(
+        &mut transaction,
+        mail_account_id,
+        snapshot,
+        &plan.destroys,
         &mut changes,
     )
     .await?;
@@ -1700,14 +1728,38 @@ async fn commit_email_set(
 
     let old_state = counter_u64(snapshot.change_counter)?;
     let new_state = counter_u64(change)?;
-    Ok(Some(EmailSetResult {
+    Ok(Some(plan.into_result(
         old_state,
         new_state,
-        updated: plan.updated.clone(),
-        not_updated: plan.not_updated.clone(),
-        destroyed: plan.destroyed.clone(),
-        not_destroyed: plan.not_destroyed.clone(),
-    }))
+        created,
+        drafts.not_created,
+    )))
+}
+
+async fn apply_email_destroys(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    mail_account_id: &MailAccountId,
+    snapshot: &EmailSetSnapshot,
+    destroys: &[String],
+    changes: &mut ChangeCollector,
+) -> Result<(), sqlx::Error> {
+    let mut affected_threads = BTreeSet::new();
+    for email_id in destroys {
+        if let Some(state) = snapshot.emails.get(email_id) {
+            affected_threads.insert(state.thread_id.clone());
+        }
+        delete_message_rows(transaction, mail_account_id.as_str(), email_id).await?;
+        changes.push(DataType::Email, email_id.clone(), ChangeKind::Destroyed);
+    }
+    record_thread_changes_after_destroy(
+        transaction,
+        mail_account_id.as_str(),
+        &affected_threads,
+        changes,
+    )
+    .await?;
+
+    Ok(())
 }
 
 async fn apply_one_email_update(
@@ -1794,7 +1846,7 @@ async fn read_import_snapshot(
 async fn plan_email_import<'a>(
     connection: &mut SqliteConnection,
     mail_account_id: &MailAccountId,
-    snapshot: &ImportSnapshot,
+    mailbox_uid_next: &HashMap<String, i64>,
     items: &'a [ImportEmailInput],
 ) -> Result<EmailImportPlan<'a>, sqlx::Error> {
     let mut plan = EmailImportPlan {
@@ -1810,7 +1862,7 @@ async fn plan_email_import<'a>(
         if let Some(missing) = item
             .mailbox_ids
             .iter()
-            .find(|mb| !snapshot.mailbox_uid_next.contains_key(*mb))
+            .find(|mb| !mailbox_uid_next.contains_key(*mb))
         {
             plan.not_created.push((
                 item.creation_id.clone(),
@@ -1899,26 +1951,15 @@ async fn commit_email_import(
 
     let mut next_uid = snapshot.mailbox_uid_next.clone();
     let mut changes = ChangeCollector::default();
-    let mut created = Vec::with_capacity(plan.created.len());
-
-    for entry in &plan.created {
-        insert_imported_email(
-            &mut transaction,
-            mail_account_id.as_str(),
-            entry,
-            &mut next_uid,
-            change,
-            &mut changes,
-        )
-        .await?;
-        created.push((
-            entry.item.creation_id.clone(),
-            ImportedEmail {
-                id: entry.item.assigned_id,
-                thread_id: entry.thread_id,
-            },
-        ));
-    }
+    let created = apply_email_imports(
+        &mut transaction,
+        mail_account_id,
+        plan,
+        &mut next_uid,
+        change,
+        &mut changes,
+    )
+    .await?;
 
     changes
         .flush(&mut transaction, mail_account_id.as_str(), change)
@@ -1931,6 +1972,38 @@ async fn commit_email_import(
         created,
         not_created: plan.not_created.clone(),
     }))
+}
+
+async fn apply_email_imports(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    mail_account_id: &MailAccountId,
+    plan: &EmailImportPlan<'_>,
+    next_uid: &mut HashMap<String, i64>,
+    change: i64,
+    changes: &mut ChangeCollector,
+) -> Result<Vec<(String, ImportedEmail)>, sqlx::Error> {
+    let mut created = Vec::with_capacity(plan.created.len());
+
+    for entry in &plan.created {
+        insert_imported_email(
+            transaction,
+            mail_account_id.as_str(),
+            entry,
+            next_uid,
+            change,
+            changes,
+        )
+        .await?;
+        created.push((
+            entry.item.creation_id.clone(),
+            ImportedEmail {
+                id: entry.item.assigned_id,
+                thread_id: entry.thread_id,
+            },
+        ));
+    }
+
+    Ok(created)
 }
 
 async fn insert_imported_email(

@@ -22,6 +22,7 @@ haku-protocol.workspace = true
 haku-storage.workspace = true
 hmac.workspace = true
 http-body-util.workspace = true
+mail-builder.workspace = true
 mail-parser.workspace = true
 secrecy.workspace = true
 serde.workspace = true

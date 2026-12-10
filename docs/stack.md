@@ -81,7 +81,7 @@ Constraints:
 | SMTP protocol | Haku's own copy of `smtp-proto` 0.2.5, keeping its notices | Direction |
 | JMAP | Built in this repository | Direction |
 | MIME parsing | `mail-parser` | Direction |
-| Mail composition | `mail-builder`, once Haku composes messages | Candidate |
+| Mail composition | `mail-builder` 0.4, with default features disabled | Decided |
 | Unicode normalization | `unicode-normalization` | Direction; NFC for JMAP header text |
 | SPF, DKIM, DMARC, ARC and iprev | `mail-auth` (`aws-lc-rs`, `arc`) in `crates/auth`, paired directly with `aws-lc-rs` for RSA key generation and RFC 5280 SPKI export and `rustls-pki-types` for PEM/DER decoding | Direction ([native DKIM trial](https://github.com/hotkeyemail/haku/issues/64#issuecomment-7542463803)) |
 | Unix signals | rustix for Edge to raise SIGHUP in its own process | Direction |
@@ -98,6 +98,8 @@ Constraints:
 | Relay DNS resolution | `hickory-resolver` (`system-config` and `tokio`) for MX and address lookups, configured with the same timeout, cache size and minimum TTLs as Compute's DNS in `haku-auth`, so answers are cached for their records' TTLs | Direction |
 | Outbound SMTP | `mail-send` 0.7.0 in `crates/delivery`, with AWS-LC and TLS 1.2 support and default features disabled. Haku owns the streaming DATA writer. Worker and Relay share the native client. | Direction ([scripted trial](https://github.com/hotkeyemail/haku/issues/60#issuecomment-7526058718)) |
 | Cloudflare execution | workers-rs | Candidate |
+
+Compute uses [mail-builder 0.4](https://docs.rs/mail-builder/0.4.4/mail_builder/) for MIME composition after evaluating its Unicode header encoding, plain and HTML alternatives, multipart boundaries and binary attachments. The MIT-or-Apache-2.0 release adds no transitive dependencies with default features disabled. Haku supplies Date and Message-ID, validates header inputs and verifies that the composed bytes are 7-bit before storage. Composition runs in native Compute, so the portable core keeps its existing dependency graph.
 
 The protocol choices come from the [library research](research/mail-protocol-libraries.md) and the [JMAP research](research/jmap.md).
 

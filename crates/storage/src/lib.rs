@@ -44,7 +44,13 @@ pub use read::{
     MailboxRow, MailboxSnapshot, ReadMailError, ThreadSnapshot,
 };
 
-pub use submissions::{NewSubmission, RecordSubmissionError, SendingLimits};
+pub use submissions::{
+    NewSubmission, RecordSubmissionError, SendingLimits, SubmissionQuota,
+    jmap::{
+        JmapSubmissionCommit, JmapSubmissionRow, NewJmapSubmission, SubmissionGuard,
+        SubmissionSource,
+    },
+};
 
 /// Registry identity used to select a local instance database.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -100,6 +106,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0007_imap_metadata.sql"),
     include_str!("../migrations/0008_dkim_selectors.sql"),
     include_str!("../migrations/0009_submissions.sql"),
+    include_str!("../migrations/0010_jmap_submissions.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.

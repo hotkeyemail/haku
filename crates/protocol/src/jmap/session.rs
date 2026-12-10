@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{CORE_CAPABILITY, Limits, MAIL_CAPABILITY};
+use super::{CORE_CAPABILITY, Limits, MAIL_CAPABILITY, SUBMISSION_CAPABILITY};
 
 /// Where clients fetch the session (RFC 8620 section 2.2).
 pub const WELL_KNOWN_PATH: &str = "/.well-known/jmap";
@@ -23,7 +23,7 @@ pub const EVENT_SOURCE_PATH: &str = "/jmap/eventsource";
 ///
 /// A mail account's session also names its own ID, so the session state is
 /// this version followed by that ID.
-const SESSION_VERSION: u32 = 1;
+const SESSION_VERSION: u32 = 2;
 
 /// The Email sorts `Email/query` supports, advertised in the mail capability.
 pub const EMAIL_SORT_PROPERTIES: [&str; 3] = ["receivedAt", "size", "subject"];
@@ -74,6 +74,7 @@ impl Session<'_> {
             }),
         );
         capabilities.insert(MAIL_CAPABILITY.into(), json!({}));
+        capabilities.insert(SUBMISSION_CAPABILITY.into(), json!({}));
         let mut account_capabilities = Map::new();
         account_capabilities.insert(
             MAIL_CAPABILITY.into(),
@@ -85,6 +86,10 @@ impl Session<'_> {
                 "emailQuerySortOptions": EMAIL_SORT_PROPERTIES,
                 "mayCreateTopLevelMailbox": true,
             }),
+        );
+        account_capabilities.insert(
+            SUBMISSION_CAPABILITY.into(),
+            json!({"maxDelayedSend": 0, "submissionExtensions": {}}),
         );
         let mut accounts = Map::new();
         accounts.insert(
@@ -98,6 +103,7 @@ impl Session<'_> {
         );
         let mut primary_accounts = Map::new();
         primary_accounts.insert(MAIL_CAPABILITY.into(), self.account_id.into());
+        primary_accounts.insert(SUBMISSION_CAPABILITY.into(), self.account_id.into());
         json!({
             "capabilities": capabilities,
             "accounts": accounts,

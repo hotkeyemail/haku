@@ -318,6 +318,7 @@ async fn email_set_keywords_and_mailboxes_update_unread_counts() -> TestResult {
             instance(1),
             &s.account,
             &EmailSetRequest {
+                creates: Vec::new(),
                 if_in_state: Some(3),
                 updates: vec![
                     UpdateEmailInput {
@@ -373,6 +374,7 @@ async fn email_set_keywords_and_mailboxes_update_unread_counts() -> TestResult {
             instance(1),
             &s.account,
             &EmailSetRequest {
+                creates: Vec::new(),
                 if_in_state: None,
                 updates: vec![UpdateEmailInput {
                     id: msg_id(1).to_string(),
@@ -402,6 +404,7 @@ async fn destroy_mailbox_and_email_emit_thread_and_email_tombstones() -> TestRes
             instance(1),
             &s.account,
             &EmailSetRequest {
+                creates: Vec::new(),
                 if_in_state: None,
                 updates: vec![UpdateEmailInput {
                     id: msg_id(2).to_string(),
@@ -451,6 +454,7 @@ async fn destroy_mailbox_and_email_emit_thread_and_email_tombstones() -> TestRes
             instance(1),
             &s.account,
             &EmailSetRequest {
+                creates: Vec::new(),
                 if_in_state: None,
                 updates: Vec::new(),
                 destroys: vec![msg_id(1).to_string()],

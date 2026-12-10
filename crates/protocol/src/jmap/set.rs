@@ -726,7 +726,12 @@ fn parse_is_subscribed(field: &Value, allow_null_default: bool) -> Result<bool, 
     })
 }
 
-fn parse_keywords_map(field: &Value) -> Result<Vec<String>, SetError> {
+/// Parses a full replacement map of Email keywords.
+///
+/// # Errors
+///
+/// Refuses invalid keyword names or values other than true.
+pub fn parse_keywords_map(field: &Value) -> Result<Vec<String>, SetError> {
     let Some(map) = field.as_object() else {
         return Err(SetError::invalid_properties(
             ["keywords"],
@@ -751,7 +756,12 @@ fn parse_keywords_map(field: &Value) -> Result<Vec<String>, SetError> {
     Ok(keywords)
 }
 
-fn parse_mailbox_ids_map(field: &Value, is_patch: bool) -> Result<Vec<String>, SetError> {
+/// Parses the mailbox membership map of an Email.
+///
+/// # Errors
+///
+/// Refuses unknown value shapes and an empty membership on creation.
+pub fn parse_mailbox_ids_map(field: &Value, is_patch: bool) -> Result<Vec<String>, SetError> {
     let Some(map) = field.as_object() else {
         return Err(SetError::invalid_properties(
             ["mailboxIds"],

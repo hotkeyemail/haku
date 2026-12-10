@@ -14,6 +14,7 @@ pub mod request;
 pub mod session;
 pub mod set;
 pub mod state;
+pub mod submission;
 
 /// The capability of the Core protocol (RFC 8620 section 2).
 pub const CORE_CAPABILITY: &str = "urn:ietf:params:jmap:core";
@@ -21,8 +22,12 @@ pub const CORE_CAPABILITY: &str = "urn:ietf:params:jmap:core";
 /// The capability of the Mail data types (RFC 8621 section 1.3.1).
 pub const MAIL_CAPABILITY: &str = "urn:ietf:params:jmap:mail";
 
+/// The capability for Identity and `EmailSubmission` (RFC 8621 section 1.3.2).
+pub const SUBMISSION_CAPABILITY: &str = "urn:ietf:params:jmap:submission";
+
 /// The capabilities Haku supports, in the order the session lists them.
-pub const SUPPORTED_CAPABILITIES: [&str; 2] = [CORE_CAPABILITY, MAIL_CAPABILITY];
+pub const SUPPORTED_CAPABILITIES: [&str; 3] =
+    [CORE_CAPABILITY, MAIL_CAPABILITY, SUBMISSION_CAPABILITY];
 
 /// The limits the server enforces and advertises in the session (RFC 8620 section 2).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

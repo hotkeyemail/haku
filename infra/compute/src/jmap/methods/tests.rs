@@ -94,6 +94,7 @@ impl Fixture {
         let body = serde_json::to_vec(&json!({"using": using, "methodCalls": calls}))?;
         let request = parse_request(&body, &Limits::DEFAULT)?;
         let mail = Reader {
+            compute: None,
             databases: &self.databases,
             message_storage: &self.message_storage,
             registry: None,
@@ -540,3 +541,201 @@ async fn blob_upload_email_import_and_email_set_update_and_destroy() -> Result<(
 }
 
 mod query_changes;
+
+#[tokio::test]
+async fn client_creates_a_seven_bit_draft_and_reads_its_identity() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    let account = fixture.account();
+    let mailbox = fixture
+        .databases
+        .mailboxes(instance(), &fixture.mail_account_id)
+        .await?
+        .mailboxes
+        .remove(0)
+        .id;
+    let responses = fixture
+        .request_using(
+            json!([
+                "urn:ietf:params:jmap:core",
+                "urn:ietf:params:jmap:mail",
+                "urn:ietf:params:jmap:submission"
+            ]),
+            json!([
+                ["Identity/get", {"accountId": account}, "i"],
+                ["Mailbox/get", {"accountId": account}, "m"],
+                ["Email/set", {
+                    "accountId": account,
+                    "create": {"draft": {
+                        "mailboxIds": {mailbox: true},
+                        "keywords": {"$draft": true},
+                        "from": [{"email": "reader@example.test", "name": "Éditeur"}],
+                        "bcc": [{"email": "blind@example.net"}],
+                        "subject": "Résumé",
+                        "textBody": [{"partId": "text", "type": "text/plain"}],
+                        "bodyValues": {"text": {"value": "Ça marche."}}
+                    }}
+                }, "s"],
+                ["Identity/get", {"accountId": account}, "again"]
+            ]),
+        )
+        .await?;
+    assert_eq!(responses[0][1]["list"][0]["email"], "reader@example.test");
+    assert_eq!(responses[0][1]["list"][0]["mayDelete"], false);
+    assert_eq!(responses[0][1]["list"], responses[3][1]["list"]);
+
+    let created = &responses[2][1]["created"]["draft"];
+    let blob = created["blobId"]
+        .as_str()
+        .context("missing draft blob")?
+        .parse()?;
+    let raw = fixture.message_storage.get(instance(), &blob).await?;
+    assert!(raw.is_ascii());
+    let email = mail_parser::MessageParser::new()
+        .parse(&raw)
+        .context("invalid draft MIME")?;
+    assert_eq!(email.subject(), Some("Résumé"));
+    assert_eq!(
+        email.body_text(0).as_deref().map(str::trim_end),
+        Some("Ça marche.")
+    );
+    assert!(email.bcc().is_some());
+    Ok(())
+}
+
+#[tokio::test]
+async fn submission_batch_charges_each_create_and_follows_up_only_accepted_sends() -> Result<()> {
+    let Some(fixture) = crate::submission::tests::Fixture::new(haku_storage::SendingLimits {
+        mail_account: 3,
+        instance: 3,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&address()?).await?;
+    let mail = Reader {
+        compute: Some(&fixture.compute),
+        databases: &fixture.compute.databases,
+        message_storage: &fixture.compute.message_storage,
+        registry: Some(&fixture.compute.registry),
+        instance_id: fixture.instance,
+        mail_account_id: &account,
+        limits: &Limits::DEFAULT,
+    };
+    let account = account.as_str();
+    let request = batch_request(account);
+    let request = parse_request(&serde_json::to_vec(&request)?, &Limits::DEFAULT)?;
+    let response = serde_json::to_value(execute(&mail, request, "s".into()).await)?;
+    let calls = &response["methodResponses"];
+    assert_eq!(calls[2][0], "EmailSubmission/set", "{calls}");
+    assert!(calls[2][1]["created"]["a"]["id"].is_string());
+    assert!(calls[2][1]["created"]["b"]["id"].is_string());
+    assert_eq!(calls[2][1]["notCreated"]["c"]["type"], "rateLimit");
+    assert_eq!(calls[2][1]["notCreated"]["empty"]["type"], "noRecipients");
+    assert_eq!(
+        calls[2][1]["notCreated"]["bad-sender"]["type"],
+        "forbiddenMailFrom"
+    );
+    assert_eq!(
+        calls[2][1]["notCreated"]["bad-recipient"],
+        json!({
+            "type": "invalidRecipients", "invalidRecipients": ["bad@[192.0.2.1]"]
+        })
+    );
+    assert_eq!(
+        calls[3][1]["destroyed"],
+        json!([calls[1][1]["created"]["discard"]["id"]])
+    );
+    assert_eq!(
+        calls[4][1]["list"][1]["emailId"],
+        calls[1][1]["created"]["discard"]["id"]
+    );
+    assert_eq!(calls[3][0], "Email/set");
+    assert_eq!(calls[3][2], "s");
+    let email_id = calls[1][1]["created"]["draft"]["id"]
+        .as_str()
+        .context("missing Email id")?;
+    assert_eq!(
+        calls[3][1]["notUpdated"][email_id]["type"],
+        "invalidProperties"
+    );
+    assert_eq!(calls[4][1]["list"][0]["undoStatus"], "final");
+    assert_eq!(
+        calls[4][1]["list"][0]["deliveryStatus"]["blind@example.net"]["delivered"],
+        "queued"
+    );
+    assert_eq!(
+        calls[4][1]["list"][0]["envelope"]["mailFrom"]["email"],
+        "reader@example.test"
+    );
+    assert_eq!(
+        calls[5][1]["list"][0]["bcc"][0]["email"],
+        "blind@example.net"
+    );
+    assert_eq!(calls[5][1]["list"][0]["keywords"]["$draft"], true);
+    let draft_state: u64 = calls[1][1]["newState"]
+        .as_str()
+        .context("missing draft state")?
+        .parse()?;
+    let (_, types) = fixture
+        .compute
+        .databases
+        .change_summary(fixture.instance, mail.mail_account_id, Some(draft_state))
+        .await?;
+    assert!(types.iter().any(|kind| kind == "EmailSubmission"));
+    fixture.cleanup().await
+}
+
+fn batch_request(account: &str) -> Value {
+    json!({
+        "using": [
+            "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail",
+            "urn:ietf:params:jmap:submission"
+        ],
+        "methodCalls": [
+            ["Mailbox/set", {"accountId": account, "create": {"drafts": {"name": "Drafts"}}}, "m"],
+            ["Email/set", {
+                "accountId": account,
+                "create": {
+                    "draft": {
+                        "mailboxIds": {"#drafts": true},
+                        "keywords": {"$draft": true},
+                        "from": [{"email": "reader@example.test"}],
+                        "sender": [{"email": "other@example.net"}],
+                        "to": [{"email": "one@EXAMPLE.net"}, {"email": "one@example.net"}],
+                        "bcc": [{"email": "blind@example.net"}]
+                    },
+                    "discard": {
+                        "mailboxIds": {"#drafts": true},
+                        "from": [{"email": "reader@example.test"}]
+                    }
+                }
+            }, "e"],
+            ["EmailSubmission/set", {
+                "accountId": account,
+                "create": {
+                    "c": {"emailId": "#draft", "identityId": account},
+                    "b": {"emailId": "#discard", "identityId": account, "envelope": {
+                        "mailFrom": {"email": "reader@example.test"},
+                        "rcptTo": [{"email": "another@example.net"}]
+                    }},
+                    "a": {"emailId": "#draft", "identityId": account},
+                    "bad-recipient": {"emailId": "#draft", "identityId": account, "envelope": {
+                        "mailFrom": {"email": "reader@example.test"},
+                        "rcptTo": [{"email": "bad@[192.0.2.1]"}]
+                    }},
+                    "bad-sender": {"emailId": "#draft", "identityId": account, "envelope": {
+                        "mailFrom": {"email": "other@example.test"},
+                        "rcptTo": [{"email": "another@example.net"}]
+                    }},
+                    "empty": {"emailId": "#discard", "identityId": account}
+                },
+                "onSuccessUpdateEmail": {"#a": {"mailboxIds": {"deleted-mailbox": true}}},
+                "onSuccessDestroyEmail": ["#b", "#c"]
+            }, "s"],
+            ["EmailSubmission/get", {"accountId": account, "ids": ["#a", "#b"]}, "g"],
+            ["Email/get", {"accountId": account, "ids": ["#draft"], "properties": ["bcc", "keywords"]}, "d"]
+        ]
+    })
+}

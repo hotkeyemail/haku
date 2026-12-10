@@ -125,6 +125,7 @@ async fn api_for(
         Err(error) => return Ok(problem_response(StatusCode::BAD_REQUEST, error.problem())),
     };
     let mail = methods::Reader {
+        compute: Some(compute),
         databases: &compute.databases,
         message_storage: &compute.message_storage,
         registry: Some(&compute.registry),

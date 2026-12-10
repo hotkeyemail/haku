@@ -148,6 +148,7 @@ async fn jmap_email_destroy_cleans_up_search_headers_and_sent_dates() -> TestRes
             instance(1),
             &account,
             &EmailSetRequest {
+                creates: Vec::new(),
                 if_in_state: None,
                 updates: Vec::new(),
                 destroys: vec![message_id.to_string()],

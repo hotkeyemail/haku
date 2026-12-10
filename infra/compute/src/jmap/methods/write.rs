@@ -1,17 +1,19 @@
 //! JMAP write methods: `Mailbox/set`, `Email/set` and `Email/import`.
 
+mod draft;
+
 use std::collections::HashMap;
 
 use haku_core::message::MessageId;
 use haku_protocol::jmap::{
     email::{part_content, split_blob_id},
     query::utc_date,
-    request::{Arguments, MethodError, MethodErrorKind},
+    request::{Arguments, MethodError, MethodErrorKind, decode_arguments},
     set::{
         EmailImportArguments, EmailPatch, ImportResponse, MailboxCreate, MailboxPatch,
         MailboxSetArguments, SetArguments, SetError, SetResponse, insert_set_error,
-        parse_email_import, parse_email_patch, parse_mailbox_create, parse_mailbox_patch,
-        resolve_creation_id,
+        parse_email_import, parse_email_patch, parse_keywords_map, parse_mailbox_create,
+        parse_mailbox_ids_map, parse_mailbox_patch, resolve_creation_id,
     },
     state::State,
 };
@@ -25,7 +27,30 @@ use serde_json::{Map, Value, json};
 use super::{Reader, server_fail, server_fail_caused_by};
 
 impl Reader<'_> {
-    pub(super) async fn mailbox_set(
+    pub(super) async fn write_call(
+        &self,
+        name: &str,
+        arguments: Arguments,
+        created_ids: &mut Map<String, Value>,
+    ) -> Result<Arguments, MethodError> {
+        match name {
+            "Mailbox/set" => {
+                self.mailbox_set(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
+            "Email/set" => {
+                self.email_set(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
+            "Email/import" => {
+                self.email_import(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
+            _ => Err(MethodError::new(MethodErrorKind::UnknownMethod)),
+        }
+    }
+
+    async fn mailbox_set(
         &self,
         arguments: MailboxSetArguments,
         created_ids: &mut Map<String, Value>,
@@ -119,7 +144,7 @@ impl Reader<'_> {
     pub(super) async fn email_set(
         &self,
         arguments: SetArguments,
-        created_ids: &Map<String, Value>,
+        created_ids: &mut Map<String, Value>,
     ) -> Result<Arguments, MethodError> {
         self.check_account(&arguments.account_id)?;
         let total = count_set_items(
@@ -132,13 +157,9 @@ impl Reader<'_> {
             .check_if_in_state(arguments.if_in_state.as_deref())
             .await?;
 
-        let mut not_created = Map::new();
-        if let Some(creates) = arguments.create {
-            let error = SetError::forbidden("Email/set create is not supported; use Email/import");
-            for (creation_id, _) in creates {
-                insert_set_error(&mut not_created, creation_id, &error);
-            }
-        }
+        let (drafts, mut not_created) = self
+            .prepare_drafts(arguments.create.unwrap_or_default(), created_ids)
+            .await?;
 
         let mut not_updated = Map::new();
         let mut update_inputs = Vec::new();
@@ -162,20 +183,20 @@ impl Reader<'_> {
             .map(|id| resolve_creation_id(&id, created_ids))
             .collect();
 
+        let request = EmailSetRequest {
+            if_in_state,
+            creates: drafts,
+            updates: update_inputs,
+            destroys,
+        };
         let result = self
             .databases
-            .set_emails(
-                self.instance_id,
-                self.mail_account_id,
-                &EmailSetRequest {
-                    if_in_state,
-                    updates: update_inputs,
-                    destroys,
-                },
-            )
+            .set_emails(self.instance_id, self.mail_account_id, &request)
             .await
             .map_err(|error| map_write_error(&error, "cannot update messages"))?;
 
+        let created = collect_created_emails(result.created, &request.creates, created_ids);
+        record_creation_failures(&mut not_created, result.not_created);
         let mut updated = Map::new();
         for id in result.updated {
             updated.insert(id, Value::Null);
@@ -198,7 +219,7 @@ impl Reader<'_> {
             account_id: arguments.account_id,
             old_state: State::new(result.old_state),
             new_state: State::new(result.new_state),
-            created: Map::new(),
+            created,
             updated,
             destroyed: result.destroyed,
             not_created,
@@ -208,7 +229,7 @@ impl Reader<'_> {
         .into_arguments())
     }
 
-    pub(super) async fn email_import(
+    async fn email_import(
         &self,
         arguments: EmailImportArguments,
         created_ids: &mut Map<String, Value>,
@@ -223,22 +244,11 @@ impl Reader<'_> {
 
         let mut not_created = Map::new();
         let mut inputs = Vec::new();
-        let mut meta: HashMap<String, (String, u64, i64)> = HashMap::new();
-
         for (creation_id, raw_item) in arguments.emails {
-            match self
+            let item = self
                 .prepare_import(&creation_id, &raw_item, created_ids, now)
-                .await
-            {
-                Ok((input, blob_id)) => {
-                    meta.insert(creation_id, (blob_id, input.size, input.received_at));
-                    inputs.push(input);
-                }
-                Err(ImportPrepError::Item(error)) => {
-                    insert_set_error(&mut not_created, creation_id, &error);
-                }
-                Err(ImportPrepError::Method(error)) => return Err(error),
-            }
+                .await;
+            collect_prepared(&mut inputs, &mut not_created, creation_id, item)?;
         }
 
         let result = self
@@ -247,32 +257,8 @@ impl Reader<'_> {
             .await
             .map_err(|error| map_write_error(&error, "cannot import messages"))?;
 
-        let mut created = Map::new();
-        for (creation_id, imported) in result.created {
-            let id_str = imported.id.to_string();
-            created_ids.insert(creation_id.clone(), Value::String(id_str.clone()));
-            if let Some((blob_id, size, received_at)) = meta.remove(&creation_id) {
-                created.insert(
-                    creation_id,
-                    json!({
-                        "id": id_str,
-                        "blobId": blob_id,
-                        "threadId": imported.thread_id.to_string(),
-                        "size": size,
-                        "receivedAt": utc_date(received_at),
-                    }),
-                );
-            }
-        }
-        for (creation_id, failure) in result.not_created {
-            let error = match failure {
-                EmailImportFailure::UnknownMailbox(id) => SetError::invalid_properties(
-                    ["mailboxIds"],
-                    format!("mailbox {id} does not exist"),
-                ),
-            };
-            insert_set_error(&mut not_created, creation_id, &error);
-        }
+        let created = collect_created_emails(result.created, &inputs, created_ids);
+        record_creation_failures(&mut not_created, result.not_created);
 
         self.publish_change(result.old_state, result.new_state)
             .await;
@@ -292,7 +278,7 @@ impl Reader<'_> {
         raw_item: &Value,
         created_ids: &Map<String, Value>,
         now: i64,
-    ) -> Result<(ImportEmailInput, String), ImportPrepError> {
+    ) -> Result<ImportEmailInput, ImportPrepError> {
         let parsed = parse_email_import(raw_item).map_err(ImportPrepError::Item)?;
         let mailbox_ids: Vec<String> = parsed
             .mailbox_ids
@@ -365,32 +351,78 @@ impl Reader<'_> {
             )));
         }
 
-        let metadata = crate::delivery::MessageMetadata::parse(&raw_bytes);
-        let assigned_id = MessageId::from(crate::delivery::new_uuid().map_err(|cause| {
-            ImportPrepError::Method(server_fail_caused_by("cannot assign message ID", cause))
-        })?);
-        let size = u64::try_from(raw_bytes.len()).unwrap_or(u64::MAX);
-        let received_at = parsed.received_at.unwrap_or(now);
-        let blob_id = stored_key.as_str().to_owned();
-        let input = ImportEmailInput {
-            creation_id: creation_id.to_owned(),
-            assigned_id,
-            blob_id: stored_key,
+        Ok(email_input(
+            creation_id,
+            assigned_email_id()?,
+            stored_key,
+            &raw_bytes,
             mailbox_ids,
-            keywords: parsed.keywords,
-            size,
-            received_at,
-            subject: metadata.subject,
-            header_message_id: metadata.message_id,
-            references: metadata.references,
-            headers: metadata.headers,
-            sent_date: metadata.sent_date,
-            imap_metadata: haku_protocol::imap::message_metadata(&raw_bytes),
-        };
-        Ok((input, blob_id))
+            parsed.keywords,
+            parsed.received_at.unwrap_or(now),
+        ))
     }
 
-    fn check_set_size(&self, count: usize) -> Result<(), MethodError> {
+    async fn prepare_drafts(
+        &self,
+        creates: Map<String, Value>,
+        created_ids: &Map<String, Value>,
+    ) -> Result<(Vec<ImportEmailInput>, Map<String, Value>), MethodError> {
+        let now = crate::delivery::received_at()
+            .ok_or_else(|| server_fail("system clock is before the Unix epoch"))?;
+        let mut inputs = Vec::new();
+        let mut failures = Map::new();
+        for (key, value) in creates {
+            let item = self.prepare_draft(&key, value, created_ids, now).await;
+            collect_prepared(&mut inputs, &mut failures, key, item)?;
+        }
+        Ok((inputs, failures))
+    }
+
+    async fn prepare_draft(
+        &self,
+        creation_id: &str,
+        value: Value,
+        created_ids: &Map<String, Value>,
+        now: i64,
+    ) -> Result<ImportEmailInput, ImportPrepError> {
+        let draft: draft::Draft = serde_json::from_value(value).map_err(|_invalid| {
+            ImportPrepError::Item(SetError::invalid_properties(
+                Vec::<String>::new(),
+                "invalid draft properties",
+            ))
+        })?;
+        let mailbox_ids = parse_mailbox_ids_map(&draft.mailbox_ids, false)
+            .map_err(ImportPrepError::Item)?
+            .iter()
+            .map(|id| resolve_creation_id(id, created_ids))
+            .collect();
+        let keywords = if draft.keywords.is_null() {
+            Vec::new()
+        } else {
+            parse_keywords_map(&draft.keywords).map_err(ImportPrepError::Item)?
+        };
+        let received_at = draft.received_at(now)?;
+        let assigned_id = assigned_email_id()?;
+        let raw_bytes = Box::pin(draft.compose(self, assigned_id, now)).await?;
+        let stored_key = self
+            .message_storage
+            .put(self.instance_id, &raw_bytes)
+            .await
+            .map_err(|cause| {
+                ImportPrepError::Method(server_fail_caused_by("cannot store draft", cause))
+            })?;
+        Ok(email_input(
+            creation_id,
+            assigned_id,
+            stored_key,
+            &raw_bytes,
+            mailbox_ids,
+            keywords,
+            received_at,
+        ))
+    }
+
+    pub(super) fn check_set_size(&self, count: usize) -> Result<(), MethodError> {
         if count > self.limits.max_objects_in_set {
             return Err(MethodError::described(
                 MethodErrorKind::RequestTooLarge,
@@ -400,7 +432,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    async fn check_if_in_state(
+    pub(super) async fn check_if_in_state(
         &self,
         if_in_state: Option<&str>,
     ) -> Result<Option<u64>, MethodError> {
@@ -421,7 +453,7 @@ impl Reader<'_> {
         Ok(Some(state.change_counter()))
     }
 
-    async fn publish_change(&self, old_state: u64, new_state: u64) {
+    pub(super) async fn publish_change(&self, old_state: u64, new_state: u64) {
         if old_state != new_state
             && let Some(registry) = self.registry
         {
@@ -432,7 +464,97 @@ impl Reader<'_> {
 
 enum ImportPrepError {
     Item(SetError),
+    Draft(Value),
     Method(MethodError),
+}
+
+fn assigned_email_id() -> Result<MessageId, ImportPrepError> {
+    crate::delivery::new_uuid()
+        .map(MessageId::from)
+        .map_err(|cause| {
+            ImportPrepError::Method(server_fail_caused_by("cannot assign message ID", cause))
+        })
+}
+
+fn email_input(
+    creation_id: &str,
+    assigned_id: MessageId,
+    blob_id: MessageObjectKey,
+    bytes: &[u8],
+    mailbox_ids: Vec<String>,
+    keywords: Vec<String>,
+    received_at: i64,
+) -> ImportEmailInput {
+    let metadata = crate::delivery::MessageMetadata::parse(bytes);
+    ImportEmailInput {
+        creation_id: creation_id.to_owned(),
+        assigned_id,
+        blob_id,
+        mailbox_ids,
+        keywords,
+        size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+        received_at,
+        subject: metadata.subject,
+        header_message_id: metadata.message_id,
+        references: metadata.references,
+        headers: metadata.headers,
+        sent_date: metadata.sent_date,
+        imap_metadata: haku_protocol::imap::message_metadata(bytes),
+    }
+}
+
+fn collect_prepared(
+    inputs: &mut Vec<ImportEmailInput>,
+    failures: &mut Map<String, Value>,
+    key: String,
+    result: Result<ImportEmailInput, ImportPrepError>,
+) -> Result<(), MethodError> {
+    match result {
+        Ok(input) => inputs.push(input),
+        Err(ImportPrepError::Item(error)) => insert_set_error(failures, key, &error),
+        Err(ImportPrepError::Draft(error)) => {
+            failures.insert(key, error);
+        }
+        Err(ImportPrepError::Method(error)) => return Err(error),
+    }
+    Ok(())
+}
+
+fn collect_created_emails(
+    rows: Vec<(String, haku_storage::ImportedEmail)>,
+    inputs: &[ImportEmailInput],
+    created_ids: &mut Map<String, Value>,
+) -> Map<String, Value> {
+    let inputs: HashMap<_, _> = inputs
+        .iter()
+        .map(|input| (input.creation_id.as_str(), input))
+        .collect();
+    let mut created = Map::new();
+    for (key, imported) in rows {
+        let id = imported.id.to_string();
+        created_ids.insert(key.clone(), Value::String(id.clone()));
+        if let Some(input) = inputs.get(key.as_str()) {
+            created.insert(key, json!({
+                "id": id, "blobId": input.blob_id.as_str(), "threadId": imported.thread_id.to_string(),
+                "size": input.size, "receivedAt": utc_date(input.received_at),
+            }));
+        }
+    }
+    created
+}
+
+fn record_creation_failures(
+    failures: &mut Map<String, Value>,
+    rejected: Vec<(String, EmailImportFailure)>,
+) {
+    for (id, failure) in rejected {
+        let error = match failure {
+            EmailImportFailure::UnknownMailbox(id) => {
+                SetError::invalid_properties(["mailboxIds"], format!("mailbox {id} does not exist"))
+            }
+        };
+        insert_set_error(failures, id, &error);
+    }
 }
 
 fn prepare_mailbox_creates(
@@ -505,7 +627,7 @@ fn collect_created_mailboxes(
     map
 }
 
-fn count_set_items(
+pub(super) fn count_set_items(
     create: Option<&Map<String, Value>>,
     update: Option<&Map<String, Value>>,
     destroy: Option<&Vec<String>>,

@@ -241,6 +241,8 @@ echo "Compose setup accepted SMTP Submission on 465 and 587, delivered both, and
 check_retries
 echo "Compose setup retried only the remaining recipients after a temporary failure and a lost reply"
 
+python3 deploy/docker/test-jmap-submission.py
+
 python3 - <<'PYTHON'
 import base64
 import imaplib

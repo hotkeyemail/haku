@@ -74,6 +74,8 @@ pub enum DataType {
     Thread,
     /// A message, which JMAP calls an Email.
     Email,
+    /// A client-visible outbound Submission.
+    EmailSubmission,
 }
 
 impl DataType {
@@ -84,6 +86,7 @@ impl DataType {
             Self::Mailbox => "Mailbox",
             Self::Thread => "Thread",
             Self::Email => "Email",
+            Self::EmailSubmission => "EmailSubmission",
         }
     }
 }

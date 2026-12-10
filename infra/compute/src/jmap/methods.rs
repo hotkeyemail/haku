@@ -2,6 +2,7 @@
 
 mod content_filter;
 mod query_changes;
+mod submission;
 mod write;
 
 use std::{
@@ -11,7 +12,7 @@ use std::{
 
 use haku_core::message::{MessageId, ThreadId};
 use haku_protocol::jmap::{
-    CORE_CAPABILITY, Limits, MAIL_CAPABILITY,
+    CORE_CAPABILITY, Limits, MAIL_CAPABILITY, SUBMISSION_CAPABILITY,
     changes::{ChangesArguments, LoggedChange, page},
     email::{EmailGetArguments, EmailRecord},
     query::{
@@ -59,9 +60,9 @@ const MAILBOX_COUNTS: [&str; 4] = [
 const THREAD_PROPERTIES: [&str; 2] = ["id", "emailIds"];
 
 /// One signed-in mail account and the stores its data lives in.
-#[derive(Debug)]
 pub(crate) struct Reader<'a> {
     pub(crate) databases: &'a InstanceDatabases,
+    pub(crate) compute: Option<&'a crate::Compute>,
     pub(crate) message_storage: &'a MessageStorage,
     pub(crate) registry: Option<&'a sqlx::PgPool>,
     pub(crate) instance_id: InstanceId,
@@ -78,6 +79,7 @@ pub(crate) async fn execute(
     let using = Using {
         core: request.uses(CORE_CAPABILITY),
         mail: request.uses(MAIL_CAPABILITY),
+        submission: request.uses(SUBMISSION_CAPABILITY),
     };
     let had_created_ids = request.created_ids.is_some();
     let mut created_ids = request.created_ids.unwrap_or_default();
@@ -85,6 +87,17 @@ pub(crate) async fn execute(
     let mut responses: Vec<Invocation> = Vec::with_capacity(request.method_calls.len());
     for call in request.method_calls {
         let result = match resolve_references(call.arguments, &responses) {
+            Ok(arguments) if call.name == "EmailSubmission/set" && using.submission => {
+                match Box::pin(mail.submission_set_call(&call.call_id, arguments, &mut created_ids))
+                    .await
+                {
+                    Ok(replies) => {
+                        responses.extend(replies);
+                        continue;
+                    }
+                    Err(error) => Err(error),
+                }
+            }
             Ok(arguments) => {
                 mail.call(&call.name, arguments, using, &mut created_ids)
                     .await
@@ -114,19 +127,17 @@ pub(crate) async fn execute(
 struct Using {
     core: bool,
     mail: bool,
+    submission: bool,
 }
 
-impl Reader<'_> {
-    async fn call(
-        &self,
-        name: &str,
-        arguments: Arguments,
-        using: Using,
-        created_ids: &mut Map<String, Value>,
-    ) -> Result<Arguments, MethodError> {
+impl Using {
+    fn supports(self, name: &str) -> bool {
         // RFC 8620 section 3.6.2: a method whose capability is not in `using` is unknown.
-        let available = match name {
-            "Core/echo" => using.core,
+        match name {
+            "Core/echo" => self.core,
+            "Identity/get" | "Identity/set" | "Identity/changes" | "EmailSubmission/get" => {
+                self.submission
+            }
             "Mailbox/get"
             | "Mailbox/changes"
             | "Mailbox/query"
@@ -139,14 +150,32 @@ impl Reader<'_> {
             | "Email/set"
             | "Email/import"
             | "Email/queryChanges"
-            | "Mailbox/queryChanges" => using.mail,
+            | "Mailbox/queryChanges" => self.mail,
             _ => false,
-        };
-        if !available {
+        }
+    }
+}
+
+impl Reader<'_> {
+    async fn call(
+        &self,
+        name: &str,
+        arguments: Arguments,
+        using: Using,
+        created_ids: &mut Map<String, Value>,
+    ) -> Result<Arguments, MethodError> {
+        if !using.supports(name) {
             return Err(MethodError::new(MethodErrorKind::UnknownMethod));
         }
         match name {
             "Core/echo" => Ok(arguments),
+            "Identity/get" | "Identity/set" | "Identity/changes" => {
+                self.identity_call(name, arguments, created_ids).await
+            }
+            "EmailSubmission/get" => {
+                self.submission_get(decode_arguments(arguments)?, created_ids)
+                    .await
+            }
             "Mailbox/get" => {
                 self.mailbox_get(decode_arguments(arguments)?, created_ids)
                     .await
@@ -160,9 +189,8 @@ impl Reader<'_> {
                 self.mailbox_query(decode_arguments(arguments)?, created_ids)
                     .await
             }
-            "Mailbox/set" => {
-                self.mailbox_set(decode_arguments(arguments)?, created_ids)
-                    .await
+            "Mailbox/set" | "Email/set" | "Email/import" => {
+                self.write_call(name, arguments, created_ids).await
             }
             "Thread/get" => self.thread_get(decode_arguments(arguments)?).await,
             "Thread/changes" => {
@@ -188,14 +216,6 @@ impl Reader<'_> {
                     query_changes::data_type(name),
                 )
                 .await
-            }
-            "Email/set" => {
-                self.email_set(decode_arguments(arguments)?, created_ids)
-                    .await
-            }
-            "Email/import" => {
-                self.email_import(decode_arguments(arguments)?, created_ids)
-                    .await
             }
             _ => Err(MethodError::new(MethodErrorKind::UnknownMethod)),
         }
