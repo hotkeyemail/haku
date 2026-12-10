@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import appCss from "../styles/app.css?url";
 import { SiteHeader } from "../site/header";
-import { ThemeProvider } from "../site/theme";
+import { ThemeProvider, defaultTheme } from "../site/theme";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -30,7 +30,7 @@ export const Route = createRootRoute({
 function RootDocument({ children }: { children: ReactNode }) {
   return (
     // oxlint-disable-next-line better-tailwindcss/no-unknown-classes -- `dark` is the class the theme's dark variant reads, not a utility
-    <html lang="en" className="dark">
+    <html lang="en" className={defaultTheme === "dark" ? "dark" : undefined}>
       <head>
         <HeadContent />
       </head>

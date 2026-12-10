@@ -1,6 +1,9 @@
 import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
 
-type Theme = "dark" | "light";
+export type Theme = "dark" | "light";
+
+/** The theme a reader sees first. The root document starts with the same class, so the two agree. */
+export const defaultTheme: Theme = "dark";
 
 interface ThemeState {
   theme: Theme;
@@ -10,11 +13,11 @@ interface ThemeState {
 const ThemeContext = createContext<ThemeState | null>(null);
 
 /**
- * Holds the theme of the site. Dark is the default. The `dark` class on `<html>` is what the theme
- * tokens in `@haku/ui` read, so the class follows the state.
+ * Holds the theme of the site. The `dark` class on `<html>` is what the theme tokens in `@haku/ui`
+ * read, so the class follows the state.
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>(defaultTheme);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
