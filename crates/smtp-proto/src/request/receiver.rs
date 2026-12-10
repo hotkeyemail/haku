@@ -45,8 +45,6 @@ trait DataSink {
 
     fn push_slice(&mut self, bytes: &[u8]);
 
-    fn pop_byte(&mut self);
-
     fn take_chunk(&mut self, bytes: &mut Iter<'_, u8>, bytes_left: &mut usize) -> bool {
         let rest = bytes.as_slice();
         let (chunk, tail) = rest.split_at(rest.len().min(*bytes_left));
@@ -65,18 +63,12 @@ impl DataSink for Vec<u8> {
     fn push_slice(&mut self, bytes: &[u8]) {
         self.extend_from_slice(bytes);
     }
-
-    fn pop_byte(&mut self) {
-        self.pop();
-    }
 }
 
 impl DataSink for Discard {
     fn push_byte(&mut self, _: u8) {}
 
     fn push_slice(&mut self, _: &[u8]) {}
-
-    fn pop_byte(&mut self) {}
 }
 
 impl DataState {
@@ -111,23 +103,29 @@ impl DataState {
                 rest = tail;
             }
 
+            // Haku: the CR after a stuffed dot is held back until the next byte
+            // says whether it belongs to the terminator, because the caller may
+            // already have taken what was pushed. Only `.CRLF` ends the data.
             while self.crlf_dot {
                 let Some((&ch, tail)) = rest.split_first() else {
                     *bytes = rest.iter();
                     return false;
                 };
-                rest = tail;
 
-                if ch == b'\n' && self.last_ch == b'\r' {
-                    sink.pop_byte();
-                    *bytes = rest.iter();
-                    return true;
+                if self.last_ch == b'.' && ch == b'\r' {
+                    rest = tail;
+                    self.prev_last_ch = self.last_ch;
+                    self.last_ch = ch;
+                    continue;
                 }
-
-                sink.push_byte(ch);
-                self.crlf_dot = ch == b'\r';
-                self.prev_last_ch = self.last_ch;
-                self.last_ch = ch;
+                if self.last_ch == b'\r' {
+                    if ch == b'\n' {
+                        *bytes = tail.iter();
+                        return true;
+                    }
+                    sink.push_byte(b'\r');
+                }
+                self.crlf_dot = false;
             }
 
             let Some(pos) = find_stuffed_newline(rest) else {
@@ -343,6 +341,42 @@ mod tests {
             assert!(DataReceiver::new().ingest(&mut data.as_bytes().iter(), &mut buf));
             assert_eq!(buf, message.as_bytes());
         }
+    }
+
+    // Haku: the caller takes the bytes after every read, so nothing already
+    // handed over can be taken back.
+    #[test]
+    fn data_receiver_gives_the_same_message_wherever_the_reads_split() {
+        for data in [
+            "hi\r\n.\r\n",
+            "..a\r\n.\r\n",
+            "a\r\n.\r.\r\n.\r\n",
+            "a\r\n.\r\r\n.\r\n",
+        ] {
+            let mut whole = Vec::new();
+            assert!(DataReceiver::new().ingest(&mut data.as_bytes().iter(), &mut whole));
+            for split in 1..data.len() {
+                let mut receiver = DataReceiver::new();
+                let (first, second) = data.as_bytes().split_at(split);
+                let mut message = Vec::new();
+                let mut ended = false;
+                for read in [first, second] {
+                    let mut chunk = Vec::new();
+                    ended = receiver.ingest(&mut read.iter(), &mut chunk);
+                    message.extend_from_slice(&chunk);
+                }
+                assert!(ended, "{data:?} split at {split}");
+                assert_eq!(message, whole, "{data:?} split at {split}");
+            }
+        }
+    }
+
+    // Haku: only CRLF.CRLF ends the data.
+    #[test]
+    fn data_receiver_does_not_end_at_a_dot_followed_by_two_crs() {
+        let mut message = Vec::new();
+        assert!(!DataReceiver::new().ingest(&mut b".\r\r\n".iter(), &mut message));
+        assert_eq!(message, b"\r\r\n");
     }
 
     #[test]
