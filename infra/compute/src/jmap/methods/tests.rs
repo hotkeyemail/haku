@@ -540,7 +540,9 @@ async fn blob_upload_email_import_and_email_set_update_and_destroy() -> Result<(
     Ok(())
 }
 
+mod draft;
 mod query_changes;
+mod submission;
 
 #[tokio::test]
 async fn client_creates_a_seven_bit_draft_and_reads_its_identity() -> Result<()> {
@@ -630,6 +632,16 @@ async fn submission_batch_charges_each_create_and_follows_up_only_accepted_sends
     let calls = &response["methodResponses"];
     assert_eq!(calls[2][0], "EmailSubmission/set", "{calls}");
     assert!(calls[2][1]["created"]["a"]["id"].is_string());
+    // RFC 8620 section 5.3 returns the properties the server set.
+    assert_eq!(calls[2][1]["created"]["a"]["undoStatus"], "final");
+    assert_eq!(
+        calls[2][1]["created"]["a"]["sendAt"],
+        calls[4][1]["list"][0]["sendAt"]
+    );
+    assert_eq!(
+        calls[2][1]["created"]["a"]["threadId"],
+        calls[1][1]["created"]["draft"]["threadId"]
+    );
     assert!(calls[2][1]["created"]["b"]["id"].is_string());
     assert_eq!(calls[2][1]["notCreated"]["c"]["type"], "rateLimit");
     assert_eq!(calls[2][1]["notCreated"]["empty"]["type"], "noRecipients");

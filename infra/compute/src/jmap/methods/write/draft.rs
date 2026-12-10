@@ -10,7 +10,12 @@ use haku_protocol::{
     submission::ensure_final_crlf,
 };
 use haku_storage::MessageObjectKey;
-use mail_builder::{MessageBuilder, headers::address::Address, mime::MimePart};
+use mail_builder::{
+    MessageBuilder,
+    encoders::base64::base64_encode_mime,
+    headers::{address::Address, content_type::ContentType},
+    mime::MimePart,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -18,6 +23,12 @@ use super::{ImportPrepError, Reader, server_fail_caused_by};
 
 /// Bound the recursion independently of the size limit on a JMAP request.
 const MAX_MIME_DEPTH: usize = 32;
+
+/// RFC 5322 section 2.1.1: the longest line, without its CRLF.
+const MAX_LINE_OCTETS: usize = 998;
+
+/// Leaves room for a header name and angle brackets on the same line as a message or content ID.
+const MAX_ID_OCTETS: usize = MAX_LINE_OCTETS - 32;
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -113,7 +124,7 @@ impl Draft {
                     "choose a single representation of the body",
                 ));
             }
-            builder = builder.body(self.part(&mut body, part, 0).await?);
+            builder = builder.body(self.part(&mut body, part, None, 0).await?);
         } else {
             builder = builder.body(self.simple_body(&mut body).await?);
         }
@@ -121,20 +132,21 @@ impl Draft {
             ImportPrepError::Method(server_fail_caused_by("cannot compose draft", cause))
         })?;
         ensure_final_crlf(&mut bytes);
-        if !bytes.is_ascii() {
+        if !is_seven_bit(&bytes) {
             return Err(invalid("bodyStructure", "draft must use 7-bit MIME"));
         }
         Ok(bytes)
     }
 
     fn headers(&self, id: MessageId, now: i64) -> Result<MessageBuilder<'_>, ImportPrepError> {
-        let sent_at = self
-            .sent_at
-            .as_deref()
-            .map(parse_utc_date)
-            .transpose()
-            .map_err(|_invalid| invalid("sentAt", "sentAt must be a UTCDate"))?
-            .unwrap_or(now);
+        // RFC 8621 section 4.1.1: sentAt is a Date, so it may carry an offset.
+        let sent_at = match &self.sent_at {
+            Some(date) => mail_parser::DateTime::parse_rfc3339(date)
+                .filter(mail_parser::DateTime::is_valid)
+                .ok_or_else(|| invalid("sentAt", "sentAt must be a Date"))?
+                .to_timestamp(),
+            None => now,
+        };
         let mut builder = MessageBuilder::new().date(sent_at);
         for (property, header, values) in [
             ("from", "From", &self.from),
@@ -164,7 +176,7 @@ impl Draft {
             ("references", "References", &self.references),
         ] {
             if let Some(ids) = ids.as_ref().filter(|ids| !ids.is_empty()) {
-                if !ids.iter().all(|id| id.parse::<EmailAddress>().is_ok()) {
+                if !ids.iter().all(|id| valid_id(id)) {
                     return Err(invalid(property, "invalid Message-ID"));
                 }
                 builder = builder.header(
@@ -174,7 +186,13 @@ impl Draft {
                     ),
                 );
             } else if property == "messageId" {
-                builder = builder.message_id(format!("{id}@haku.invalid"));
+                let domain = self
+                    .from
+                    .iter()
+                    .flatten()
+                    .next()
+                    .map_or("haku.invalid", |mailbox| mailbox.email.domain());
+                builder = builder.message_id(format!("{id}@{domain}"));
             }
         }
         Ok(builder)
@@ -200,7 +218,7 @@ impl Draft {
                 {
                     return Err(invalid(property, "unexpected body part media type"));
                 }
-                alternatives.push(self.leaf(draft, part, kind).await?);
+                alternatives.push(self.leaf(draft, part, kind, None).await?);
             }
         }
         let body = match alternatives.len() {
@@ -213,12 +231,7 @@ impl Draft {
         };
         let mut parts = vec![body];
         for part in attachments {
-            let mime = self.part(draft, part, 0).await?;
-            parts.push(if part.disposition.is_none() {
-                mime.attachment(part.name.as_deref().unwrap_or_default())
-            } else {
-                mime
-            });
+            parts.push(self.part(draft, part, Some("attachment"), 0).await?);
         }
         Ok(MimePart::new("multipart/mixed", parts))
     }
@@ -227,6 +240,7 @@ impl Draft {
         &'a self,
         draft: &mut DraftBlobs<'_, '_>,
         part: &'a Part,
+        default_disposition: Option<&'a str>,
         depth: usize,
     ) -> Result<MimePart<'a>, ImportPrepError> {
         let kind = part
@@ -250,11 +264,11 @@ impl Draft {
             }
             let mut parts = Vec::with_capacity(children.len());
             for child in children {
-                parts.push(Box::pin(self.part(draft, child, depth + 1)).await?);
+                parts.push(Box::pin(self.part(draft, child, None, depth + 1)).await?);
             }
-            return part.decorate(MimePart::new(kind, parts));
+            return part.decorate(MimePart::new(kind, parts), default_disposition);
         }
-        self.leaf(draft, part, kind).await
+        self.leaf(draft, part, kind, default_disposition).await
     }
 
     async fn leaf<'a>(
@@ -262,6 +276,7 @@ impl Draft {
         draft: &mut DraftBlobs<'_, '_>,
         part: &'a Part,
         kind: &'a str,
+        default_disposition: Option<&'a str>,
     ) -> Result<MimePart<'a>, ImportPrepError> {
         if !valid_media_type(kind) || kind.starts_with("multipart/") || part.sub_parts.is_some() {
             return Err(invalid("bodyStructure", "invalid leaf media type"));
@@ -275,19 +290,19 @@ impl Draft {
                     .get(id)
                     .filter(|value| !value.is_encoding_problem && !value.is_truncated)
                     .ok_or_else(|| invalid("bodyValues", "missing or incomplete body value"))?;
-                MimePart::new(kind, value.value.as_str())
+                MimePart::new(kind, with_crlf_lines(&value.value))
             }
             (None, Some(blob)) => {
                 let bytes = draft.read_blob(blob).await?;
-                let mut content_type = mail_builder::headers::content_type::ContentType::new(kind);
+                let mut content_type = ContentType::new(kind);
                 if let Some(charset) = safe_header("charset", part.charset.as_deref())? {
                     content_type = content_type.attribute("charset", charset);
                 }
-                MimePart::new(content_type, bytes)
+                encoded_blob(content_type, kind, bytes)?
             }
             _ => return Err(invalid("bodyStructure", "expected a partId or blobId")),
         };
-        part.decorate(mime)
+        part.decorate(mime, default_disposition)
     }
 }
 
@@ -310,16 +325,30 @@ impl DraftBlobs<'_, '_> {
 }
 
 impl Part {
-    fn decorate<'a>(&'a self, mut part: MimePart<'a>) -> Result<MimePart<'a>, ImportPrepError> {
+    /// Adds the part's own headers. A named part needs a disposition to carry the name.
+    fn decorate<'a>(
+        &'a self,
+        mut part: MimePart<'a>,
+        default_disposition: Option<&'a str>,
+    ) -> Result<MimePart<'a>, ImportPrepError> {
         let name = safe_header("name", self.name.as_deref())?;
-        part = match self.disposition.as_deref() {
-            Some("inline") => part.inline(),
-            Some("attachment") => part.attachment(name.unwrap_or_default()),
-            None => part,
-            Some(_) => return Err(invalid("disposition", "unsupported disposition")),
-        };
+        let disposition = self
+            .disposition
+            .as_deref()
+            .or(default_disposition)
+            .or_else(|| name.map(|_name| "attachment"));
+        if let Some(disposition) = disposition {
+            if !matches!(disposition, "inline" | "attachment") {
+                return Err(invalid("disposition", "unsupported disposition"));
+            }
+            let mut header = ContentType::new(disposition);
+            if let Some(name) = name {
+                header = header.attribute("filename", name);
+            }
+            part = part.header("Content-Disposition", header);
+        }
         if let Some(cid) = safe_header("cid", self.cid.as_deref())? {
-            if cid.parse::<EmailAddress>().is_err() {
+            if !valid_id(cid) {
                 return Err(invalid("cid", "invalid Content-ID"));
             }
             part = part.cid(cid);
@@ -376,6 +405,60 @@ fn safe_header<'a>(
         return Err(invalid(property, "control character in header"));
     }
     Ok(value)
+}
+
+/// RFC 8621 section 4.1.4 gives body values LF line endings. MIME needs CRLF.
+fn with_crlf_lines(value: &str) -> String {
+    value
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n")
+}
+
+/// Encodes uploaded octets so they reach the recipient unchanged.
+fn encoded_blob<'a>(
+    content_type: ContentType<'a>,
+    kind: &str,
+    bytes: Vec<u8>,
+) -> Result<MimePart<'a>, ImportPrepError> {
+    // RFC 2046 section 5.2.1 allows no transfer encoding that would make a message 7-bit.
+    let (encoding, contents) = if kind.eq_ignore_ascii_case("message/rfc822") {
+        if !is_seven_bit(&bytes) {
+            return Err(invalid(
+                "bodyStructure",
+                "an attached message must already be 7-bit",
+            ));
+        }
+        ("7bit", bytes)
+    } else {
+        let mut encoded = Vec::new();
+        base64_encode_mime(&bytes, &mut encoded, false).map_err(|cause| {
+            ImportPrepError::Method(server_fail_caused_by("cannot encode draft blob", cause))
+        })?;
+        ("base64", encoded)
+    };
+    Ok(MimePart::new(content_type, contents).transfer_encoding(encoding))
+}
+
+/// RFC 2045 section 2.7: lines of ASCII without NUL, each ending in CRLF.
+fn is_seven_bit(bytes: &[u8]) -> bool {
+    bytes.is_ascii()
+        && bytes.split_inclusive(|byte| *byte == b'\n').all(|line| {
+            let content = line.strip_suffix(b"\r\n").unwrap_or(line);
+            content.len() <= MAX_LINE_OCTETS
+                && !content
+                    .iter()
+                    .any(|byte| matches!(byte, b'\0' | b'\r' | b'\n'))
+        })
+}
+
+/// A message or content ID without its angle brackets.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_ID_OCTETS
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>'))
 }
 
 fn valid_media_type(value: &str) -> bool {

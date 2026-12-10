@@ -437,11 +437,11 @@ mod tests {
             max_calls_in_request: 1,
             ..Limits::DEFAULT
         };
-        let unknown = br#"{"using": ["urn:ietf:params:jmap:submission"], "methodCalls": []}"#;
+        let unknown = br#"{"using": ["urn:ietf:params:jmap:vacationresponse"], "methodCalls": []}"#;
         assert_eq!(
             parse_request(unknown, &limits),
             Err(RequestError::UnknownCapability(
-                "urn:ietf:params:jmap:submission".into()
+                "urn:ietf:params:jmap:vacationresponse".into()
             ))
         );
         let two_calls = br#"{"using": [], "methodCalls": [["a", {}, "1"], ["b", {}, "2"]]}"#;

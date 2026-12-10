@@ -1255,7 +1255,7 @@ impl Fixture {
             .join(self.instance.to_string())
     }
 
-    async fn sqlite(&self) -> Result<SqliteConnection> {
+    pub(crate) async fn sqlite(&self) -> Result<SqliteConnection> {
         let options = sqlx::sqlite::SqliteConnectOptions::new().filename(
             self.directory
                 .path()

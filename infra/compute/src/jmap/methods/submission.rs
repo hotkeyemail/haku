@@ -192,6 +192,7 @@ struct Candidate {
     creation_id: String,
     source: SubmissionSource,
     stored: StoredSubmission,
+    accepted_at: i64,
 }
 
 #[derive(Default)]
@@ -317,6 +318,8 @@ impl Reader<'_> {
             .map_err(|_invalid| MethodError::new(MethodErrorKind::StateMismatch))?
             .map(State::change_counter);
         let raw_creates = arguments.create.take().unwrap_or_default();
+        // Read before accepting anything, so that a failure here can still report no changes.
+        let mut existing = self.existing_submissions(&arguments, created_ids).await?;
         let (commit, prepared) = self
             .accept_creates(raw_creates, created_ids, if_in_state)
             .await?;
@@ -340,20 +343,62 @@ impl Reader<'_> {
             created_ids,
         );
         let follow_up = follow_up(&mut arguments, &accepted_sources);
-        let forbidden = json!({"type": "forbidden"});
+        existing.extend(commit.accepted.iter().map(ToString::to_string));
+        let refuse = |key: String, patch: Option<&Value>| {
+            let id = resolve_creation_id(&key, created_ids);
+            // Haku hands a Submission off at once, so it can never be unsent.
+            let error = if !existing.contains(&id) {
+                "notFound"
+            } else if patch.and_then(|patch| patch.get("undoStatus")) == Some(&json!("canceled")) {
+                "cannotUnsend"
+            } else {
+                "forbidden"
+            };
+            (id, json!({"type": error}))
+        };
         response.not_updated = arguments
             .update
             .unwrap_or_default()
             .into_iter()
-            .map(|(key, _)| (resolve_creation_id(&key, created_ids), forbidden.clone()))
+            .map(|(key, patch)| refuse(key, Some(&patch)))
             .collect();
         response.not_destroyed = arguments
             .destroy
             .unwrap_or_default()
             .into_iter()
-            .map(|key| (resolve_creation_id(&key, created_ids), forbidden.clone()))
+            .map(|key| refuse(key, None))
             .collect();
         Ok((response, follow_up))
+    }
+
+    /// The Submissions named by `update` or `destroy` that this Mail Account has.
+    async fn existing_submissions(
+        &self,
+        arguments: &SubmissionSetArguments,
+        created_ids: &Map<String, Value>,
+    ) -> Result<HashSet<String>, MethodError> {
+        let ids: Vec<_> = arguments
+            .update
+            .iter()
+            .flat_map(Map::keys)
+            .chain(arguments.destroy.iter().flatten())
+            .map(|id| resolve_creation_id(id, created_ids))
+            .collect();
+        if ids.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let ids = super::parse_ids(&ids, SubmissionId::from).0;
+        let (_, rows) = self
+            .databases
+            .jmap_submissions(
+                self.instance_id,
+                self.mail_account_id,
+                Some(&ids),
+                ids.len(),
+            )
+            .await
+            .map_err(|_cause| unavailable("read_submissions"))?;
+        Ok(rows.iter().map(|row| row.id.to_string()).collect())
     }
 
     async fn accept_creates(
@@ -489,6 +534,7 @@ impl Reader<'_> {
                         creation_id: key.clone(),
                         source,
                         stored,
+                        accepted_at: account.now,
                     });
                 }
                 Err(CreateError::Item(error)) => {
@@ -647,7 +693,15 @@ impl Reader<'_> {
                 let id = id.to_string();
                 created_ids.insert(key.clone(), Value::String(id.clone()));
                 sources.insert(key.clone(), candidate.source.email_id);
-                response.created.insert(key, json!({"id": id}));
+                response.created.insert(
+                    key,
+                    json!({
+                        "id": id,
+                        "threadId": candidate.source.thread_id.to_string(),
+                        "sendAt": utc_date(candidate.accepted_at),
+                        "undoStatus": "final",
+                    }),
+                );
             } else {
                 response
                     .not_created
