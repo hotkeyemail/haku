@@ -1,0 +1,42 @@
+import { Demo } from "../../../design/demo";
+import { AlertVariants } from "../../../demos/alert/variants";
+import alertVariantsSource from "../../../demos/alert/variants.tsx?raw";
+import { AlertActions } from "../../../demos/alert/actions";
+import alertActionsSource from "../../../demos/alert/actions.tsx?raw";
+import { AlertTitles } from "../../../demos/alert/titles";
+import alertTitlesSource from "../../../demos/alert/titles.tsx?raw";
+
+# Alert
+
+Tell the user about a problem or a fact that affects what they are doing, with an action when there is one.
+
+## When to use
+
+- For a fact that changes what the user should do next, such as a missing DNS record.
+- For a notice that stays until the situation changes.
+- For one action the user can take about the notice, as `AlertAction`.
+
+## When not to use
+
+- Not for a confirmation that an action worked. Use a toast.
+- Not for a question that needs an answer. Use `Dialog`, or `AlertDialog` for a destructive action.
+- Not for more than one action. Keep to one `AlertAction`.
+- Not with a custom icon. Every alert shows its `StatusGlyph`.
+
+## Variants
+
+<Demo label="Variants" source={alertVariantsSource}>
+  <AlertVariants />
+</Demo>
+
+## With an action
+
+<Demo label="With an action" source={alertActionsSource}>
+  <AlertActions />
+</Demo>
+
+## Titles and lists
+
+<Demo label="Title only, and with a list" source={alertTitlesSource}>
+  <AlertTitles />
+</Demo>

@@ -14,29 +14,28 @@ afterEach(cleanup);
 // jsdom does not implement scrolling, and the router scrolls on every navigation.
 window.scrollTo = () => undefined;
 
-// jsdom has no ResizeObserver, which the ledger and scroll area use to measure themselves.
-class ResizeObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-window.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
-
-// jsdom has no Web Animations. The scroll area's viewport asks for running animations after it scrolls.
+// jsdom has no media queries (the reduced-motion check reads one), no ResizeObserver (Recharts
+// and cmdk observe their size), no scrollIntoView (cmdk scrolls the highlighted item) and no
+// Web Animations (Base UI waits on open and close animations). None of them is drawn here, so an
+// inert stand-in is enough.
+Element.prototype.scrollIntoView = () => undefined;
 Element.prototype.getAnimations = () => [];
-
-// jsdom does not implement media queries; the console reads them for motion and layout.
 window.matchMedia = (query: string) =>
   ({
     matches: false,
     media: query,
     onchange: null,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
     addListener: () => undefined,
     removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
     dispatchEvent: () => false,
-  }) as MediaQueryList;
+  }) as unknown as MediaQueryList;
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
 
 /** Loads `path` in the real router and renders the site at it, as the browser would. */
 async function renderAt(path: string) {
@@ -54,13 +53,14 @@ const components = readdirSync(componentsDir)
   .map((file) => basename(file, ".tsx"))
   .sort();
 
-/** Components that still wait for a page under /design/components. Each migration ticket removes its entries. */
-const waitingForPage = [
+/** The component pages that exist under /design/components, in sidebar order. */
+const componentPages = [
   "alert",
   "alert-dialog",
   "badge",
   "bar-chart",
   "breadcrumb",
+  "button",
   "card",
   "chart",
   "checkbox",
@@ -72,6 +72,28 @@ const waitingForPage = [
   "copy-field",
   "dialog",
   "divider",
+  "dropdown-menu",
+  "empty",
+  "field",
+  "input",
+  "input-group",
+  "kbd",
+  "label",
+  "ledger",
+  "logo",
+  "page-header",
+  "pagination",
+  "popover",
+  "progress-bar",
+  "radio-group",
+  "scroll-area",
+  "segmented-control",
+  "select",
+  "text",
+];
+
+/** Components that still wait for a page under /design/components. Each migration ticket removes its entries. */
+const waitingForPage = [
   "separator",
   "sheet",
   "sidebar",
@@ -182,27 +204,9 @@ describe("design section", () => {
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"))
       .filter((href) => href?.startsWith("/design/components/"));
-    expect(componentLinks).toEqual([
-      "/design/components/button",
-      "/design/components/dropdown-menu",
-      "/design/components/empty",
-      "/design/components/field",
-      "/design/components/input",
-      "/design/components/input-group",
-      "/design/components/kbd",
-      "/design/components/label",
-      "/design/components/ledger",
-      "/design/components/logo",
-      "/design/components/page-header",
-      "/design/components/pagination",
-      "/design/components/popover",
-      "/design/components/progress-bar",
-      "/design/components/radio-group",
-      "/design/components/scroll-area",
-      "/design/components/segmented-control",
-      "/design/components/select",
-      "/design/components/text",
-    ]);
+    expect(componentLinks).toEqual(
+      componentPages.map((component) => `/design/components/${component}`),
+    );
     expect(within(nav).getByRole("link", { name: "Text" }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -221,35 +225,6 @@ describe("design section", () => {
     },
   );
 });
-
-/** The title of a component page: its module name in sentence case, such as `Dropdown menu`. */
-const titleOf = (component: string) => {
-  const words = component.replace(/-/g, " ");
-  return words[0]!.toUpperCase() + words.slice(1);
-};
-
-/** Component pages that exist, each checked for usage notes and demo source. */
-const pages = [
-  "button",
-  "dropdown-menu",
-  "empty",
-  "field",
-  "input",
-  "input-group",
-  "kbd",
-  "label",
-  "ledger",
-  "logo",
-  "page-header",
-  "pagination",
-  "popover",
-  "progress-bar",
-  "radio-group",
-  "scroll-area",
-  "segmented-control",
-  "select",
-  "text",
-];
 
 describe("brand page", () => {
   it("offers logo.svg for download and says clear space and minimum size are not decided", async () => {
@@ -345,15 +320,21 @@ describe("words page", () => {
 });
 
 describe("component pages", () => {
-  it.each(pages)("shows usage notes and live demos on /design/components/%s", async (component) => {
-    await renderAt(`/design/components/${component}`);
-    // The page title comes first. A demo may render a heading of its own, such as PageHeaderTitle.
-    expect(screen.getAllByRole("heading", { level: 1 })[0]!.textContent).toBe(titleOf(component));
-    expect(screen.getByText("When to use")).toBeTruthy();
-  });
+  it.each(componentPages)(
+    "shows usage notes and live demos on /design/components/%s",
+    async (component) => {
+      await renderAt(`/design/components/${component}`);
+      const title = designNav
+        .flatMap((group) => group.items)
+        .find((item) => item.to === `/design/components/${component}`)?.title;
+      // The page title comes first. A demo may render a heading of its own, such as PageHeaderTitle.
+      expect(screen.getAllByRole("heading", { level: 1 })[0]!.textContent).toBe(title);
+      expect(screen.getByText("When to use")).toBeTruthy();
+    },
+  );
 
   it.each(
-    pages.flatMap((component) =>
+    componentPages.flatMap((component) =>
       demoFiles(component).map(({ file, source }) => ({ component, file, source })),
     ),
   )(

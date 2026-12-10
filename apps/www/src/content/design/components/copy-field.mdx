@@ -1,0 +1,24 @@
+import { Demo } from "../../../design/demo";
+import { CopyFieldFields } from "../../../demos/copy-field/fields";
+import copyFieldFieldsSource from "../../../demos/copy-field/fields.tsx?raw";
+
+# Copy field
+
+Show a value the user will paste somewhere else: a DNS record value, an SMTP host, an API key.
+
+## When to use
+
+- For a value to copy, such as a DNS record, an SMTP host or a key.
+- For a secret, with `secret`: the value shows `•` until an eye button reveals it. Copying works either way.
+
+## When not to use
+
+- Not for a value the user edits. Use `Input`.
+- Not for several lines of code. Use `CodeBlock`.
+- Not for a copy button of your own. Use `CopyField`, so every copy looks the same.
+
+## With a label, and secret
+
+<Demo label="With a label, and secret" source={copyFieldFieldsSource}>
+  <CopyFieldFields />
+</Demo>

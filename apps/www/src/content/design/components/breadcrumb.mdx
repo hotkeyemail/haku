@@ -1,0 +1,24 @@
+import { Demo } from "../../../design/demo";
+import { BreadcrumbLevels } from "../../../demos/breadcrumb/levels";
+import breadcrumbLevelsSource from "../../../demos/breadcrumb/levels.tsx?raw";
+
+# Breadcrumb
+
+Show where the current page sits, and let the user go back up.
+
+## When to use
+
+- For a page nested under others, such as a domain under its instance.
+- For the current page as `BreadcrumbPage`, which is not a link.
+
+## When not to use
+
+- Not for a flat list of pages. Use `Sidebar`.
+- Not for a top-level page, where there is nothing to go back to.
+- Not as the only way back. Keep a link to the parent in the page as well.
+
+## Three levels
+
+<Demo label="Three levels" source={breadcrumbLevelsSource}>
+  <BreadcrumbLevels />
+</Demo>
