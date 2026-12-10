@@ -431,8 +431,8 @@ export function ConsoleDemo() {
   }, [view, dom, sel, menu, adding, creating, deleting, pageAccounts.length]);
 
   return (
-    <Text render={<SidebarProvider className="min-h-stage" />} size="sm">
-      <Sidebar className="top-10! h-stage!">
+    <Text render={<SidebarProvider className="min-h-full" />} size="sm">
+      <Sidebar className="h-full!">
         <SidebarHeader className="gap-4 p-4">
           <Text render={<span className="px-2 pt-1 font-bold" />}>haku.</Text>
           <DropdownMenu>

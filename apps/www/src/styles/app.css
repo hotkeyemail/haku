@@ -60,11 +60,9 @@
 @utility grid-cols-split {
   grid-template-columns: 1fr 2fr;
 }
+/* The console example's own viewport on its page: most of the screen under the site header. */
 @utility h-stage {
-  height: calc(100svh - 2.5rem);
-}
-@utility min-h-stage {
-  min-height: calc(100dvh - 2.5rem);
+  height: calc(100svh - --spacing(32));
 }
 /* An email body is rendered on paper white whatever the theme. */
 @utility bg-paper {
