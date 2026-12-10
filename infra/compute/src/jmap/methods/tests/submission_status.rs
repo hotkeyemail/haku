@@ -286,3 +286,97 @@ async fn expiry_waits_for_the_outbox_and_the_quota_window() -> Result<()> {
     assert!(!client.found(&id).await?);
     client.fixture.cleanup().await
 }
+
+#[tokio::test]
+async fn multiple_expiries_are_reported_one_per_changes_page() -> Result<()> {
+    let Some(client) = Client::new().await? else {
+        return Ok(());
+    };
+    let first = client.submit(&["first@example.net"]).await?;
+    let second = client.submit(&["second@example.net"]).await?;
+    let compute = &client.fixture.compute;
+    compute.sweep_outbox().await?;
+    for id in [&first, &second] {
+        client
+            .report(id, 1, &[delivery(Outcome::AcceptedByRemote)])
+            .await?;
+    }
+    let before = client.state().await?;
+    let now = crate::delivery::received_at().context("system clock")?;
+    compute.expire_submissions(now + 31 * DAY).await?;
+
+    let page = client
+        .call(
+            "EmailSubmission/changes",
+            json!({"sinceState": before, "maxChanges": 1}),
+        )
+        .await?;
+    assert_eq!(page["oldState"], before);
+    assert_eq!(page["hasMoreChanges"], true);
+    let destroyed = page["destroyed"].as_array().context("destroyed IDs")?;
+    assert_eq!(destroyed.len(), 1);
+    assert!(
+        page["newState"]
+            .as_str()
+            .is_some_and(|state| state != before)
+    );
+
+    let last = client
+        .call(
+            "EmailSubmission/changes",
+            json!({"sinceState": page["newState"], "maxChanges": 1}),
+        )
+        .await?;
+    assert_eq!(last["oldState"], page["newState"]);
+    assert_eq!(last["hasMoreChanges"], false);
+    assert_eq!(last["newState"], client.state().await?);
+    let last_destroyed = last["destroyed"].as_array().context("destroyed IDs")?;
+    assert_eq!(last_destroyed.len(), 1);
+    let mut ids = [
+        destroyed[0].as_str().context("first destroyed ID")?,
+        last_destroyed[0].as_str().context("second destroyed ID")?,
+    ];
+    ids.sort_unstable();
+    let mut expected = [first.as_str(), second.as_str()];
+    expected.sort_unstable();
+    assert_eq!(ids, expected);
+    client.fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn a_jmap_submission_expires_after_its_mail_account_is_removed() -> Result<()> {
+    let Some(client) = Client::new().await? else {
+        return Ok(());
+    };
+    let id = client.submit(&["done@example.net"]).await?;
+    let compute = &client.fixture.compute;
+    let instance = client.fixture.instance;
+    compute.sweep_outbox().await?;
+    assert!(
+        compute
+            .databases
+            .remove_mail_account(instance, &ADDRESS.parse()?)
+            .await?
+    );
+    client
+        .report(&id, 1, &[delivery(Outcome::AcceptedByRemote)])
+        .await?;
+    let submission = SubmissionId::from(id.parse::<uuid::Uuid>()?);
+    assert!(
+        compute
+            .databases
+            .submission_status(instance, submission)
+            .await?
+            .is_some()
+    );
+    let now = crate::delivery::received_at().context("system clock")?;
+    compute.expire_submissions(now + 31 * DAY).await?;
+    assert!(
+        compute
+            .databases
+            .submission_status(instance, submission)
+            .await?
+            .is_none()
+    );
+    client.fixture.cleanup().await
+}

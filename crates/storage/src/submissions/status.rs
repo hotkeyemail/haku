@@ -10,7 +10,7 @@ use sqlx::{Connection, SqliteConnection, types::Json};
 
 use super::jmap::log_submission_change;
 use crate::{
-    InstanceDatabases, InstanceId, NewMessage, RecordSubmissionError, StoredMessage,
+    InstanceDatabases, InstanceId, NewMessage, RecordSubmissionError,
     delivery::{insert_into_inbox, read_snapshot},
 };
 
@@ -77,6 +77,15 @@ pub struct StatusChange<'a> {
     pub notices: &'a [(u32, NewMessage)],
 }
 
+/// What an applied Submission status changed for clients.
+#[derive(Clone, Copy, Debug)]
+pub struct AppliedSubmissionStatus {
+    /// Failure notices stored in the submitting Mail Account.
+    pub notice_count: usize,
+    /// Whether a client-visible Submission change or a failure notice was recorded.
+    pub changed: bool,
+}
+
 impl InstanceDatabases {
     /// Reads a Submission for applying its status. Returns `None` when the Instance
     /// has no such Submission.
@@ -133,8 +142,8 @@ impl InstanceDatabases {
     /// Applies a newer status and stores its notices, in one write. A difference a JMAP client
     /// can see is recorded as a change to the `EmailSubmission`.
     ///
-    /// Returns the stored notices, or `None` when the version is not newer than the applied one
-    /// or the Submission is gone, which leaves everything as it was.
+    /// Returns the client-visible effects of the write. When the version is stale or the
+    /// Submission is gone, returns `None` and leaves everything as it was.
     ///
     /// # Errors
     ///
@@ -144,7 +153,7 @@ impl InstanceDatabases {
         instance_id: InstanceId,
         submission_id: SubmissionId,
         change: &StatusChange<'_>,
-    ) -> Result<Option<Vec<StoredMessage>>, RecordSubmissionError> {
+    ) -> Result<Option<AppliedSubmissionStatus>, RecordSubmissionError> {
         let mut connection = self.open_database(instance_id, false).await?;
         let id = submission_id.to_string();
         let version = i64::try_from(change.version).unwrap_or(i64::MAX);
@@ -174,23 +183,23 @@ impl InstanceDatabases {
             .execute(&mut *tx)
             .await?;
         }
-        let mut stored = Vec::new();
+        let mut notice_count = 0;
         if let Some(mail_account) = mail_account {
             for (position, notice) in change.notices {
-                if let Some(message) =
-                    store_notice(&mut tx, &mail_account, &id, *position, notice).await?
-                {
-                    stored.push(message);
-                }
+                notice_count += usize::from(
+                    store_notice(&mut tx, &mail_account, &id, *position, notice).await?,
+                );
             }
         }
         let after = deliveries(&mut tx, &id).await?;
-        if visible(&before) != visible(&after) {
-            log_submission_change(&mut tx, &id, "updated").await?;
-        }
+        let changed = visible(&before) != visible(&after)
+            && log_submission_change(&mut tx, &id, "updated").await?;
         finish(&mut tx, &id, &after, version, change.applied_at).await?;
         tx.commit().await.map_err(RecordSubmissionError::Commit)?;
-        Ok(Some(stored))
+        Ok(Some(AppliedSubmissionStatus {
+            notice_count,
+            changed: changed || notice_count > 0,
+        }))
     }
 }
 
@@ -201,7 +210,7 @@ async fn store_notice(
     submission_id: &str,
     position: u32,
     notice: &NewMessage,
-) -> Result<Option<StoredMessage>, sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
     let first = sqlx::query(
         "UPDATE submission_recipients SET notice_email_id = ?
          WHERE submission_id = ? AND position = ? AND notice_email_id IS NULL",
@@ -214,15 +223,15 @@ async fn store_notice(
     .rows_affected()
         == 1;
     if !first {
-        return Ok(None);
+        return Ok(false);
     }
     let Some(snapshot) = read_snapshot(tx, mail_account, notice).await? else {
         return Err(sqlx::Error::RowNotFound);
     };
-    insert_into_inbox(tx, &snapshot, notice)
+    let _stored = insert_into_inbox(tx, &snapshot, notice)
         .await?
-        .ok_or(sqlx::Error::RowNotFound)
-        .map(Some)
+        .ok_or(sqlx::Error::RowNotFound)?;
+    Ok(true)
 }
 
 /// The statuses of a Submission's recipients, in envelope order.

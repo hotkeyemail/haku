@@ -169,21 +169,23 @@ def check_status(session, call, account, identity, mailbox, accepted_id, accepte
 
     bad, lost = "status-bad@status.test", "status-lost@status.test"
     script = Path(os.environ["HAKU_SMTP_FIXTURES"]) / "starttls.json"
-    script.write_text(json.dumps({
-        "recipient_sequences": {
-            bad: ["550 5.1.1 No such user"],
-            lost: ["250 2.1.5 Recipient accepted", "451 4.2.1 Later", "451 4.2.1 Later",
-                   "550 5.1.1 No such user"],
-        },
-        "drop_after_data_once": [lost],
-    }), encoding="utf-8")
-    wait_for(send(bad), bad, "no", "550 5.1.1 No such user")
-    submission = send(lost)
-    # The reply was lost, so the recipient stays queued while Haku retries.
-    seen = wait_for(submission, lost, "queued", "451 4.2.1 Later")
-    seen += wait_for(submission, lost, "unknown", "550 5.1.1 No such user")
-    assert all(delivered != "no" for delivered, _ in seen), seen
-    script.unlink()
+    try:
+        script.write_text(json.dumps({
+            "recipient_sequences": {
+                bad: ["550 5.1.1 No such user"],
+                lost: ["250 2.1.5 Recipient accepted", "451 4.2.1 Later", "451 4.2.1 Later",
+                       "550 5.1.1 No such user"],
+            },
+            "drop_after_data_once": [lost],
+        }), encoding="utf-8")
+        wait_for(send(bad), bad, "no", "550 5.1.1 No such user")
+        submission = send(lost)
+        # The reply was lost, so the recipient stays queued while Haku retries.
+        seen = wait_for(submission, lost, "queued", "451 4.2.1 Later")
+        seen += wait_for(submission, lost, "unknown", "550 5.1.1 No such user")
+        assert all(delivered != "no" for delivered, _ in seen), seen
+    finally:
+        script.unlink(missing_ok=True)
     print("Compose reported deliveryStatus after acceptance, a rejection and a lost reply")
 
 

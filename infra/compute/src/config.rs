@@ -20,7 +20,13 @@ const DEFAULT_DKIM_TRANSIT_MARGIN_DAYS: u32 = 7;
 /// `HAKU_SUBMISSION_RETENTION_DAYS`.
 const DEFAULT_SUBMISSION_RETENTION_DAYS: u32 = 30;
 
+/// Seconds in a configured day.
 pub(crate) const SECONDS_PER_DAY: i64 = 86_400;
+
+/// Default Submission retention in seconds, as used in Compute test fixtures.
+#[cfg(test)]
+pub(crate) const DEFAULT_SUBMISSION_RETENTION: u64 =
+    DEFAULT_SUBMISSION_RETENTION_DAYS as u64 * SECONDS_PER_DAY.unsigned_abs();
 
 /// Compute's deployment settings.
 pub(crate) struct Config {
@@ -33,7 +39,7 @@ pub(crate) struct Config {
     pub(crate) max_message_size: u64,
     pub(crate) sending_limits: SendingLimits,
     /// Seconds a Submission's record is kept after Compute applies its terminal status.
-    pub(crate) submission_retention: i64,
+    pub(crate) submission_retention: u64,
     pub(crate) key_encryption_key: Option<KeyEncryptionKey>,
     pub(crate) dns_server: Option<SocketAddr>,
     /// Days since Submission acceptance during which Worker can start delivery.
@@ -178,14 +184,14 @@ fn sending_retention(
 }
 
 /// How long a finished Submission's record is kept, in seconds.
-fn submission_retention(days_setting: Option<String>) -> Result<i64> {
+fn submission_retention(days_setting: Option<String>) -> Result<u64> {
     let days = days(
         "HAKU_SUBMISSION_RETENTION_DAYS",
         days_setting,
         DEFAULT_SUBMISSION_RETENTION_DAYS,
         u32::MAX,
     )?;
-    Ok(i64::from(days) * SECONDS_PER_DAY)
+    Ok(u64::from(days) * SECONDS_PER_DAY.unsigned_abs())
 }
 
 /// Reads an optional whole number of days from 1 to `limit`.
@@ -331,10 +337,12 @@ mod tests {
 
     #[test]
     fn finished_submissions_are_kept_for_30_days_unless_set_otherwise() -> anyhow::Result<()> {
-        assert_eq!(submission_retention(None)?, 30 * DAY);
-        assert_eq!(submission_retention(Some("2".to_owned()))?, 2 * DAY);
-        // No history shorter than the quota window can be configured.
-        for invalid in ["0", "-1", "1.5", "30d"] {
+        assert_eq!(submission_retention(None)?, 30 * DAY.unsigned_abs());
+        assert_eq!(
+            submission_retention(Some("1".to_owned()))?,
+            DAY.unsigned_abs()
+        );
+        for invalid in ["0", "-1", "1.5", "30d", "4294967296"] {
             assert!(
                 submission_retention(Some(invalid.to_owned())).is_err_and(|error| error
                     .to_string()

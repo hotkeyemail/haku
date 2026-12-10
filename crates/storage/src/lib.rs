@@ -45,8 +45,8 @@ pub use read::{
 };
 
 pub use submissions::{
-    ExpiredSubmissions, NewSubmission, RecordSubmissionError, SendingLimits, StatusChange,
-    SubmissionQuota, SubmissionRecipient, SubmissionStatus,
+    AppliedSubmissionStatus, ExpiredSubmissions, NewSubmission, RecordSubmissionError,
+    SendingLimits, StatusChange, SubmissionQuota, SubmissionRecipient, SubmissionStatus,
     jmap::{
         JmapSubmissionCommit, JmapSubmissionRow, NewJmapSubmission, SubmissionGuard,
         SubmissionSource,
@@ -109,6 +109,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_submissions.sql"),
     include_str!("../migrations/0010_jmap_submissions.sql"),
     include_str!("../migrations/0011_submission_status.sql"),
+    include_str!("../migrations/0012_submission_expiry.sql"),
 ];
 
 /// How long a write waits for another writer on the same instance file.

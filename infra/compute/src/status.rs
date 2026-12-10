@@ -84,16 +84,17 @@ impl Compute {
             .map_err(|cause| {
                 internal_error_caused_by("cannot apply a Submission's status", cause)
             })?;
-        if let Some(stored) = applied {
-            // The status, a notice or both may be new to the sender's clients.
-            crate::changes::publish(&self.registry, instance_id).await;
+        if let Some(applied) = applied {
+            if applied.changed {
+                crate::changes::publish(&self.registry, instance_id).await;
+            }
             tracing::info!(
                 event = "submission.status_applied",
                 %instance_id,
                 submission_id = %update.submission_id,
                 job_id = %update.submission_id,
                 version = update.version,
-                notice_count = stored.len(),
+                notice_count = applied.notice_count,
                 "applied the Submission status"
             );
         }
@@ -467,6 +468,79 @@ mod tests {
             Ok(StatusCode::NO_CONTENT)
         );
         assert_eq!(fixture.inbox().await?.len(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_accepted_smtp_submission_does_not_change_the_mail_account_state() -> Result<()> {
+        let fixture = Fixture::new(&["ok@remote.test"]).await?;
+        let mut sqlite = fixture.sqlite().await?;
+        let counter = "SELECT change_counter FROM mail_accounts";
+        let before: i64 = sqlx::query_scalar(counter).fetch_one(&mut sqlite).await?;
+        assert_eq!(
+            fixture.send(1, &[Outcome::AcceptedByRemote]).await,
+            Ok(StatusCode::NO_CONTENT)
+        );
+        assert_eq!(
+            fixture.stored_outcomes().await?,
+            [Some(Outcome::AcceptedByRemote)]
+        );
+        let after: i64 = sqlx::query_scalar(counter).fetch_one(&mut sqlite).await?;
+        assert_eq!(after, before);
+        assert_eq!(fixture.inbox().await?, [] as [String; 0]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn expiry_between_reading_and_applying_status_prevents_resurrection() -> Result<()> {
+        let fixture = Fixture::new(&["bad@remote.test"]).await?;
+        let compute = &fixture.compute;
+        let instance = instance();
+        let id = fixture.submission;
+        assert_eq!(
+            fixture.send(1, &[Outcome::AcceptedByRemote]).await,
+            Ok(StatusCode::NO_CONTENT)
+        );
+        sqlx::query("DELETE FROM outbox")
+            .execute(&mut fixture.sqlite().await?)
+            .await?;
+
+        let snapshot = compute
+            .databases
+            .submission_status(instance, id)
+            .await?
+            .context("Submission before expiry")?;
+        let now = received_at().context("system clock")?;
+        let recipients = [(0, delivery(Outcome::ConfirmedFailed))];
+        let notices = compute
+            .write_notices(instance, id, &snapshot, &recipients, now)
+            .await
+            .map_err(|status| anyhow::anyhow!("{status}"))?;
+        assert_eq!(notices.len(), 1);
+        compute
+            .expire_submissions(now + 31 * crate::config::SECONDS_PER_DAY)
+            .await?;
+        let change = StatusChange {
+            version: snapshot.version + 1,
+            applied_at: now,
+            recipients: &recipients,
+            notices: &notices,
+        };
+        assert!(
+            compute
+                .databases
+                .apply_submission_status(instance, id, &change)
+                .await?
+                .is_none()
+        );
+        assert!(
+            compute
+                .databases
+                .submission_status(instance, id)
+                .await?
+                .is_none()
+        );
+        assert_eq!(fixture.inbox().await?, [] as [String; 0]);
         Ok(())
     }
 

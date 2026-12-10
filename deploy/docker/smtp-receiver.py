@@ -22,7 +22,10 @@ ATTEMPTS = itertools.count()
 
 async def receive(reader, writer, *, mode, tls):
     options_file = FIXTURES / f"{mode}.json"
-    options = json.loads(options_file.read_text()) if options_file.exists() else {}
+    try:
+        options = json.loads(options_file.read_text())
+    except FileNotFoundError:
+        options = {}
     encrypted = mode == "implicit"
     authenticated = False
     sender = False

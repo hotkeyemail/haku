@@ -11,7 +11,7 @@ mod expiry;
 mod status;
 
 pub use expiry::ExpiredSubmissions;
-pub use status::{StatusChange, SubmissionRecipient, SubmissionStatus};
+pub use status::{AppliedSubmissionStatus, StatusChange, SubmissionRecipient, SubmissionStatus};
 
 /// Length of the rolling recipient quota window, in seconds.
 const QUOTA_WINDOW: i64 = 24 * 60 * 60;

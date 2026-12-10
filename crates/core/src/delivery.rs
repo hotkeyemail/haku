@@ -156,6 +156,7 @@ impl RecipientDelivery {
         for part in [&self.enhanced_status, &self.smtp_reply_summary]
             .into_iter()
             .flatten()
+            .filter(|part| !part.is_empty())
         {
             reply.push(' ');
             reply.push_str(part);
@@ -212,6 +213,14 @@ mod tests {
             "451 Later"
         );
         assert_eq!(reply(Some(535), None, None).smtp_reply(), "535");
+        assert_eq!(
+            reply(Some(550), Some(""), Some("No such user")).smtp_reply(),
+            "550 No such user"
+        );
+        assert_eq!(
+            reply(Some(535), Some("5.7.8"), Some("")).smtp_reply(),
+            "535 5.7.8"
+        );
         // Haku's own diagnostics are not SMTP replies.
         assert_eq!(
             reply(None, None, Some("Server SIZE limit is 1 octets")).smtp_reply(),

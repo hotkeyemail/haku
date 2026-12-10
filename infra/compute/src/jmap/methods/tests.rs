@@ -256,6 +256,21 @@ async fn calls_outside_the_account_or_capabilities_fail_alone() -> Result<()> {
 }
 
 #[tokio::test]
+async fn submission_changes_requires_the_submission_capability() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    let responses = fixture
+        .request(json!([["EmailSubmission/changes", {
+            "accountId": fixture.account(), "sinceState": "0"
+        }, "c"]]))
+        .await?;
+    assert_eq!(
+        responses,
+        [json!(["error", {"type": "unknownMethod"}, "c"])]
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn email_get_reports_unknown_ids_as_not_found() -> Result<()> {
     let fixture = Fixture::new().await?;
     fixture.deliver(1, "Only", 100).await?;

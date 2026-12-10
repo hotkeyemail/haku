@@ -1207,7 +1207,7 @@ impl Fixture {
             test_message_storage: MessageStorage::new(directory.path().join("test-sends")),
             max_message_size: haku_contract::DEFAULT_MAX_MESSAGE_SIZE,
             sending_limits,
-            submission_retention: 30 * crate::config::SECONDS_PER_DAY,
+            submission_retention: crate::config::DEFAULT_SUBMISSION_RETENTION,
             outbox: crate::outbox::OutboxPublisher::default(),
             stand_in_password_hash: String::new(),
             authenticator: haku_auth::Authenticator::with_name_servers(&[])?,

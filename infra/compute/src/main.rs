@@ -64,7 +64,7 @@ struct Compute {
     max_message_size: u64,
     sending_limits: haku_storage::SendingLimits,
     /// Seconds a Submission's record is kept after Compute applies its terminal status.
-    submission_retention: i64,
+    submission_retention: u64,
     outbox: outbox::OutboxPublisher,
     /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
     stand_in_password_hash: String,

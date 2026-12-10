@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
-use haku_storage::{ExpiredSubmissions, InstanceId, RecordSubmissionError};
+use haku_storage::{InstanceId, RecordSubmissionError};
 use tokio::time::MissedTickBehavior;
 
 use crate::{Compute, delivery::received_at};
@@ -41,42 +41,40 @@ impl Compute {
             .await
             .context("cannot list the Instance Databases")?;
         for instance_id in instances {
-            self.expire_instance_submissions(instance_id, now).await;
+            if let Err(error) = self.expire_instance_submissions(instance_id, now).await {
+                tracing::warn!(
+                    event = "submission.expiry_failed",
+                    %instance_id,
+                    error = %error,
+                    "could not expire the Instance's Submissions"
+                );
+            }
         }
         Ok(())
     }
 
-    async fn expire_instance_submissions(&self, instance_id: InstanceId, now: i64) {
-        match self
-            .databases
-            .expire_submissions(instance_id, now, self.submission_retention)
-            .await
-        {
-            Ok(expired) => self.report_expired(instance_id, expired).await,
-            Err(error) => report_failure(instance_id, &error),
-        }
-    }
-
-    async fn report_expired(&self, instance_id: InstanceId, expired: ExpiredSubmissions) {
-        if expired.changed {
-            crate::changes::publish(&self.registry, instance_id).await;
-        }
-        if expired.removed > 0 {
+    async fn expire_instance_submissions(
+        &self,
+        instance_id: InstanceId,
+        now: i64,
+    ) -> Result<(), RecordSubmissionError> {
+        loop {
+            let expired = self
+                .databases
+                .expire_submissions(instance_id, now, self.submission_retention)
+                .await?;
+            if expired.removed == 0 {
+                return Ok(());
+            }
             tracing::info!(
                 event = "submission.expired",
                 %instance_id,
                 submission_count = expired.removed,
                 "removed expired Submissions"
             );
+            if expired.changed {
+                crate::changes::publish(&self.registry, instance_id).await;
+            }
         }
     }
-}
-
-fn report_failure(instance_id: InstanceId, error: &RecordSubmissionError) {
-    tracing::warn!(
-        event = "submission.expiry_failed",
-        %instance_id,
-        error = %error,
-        "could not expire the Instance's Submissions"
-    );
 }
