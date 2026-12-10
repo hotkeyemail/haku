@@ -22,6 +22,49 @@ const NOW: i64 = 1_798_000_000;
 const MESSAGE: &[u8] = b"From: mail@example.test\r\nBcc: blind@external.test\r\n\r\nsynthetic\xff";
 
 #[tokio::test]
+async fn smtp_rejection_logs_use_stable_snake_case_reasons() -> Result<()> {
+    use tracing::instrument::WithSubscriber as _;
+
+    let (directory, compute) = crate::delivery::tests::test_compute(1).await?;
+    let log_file = directory.path().join("submission.log");
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .flatten_event(true)
+        .with_writer(std::fs::File::create(&log_file)?)
+        .finish();
+
+    let mut headers = HeaderMap::new();
+    let submission = SmtpSubmission {
+        submission_id: Uuid::from_u128(1).into(),
+        mail_account: haku_contract::MailAccountAccess {
+            instance_id: Uuid::from_u128(2).to_string(),
+            mail_account_id: Uuid::from_u128(3).simple().to_string(),
+        },
+        sender: ADDRESS.to_owned(),
+        recipients: vec!["recipient@external.test".parse()?],
+        client_ip: "192.0.2.1".parse()?,
+        helo: "client.example.test".to_owned(),
+        received_by: "mx.example.test".to_owned(),
+    };
+    headers.insert(
+        SUBMISSION_ENVELOPE_HEADER,
+        serde_json::to_string(&submission)?.parse()?,
+    );
+    let Json(outcome) = submit_smtp(State(compute), headers, Body::from(MESSAGE))
+        .with_subscriber(subscriber)
+        .await
+        .map_err(|status| anyhow::anyhow!("Submission handler returned {status}"))?;
+    assert_eq!(
+        outcome,
+        SubmissionOutcome::Rejected(SubmissionRejection::TooLarge)
+    );
+    let event: serde_json::Value = serde_json::from_slice(&std::fs::read(log_file)?)?;
+    assert_eq!(event["event"], "submission.rejected");
+    assert_eq!(event["reason"], "too_large");
+    Ok(())
+}
+
+#[tokio::test]
 async fn readiness_and_message_durability_precede_acceptance() -> Result<()> {
     let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
         return Ok(());

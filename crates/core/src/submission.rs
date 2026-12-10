@@ -75,6 +75,29 @@ pub enum SubmissionRejection {
     Unavailable,
 }
 
+impl SubmissionRejection {
+    /// Returns the stable reason code for diagnostic logs.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidAddress => "invalid_address",
+            Self::ForbiddenMailFrom => "forbidden_mail_from",
+            Self::ForbiddenFrom => "forbidden_from",
+            Self::NoRecipients => "no_recipients",
+            Self::TooManyRecipients => "too_many_recipients",
+            Self::TooLarge => "too_large",
+            Self::RateLimit => "rate_limit",
+            Self::NoActivation => "no_activation",
+            Self::NotVerified => "not_verified",
+            Self::MissingConnection => "missing_connection",
+            Self::SettingsMismatch => "settings_mismatch",
+            Self::SecretMismatch => "secret_mismatch",
+            Self::DkimUnavailable => "dkim_unavailable",
+            Self::Unavailable => "unavailable",
+        }
+    }
+}
+
 /// The durable outcome of a Submission request.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

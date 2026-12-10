@@ -63,7 +63,11 @@ pub(crate) async fn submit_smtp(
                 tracing::info!(event = "submission.accepted", "accepted Submission");
             }
             SubmissionOutcome::Rejected(reason) => {
-                tracing::info!(event = "submission.rejected", ?reason, "refused Submission");
+                tracing::info!(
+                    event = "submission.rejected",
+                    reason = reason.as_str(),
+                    "refused Submission"
+                );
             }
             SubmissionOutcome::Unknown => {
                 tracing::warn!(

@@ -154,7 +154,7 @@ impl SubmissionUpload {
             instance_id = %mail_account.instance_id,
             mail_account_id = %mail_account.mail_account_id,
             submission_id = %self.submission_id,
-            reason = "too_large",
+            reason = SubmissionRejection::TooLarge.as_str(),
             "Submission exceeded the size limit"
         );
     }
