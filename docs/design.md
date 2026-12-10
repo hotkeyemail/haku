@@ -4,6 +4,8 @@ How Haku's interfaces look and read. The console comes first; the tokens are mea
 
 ## Feel
 
+The visuals are on the [Overview](../apps/www/src/content/design/overview.mdx), [Brand](../apps/www/src/content/design/brand.mdx) and [Glow](../apps/www/src/content/design/glow.mdx) pages in `apps/www` (`/design`).
+
 Technical, between Render and PlanetScale, closest to OpenStatus. Unkey is the reference for backgrounds.
 
 - Monochrome with cool greys. No accent colour: colour only carries meaning (success, warning, error, info).
@@ -14,6 +16,8 @@ Technical, between Render and PlanetScale, closest to OpenStatus. Unkey is the r
 - Glow is rare: status dots, a faintly lit panel edge, and the hover of a primary button.
 
 ## Words
+
+The visuals are on the [Words page](../apps/www/src/content/design/words.mdx) (`/design/words`).
 
 - Sentence case, no exclamation marks.
 - Use [GLOSSARY.md](../GLOSSARY.md) terms.
@@ -46,6 +50,8 @@ Every value comes from the theme in `src/styles/globals.css`. Nothing is written
 
 ### Colour
 
+Every token is shown in both themes on the [Colors page](../apps/www/src/content/design/colors.mdx) (`/design/colors`).
+
 Both themes define the same names, so use the token and never a palette colour. Dark is the main theme.
 
 | Token | Meaning |
@@ -63,17 +69,25 @@ Both themes define the same names, so use the token and never a palette colour. 
 
 ### Radius and shadow
 
+The rare glow is shown on the [Glow page](../apps/www/src/content/design/glow.mdx) (`/design/glow`).
+
 Corners are square: `--radius` is `0` and the theme has no `rounded-*` utilities. There are no shadows; separate things with a border. The only glow is the rare one named in [Feel](#feel), and it comes from utilities (`status-glow`, `lit-edge`, `glow-hover`), never from `shadow-*`.
 
 ### Type
+
+The sizes and tones are shown on the [Typography page](../apps/www/src/content/design/typography.mdx) (`/design/typography`), and icons on the [Icons page](../apps/www/src/content/design/icons.mdx) (`/design/icons`).
 
 CommitMono is the only typeface. There are five text sizes: `xs`, `sm`, `base`, `lg` and `2xl`. `Text` writes them; no other file does. A component sets its text through `textVariants` (`size`, `tone`). Only a library component may set a colour outside `Text`: one that changes with state (`hover:fg-foreground`, `data-active:fg-foreground`) or reaches a child (`[&>svg]:fg-foreground`) uses `fg-<colour token>`, a utility that sets `color` and nothing else, and takes an opacity like any colour (`fg-muted-foreground/60`). The lint rejects `fg-*` outside `packages/ui/src/components`. An app colours text with `<Text tone>`, and colours an icon by placing it inside a `Text` (`<Text render={<span />} tone="muted"><Icon /></Text>`), since icons draw in `currentColor`. A state colour an app needs for one of its own screens is a named utility in that app's stylesheet, like the playground's `nav-link`.
 
 ### Spacing
 
+The steps are shown on the [Density and spacing page](../apps/www/src/content/design/spacing.mdx) (`/design/spacing`).
+
 Padding, margin, gap, space and inset use these steps and no others: 0, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 10, 12 and 16. Spacing stays numeric (`p-4`, not `p-md`).
 
 ### Sizing
+
+The root size and the sizing step are on the [Density and spacing page](../apps/www/src/content/design/spacing.mdx) (`/design/spacing`).
 
 Width, height, `size` and max and min sizes take any whole step (`w-72`, `size-5`), a fraction such as `w-1/2`, `full`, or `px` for a 1px hairline. Never a fractional step (`size-3.5`, `h-2.5`) and never an arbitrary value such as `w-[13px]`. The lint covers the `svg-<n>` utility too. A value that recurs becomes a named utility in `globals.css` (`w-ch`, `bg-skeleton`), and so does a selector Tailwind cannot name, such as the markup of Recharts or cmdk (`chart-frame`, `command-group`). A value set by an outside constraint, or a 1px hairline, may be written with a lint suppression that gives the reason.
 
