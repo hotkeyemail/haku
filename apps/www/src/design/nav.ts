@@ -16,7 +16,16 @@ export interface DesignNavGroup {
 export const designNav: DesignNavGroup[] = [
   {
     title: "Foundations",
-    items: [{ title: "Overview", to: "/design" }],
+    items: [
+      { title: "Brand", to: "/design/brand" },
+      { title: "Overview", to: "/design" },
+      { title: "Colors", to: "/design/colors" },
+      { title: "Typography", to: "/design/typography" },
+      { title: "Icons", to: "/design/icons" },
+      { title: "Density and spacing", to: "/design/spacing" },
+      { title: "Glow", to: "/design/glow" },
+      { title: "Words", to: "/design/words" },
+    ],
   },
   {
     title: "Components",
