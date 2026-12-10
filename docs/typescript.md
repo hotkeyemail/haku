@@ -143,7 +143,7 @@ These rules apply to every Haku interface: the console, the marketing site and a
 <iframe className="w-[640px]" />
 ```
 
-Enforced by: oxlint (`better-tailwindcss/no-unknown-classes`, `better-tailwindcss/no-restricted-classes`, `jsx-a11y`), run over `src` and the tests of `packages/ui`, the type check for `level`, and review.
+Enforced by: oxlint (`better-tailwindcss/no-unknown-classes`, `better-tailwindcss/no-restricted-classes`, `jsx-a11y`), run over `packages/ui` (its `src` and tests) and `apps/www` (its `src`, `test` and configuration), the type check for `level`, and review.
 
 ---
 
