@@ -17,5 +17,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],
+    // The colors page reads the theme's values from its stylesheet, which tests would otherwise stub.
+    css: { include: [/globals\.css/] },
   },
 });

@@ -3,10 +3,11 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { colorTokens } from "../src/design/color-tokens";
+import { colorGroups } from "../src/design/color-tokens";
 import { designNav } from "../src/design/nav";
+import { themeColorNames } from "../src/design/theme-values";
 import { getRouter } from "../src/router";
 
 afterEach(cleanup);
@@ -239,18 +240,48 @@ describe("brand page", () => {
   });
 });
 
+/** The swatch of one token on the colors page. */
+function tokenCard(name: string) {
+  const card = document.querySelector<HTMLElement>(`[data-token="${name}"]`);
+  if (card === null) throw new Error(`no swatch for ${name}`);
+  return card;
+}
+
 describe("colors page", () => {
-  it("shows every colour token in dark and light, with its meaning", async () => {
+  it("shows every colour of the theme once, under its role, with its meaning", async () => {
     await renderAt("/design/colors");
-    const table = screen.getByRole("table", { name: "Colour tokens" });
-    expect(within(table).getByRole("columnheader", { name: "Dark" })).toBeTruthy();
-    expect(within(table).getByRole("columnheader", { name: "Light (provisional)" })).toBeTruthy();
-    expect(within(table).getAllByRole("rowheader")).toHaveLength(colorTokens.length);
-    for (const token of colorTokens) {
-      const row = within(table).getByRole("rowheader", { name: token.name }).closest("tr");
-      expect(row?.textContent).toContain(token.meaning);
-      expect(row?.querySelectorAll("td")).toHaveLength(3);
+    const shown = Array.from(document.querySelectorAll("[data-token]"), (card) =>
+      card.getAttribute("data-token"),
+    );
+    const byName = (a: string | null, b: string | null) => String(a).localeCompare(String(b));
+    expect([...shown].sort(byName)).toEqual([...themeColorNames].sort(byName));
+    for (const group of colorGroups) {
+      const section = within(screen.getByRole("region", { name: group.title }));
+      for (const token of group.tokens) {
+        expect(section.getByText(token.name)).toBeTruthy();
+        expect(tokenCard(token.name).textContent).toContain(token.meaning);
+      }
     }
+  });
+
+  it("gives each token its value in both themes, as the stylesheet sets it", async () => {
+    await renderAt("/design/colors");
+    const values = (name: string) =>
+      Array.from(tokenCard(name).querySelectorAll("dd"), (value) => value.textContent);
+    // Dark then light. `dither-ink` follows `--primary`, and `dither-blue` has its own variable.
+    expect(values("background")).toEqual(["#09090b", "#fafafa"]);
+    expect(values("dither-ink")).toEqual(["#ececf1", "#0e0e11"]);
+    expect(values("dither-blue")).toEqual(["oklch(0.72 0.14 240)", "oklch(0.56 0.18 248)"]);
+    for (const name of themeColorNames) expect(values(name)).not.toContain("");
+  });
+
+  it("copies the CSS variable of a swatch", async () => {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await renderAt("/design/colors");
+    fireEvent.click(screen.getByRole("button", { name: "Copy var(--dither-color-blue)" }));
+    expect(writeText).toHaveBeenCalledWith("var(--dither-color-blue)");
+    await waitFor(() => expect(tokenCard("dither-blue").textContent).toContain("Copied"));
   });
 
   it("labels light mode as provisional and links to #166", async () => {
