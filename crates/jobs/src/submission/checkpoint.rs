@@ -31,7 +31,7 @@ pub(super) struct DeliveryState {
     pub(super) progress: Vec<Option<RecipientProgress>>,
     /// Attempts that left recipients to retry, which sets the backoff.
     #[serde(default)]
-    failed_attempts: u32,
+    pub(super) failed_attempts: u32,
     /// Counts the changes to `progress`, so Compute can apply them in order.
     #[serde(default)]
     pub(super) status_version: u64,
@@ -52,7 +52,7 @@ impl DeliveryState {
             .collect()
     }
 
-    fn expire(&mut self) {
+    pub(super) fn expire(&mut self) {
         for position in self.eligible() {
             let expired = RecipientProgress::expired(self.progress[position].as_ref());
             self.progress[position] = Some(expired);
@@ -285,8 +285,15 @@ impl DeliveryQueue<'_> {
                 .retry_delay(&self.policy, state.failed_attempts)
                 .min(remaining);
             Checkpointed::Scheduled(
-                self.schedule(&mut tx, claim, state, update, now, delay)
-                    .await?,
+                self.schedule(
+                    &mut tx,
+                    (claim.job_id, Some(claim.attempt_id)),
+                    state,
+                    update,
+                    now,
+                    delay,
+                )
+                .await?,
             )
         };
         tx.commit().await?;
@@ -374,10 +381,10 @@ impl DeliveryQueue<'_> {
         .await
     }
 
-    async fn schedule(
+    pub(super) async fn schedule(
         &self,
         tx: &mut Transaction<'_, Postgres>,
-        claim: &DeliveryClaim,
+        (job_id, attempt_id): (Uuid, Option<Uuid>),
         state: DeliveryState,
         update: Option<Json<[PendingUpdate; 1]>>,
         now: i64,
@@ -386,7 +393,8 @@ impl DeliveryQueue<'_> {
         let eligible_recipients = state.eligible().len();
         let due = now.saturating_add(i64::try_from(delay.as_micros()).unwrap_or(i64::MAX));
         let (next_retry_at, expires_at, queue_age_ms): (String, String, i64) = sqlx::query_as(
-            "UPDATE jobs SET checkpointed_attempt_id = $2, possible_handoff = NULL,
+            "UPDATE jobs SET checkpointed_attempt_id = coalesce($2, checkpointed_attempt_id),
+                 possible_handoff = NULL,
                  claimed_by = NULL, claim_expires_at = NULL, recipients = $3,
                  pending_compute_updates = coalesce($7, pending_compute_updates),
                  due_at = 'epoch'::timestamptz + $4::bigint * interval '1 microsecond'
@@ -398,8 +406,8 @@ impl DeliveryQueue<'_> {
                        GREATEST(0, (extract(epoch FROM 'epoch'::timestamptz
                            + $6::bigint * interval '1 microsecond' - created_at) * 1000)::bigint)",
         )
-        .bind(claim.job_id)
-        .bind(claim.attempt_id)
+        .bind(job_id)
+        .bind(attempt_id)
         .bind(Json(state))
         .bind(due)
         .bind(self.policy.window.as_secs_f64())
@@ -417,7 +425,7 @@ impl DeliveryQueue<'_> {
     }
 
     /// Releases the Message Object and the addresses, and writes the Job ID tombstone.
-    async fn complete(
+    pub(super) async fn complete(
         &self,
         tx: &mut Transaction<'_, Postgres>,
         job_id: Uuid,
@@ -468,7 +476,7 @@ impl DeliveryQueue<'_> {
 
 /// The record a Job keeps while the Message may be leaving for the recipients it names.
 #[derive(Deserialize)]
-struct PossibleHandoff {
-    attempt_id: Uuid,
-    recipients: Vec<usize>,
+pub(super) struct PossibleHandoff {
+    pub(super) attempt_id: Uuid,
+    pub(super) recipients: Vec<usize>,
 }

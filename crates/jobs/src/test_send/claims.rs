@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::claims::{BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, reserve};
 
-use super::{JobRegistryError, RECOVERY_BATCH, TestClaim, TestQueue};
+use super::{JobRegistryError, RECOVERY_BATCH, RecoveredTest, TestClaim, TestQueue};
 
 impl TestQueue<'_> {
     /// Claims a due Test Send while reserving capacity against the Instance live-claim limit.
@@ -124,39 +124,57 @@ impl TestQueue<'_> {
 
     /// Finishes expired claims as interrupted and expires unclaimed Test Sends left in the queue.
     ///
-    /// Preserves uncertainty when the expired claim left a possible-handoff record.
+    /// Preserves uncertainty when the expired claim left a possible-handoff record. Returns the
+    /// claims taken over, not the Test Sends that expired in the queue.
     ///
     /// # Errors
     ///
     /// Returns a PostgreSQL error if recovery cannot be confirmed.
-    pub async fn recover(&self) -> Result<u64, JobRegistryError> {
-        let recovered = sqlx::query(
+    pub async fn recover(&self) -> Result<Vec<RecoveredTest>, JobRegistryError> {
+        let recovered: Vec<(Uuid, Uuid, Uuid, i64, bool)> = sqlx::query_as(
             "WITH expired AS MATERIALIZED (
-                 SELECT job_id, claimed_by IS NOT NULL AS interrupted,
+                 SELECT job_id, claim_generation, claimed_by IS NOT NULL AS interrupted,
                         possible_handoff IS NOT NULL AS uncertain
                  FROM jobs WHERE test_id IS NOT NULL AND completed_at IS NULL
                    AND (claim_expires_at <= clock_timestamp()
                      OR (claimed_by IS NULL AND expires_at <= clock_timestamp()))
                  ORDER BY due_at LIMIT $1 FOR UPDATE SKIP LOCKED
              ), finished AS (
-                 UPDATE jobs AS j SET completed_at = clock_timestamp(), claim_generation = claim_generation + 1,
+                 UPDATE jobs AS j SET completed_at = clock_timestamp(),
+                     claim_generation = j.claim_generation + 1,
                      claim_expires_at = NULL, claimed_by = NULL, possible_handoff = NULL,
                      envelope_sender = NULL, recipients = '[]'
                  FROM expired AS e WHERE j.job_id = e.job_id
-                 RETURNING j.test_id, e.interrupted, e.uncertain
+                 RETURNING j.job_id, j.test_id, j.instance_id, e.claim_generation, e.interrupted,
+                           e.uncertain
+             ), results AS (
+                 UPDATE test_send_results AS t SET
+                   state = CASE WHEN f.interrupted THEN 'interrupted' ELSE 'failed' END::test_send_state,
+                   failed_stage = CASE WHEN NOT f.interrupted THEN 'queue' END,
+                   failure_reason = CASE WHEN f.interrupted THEN 'claim_lost' ELSE 'queue_expired' END,
+                   delivery_uncertain = f.uncertain, completed_at = clock_timestamp()
+                 FROM finished AS f WHERE t.test_id = f.test_id
              )
-             UPDATE test_send_results AS t SET
-               state = CASE WHEN f.interrupted THEN 'interrupted' ELSE 'failed' END::test_send_state,
-               failed_stage = CASE WHEN NOT f.interrupted THEN 'queue' END,
-               failure_reason = CASE WHEN f.interrupted THEN 'claim_lost' ELSE 'queue_expired' END,
-               delivery_uncertain = f.uncertain, completed_at = clock_timestamp()
-             FROM finished AS f WHERE t.test_id = f.test_id",
+             SELECT job_id, test_id, instance_id, claim_generation, uncertain
+             FROM finished WHERE interrupted",
         )
         .bind(RECOVERY_BATCH)
-        .execute(self.registry)
-        .await?
-        .rows_affected();
-        Ok(recovered)
+        .fetch_all(self.registry)
+        .await?;
+        Ok(recovered
+            .into_iter()
+            .map(
+                |(job_id, test_id, instance_id, claim_generation, delivery_uncertain)| {
+                    RecoveredTest {
+                        job_id,
+                        test_id,
+                        instance_id,
+                        claim_generation,
+                        delivery_uncertain,
+                    }
+                },
+            )
+            .collect())
     }
 
     pub(super) async fn lock_claim(

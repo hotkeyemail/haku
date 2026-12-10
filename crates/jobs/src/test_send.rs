@@ -23,6 +23,21 @@ pub const DEFAULT_INSTANCE_CLAIM_LIMIT: NonZeroU32 =
 /// Limit registry work per pass so recovery cannot monopolize the queue.
 const RECOVERY_BATCH: i64 = 32;
 
+/// A Test Send ended because its claim expired.
+#[derive(Debug)]
+pub struct RecoveredTest {
+    /// Stable Job ID.
+    pub job_id: Uuid,
+    /// Stable Test Send ID.
+    pub test_id: Uuid,
+    /// Owning Instance when the test was queued.
+    pub instance_id: Uuid,
+    /// Generation of the claim that was interrupted.
+    pub claim_generation: i64,
+    /// Whether the interrupted attempt may have delivered the Message.
+    pub delivery_uncertain: bool,
+}
+
 /// A Test Send Job and the generation that owns its attempt.
 pub struct TestClaim {
     /// Stable Job ID.

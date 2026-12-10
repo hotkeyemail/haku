@@ -99,6 +99,10 @@ Submission while delivery is under way and then for 30 days. Set
 change that; Compute does not start with any other value. [Client outcomes](../../docs/architecture.md#client-outcomes)
 describes what is removed.
 
+Delivery interrupted by a Worker stop or crash resumes once its claim expires,
+up to two minutes later. If the provider may already have received the message,
+the retry waits like any other and the recipient may get a second copy.
+
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project

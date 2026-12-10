@@ -2,6 +2,7 @@
 
 mod activation;
 mod catalog;
+mod claim;
 mod config;
 mod external_smtp;
 mod submission;

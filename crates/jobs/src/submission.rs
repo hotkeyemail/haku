@@ -16,10 +16,12 @@ use crate::{
 };
 
 mod checkpoint;
+mod takeover;
 mod updates;
 
 use checkpoint::DeliveryState;
 pub use checkpoint::{AttemptOutcome, Checkpointed, Completion, ExpiredJob, Retry};
+pub use takeover::RecoveredJob;
 
 /// PostgreSQL notification channel for newly queued delivery Jobs.
 pub const QUEUE_CHANNEL: &str = "haku_jobs_queued";
@@ -236,6 +238,50 @@ impl<'a> DeliveryQueue<'a> {
         .await
     }
 
+    /// Extends a live claim, and returns false once it no longer holds the Job.
+    ///
+    /// # Errors
+    ///
+    /// Returns a PostgreSQL error when the renewal cannot be confirmed.
+    pub async fn renew(&self, claim: &DeliveryClaim) -> Result<bool, JobRegistryError> {
+        let mut tx = self.registry.begin().await?;
+        if !self.lock_claim(&mut tx, claim).await? {
+            return Ok(false);
+        }
+        let renewed = sqlx::query(
+            "UPDATE jobs SET claim_expires_at = clock_timestamp() + make_interval(secs => $2)
+             WHERE job_id = $1 AND claim_expires_at > clock_timestamp()",
+        )
+        .bind(claim.job_id)
+        .bind(claim_seconds())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            == 1;
+        tx.commit().await?;
+        Ok(renewed)
+    }
+
+    /// Locks the Job's row while this claim holds it. Whether the claim is still live must be
+    /// read in a later statement, after any wait for the lock.
+    async fn lock_claim(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &DeliveryClaim,
+    ) -> Result<bool, sqlx::Error> {
+        Ok(sqlx::query(
+            "SELECT job_id FROM jobs
+             WHERE job_id = $1 AND claim_generation = $2 AND claimed_by = $3
+               AND completed_at IS NULL FOR UPDATE",
+        )
+        .bind(claim.job_id)
+        .bind(claim.generation)
+        .bind(self.worker)
+        .fetch_optional(&mut **tx)
+        .await?
+        .is_some())
+    }
+
     /// Checks the current route before starting a delivery batch.
     ///
     /// # Errors
@@ -271,23 +317,16 @@ impl<'a> DeliveryQueue<'a> {
             return Ok(false);
         };
         let mut tx = self.registry.begin().await?;
-        let row = sqlx::query(
-            "SELECT job_id FROM jobs
-             WHERE job_id = $1 AND claim_generation = $2 AND claimed_by = $3
-               AND completed_at IS NULL AND possible_handoff IS NULL FOR UPDATE",
-        )
-        .bind(claim.job_id)
-        .bind(claim.generation)
-        .bind(self.worker)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if row.is_none() || !owns_domain(&mut tx, &claim.domain, claim.instance_id).await? {
+        if !self.lock_claim(&mut tx, claim).await?
+            || !owns_domain(&mut tx, &claim.domain, claim.instance_id).await?
+        {
             return Ok(false);
         }
         let recorded = sqlx::query(
             "UPDATE jobs SET possible_handoff = jsonb_build_object(
                  'attempt_id', $2::uuid, 'recipients', $3::jsonb)
-             WHERE job_id = $1 AND claim_expires_at > clock_timestamp()",
+             WHERE job_id = $1 AND claim_expires_at > clock_timestamp()
+               AND possible_handoff IS NULL",
         )
         .bind(claim.job_id)
         .bind(claim.attempt_id)

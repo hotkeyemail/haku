@@ -99,7 +99,15 @@ async fn takeover_fences_the_old_worker_and_keeps_uncertainty() -> Result<()> {
     fixture.expire_claim().await?;
     assert!(!queue.renew(&claim).await?);
     assert!(!queue.record_handoff(&claim, &[0]).await?);
-    assert_eq!(queue.recover().await?, 1);
+    let recovered = queue.recover().await?;
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(
+        (
+            recovered[0].claim_generation,
+            recovered[0].delivery_uncertain
+        ),
+        (claim.generation, true)
+    );
     assert!(
         !queue
             .checkpoint(&claim, TestOutcome::Passed(fingerprint))

@@ -159,7 +159,9 @@ impl RecipientProgress {
     }
 }
 
-pub(crate) fn stage_name(stage: ReplyStage) -> &'static str {
+/// The name of a delivery stage, as stored in the Platform Registry and written to diagnostics.
+#[must_use]
+pub fn stage_name(stage: ReplyStage) -> &'static str {
     match stage {
         ReplyStage::Connect => "connect",
         ReplyStage::Tls => "tls",

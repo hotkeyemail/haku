@@ -58,6 +58,10 @@ An accepted request by a **Mail Account** to send an email to one or more envelo
 **Delivery Adapter**:
 The native interface **Worker** calls to hand off a prepared **Message** batch and obtain an outcome for each recipient.
 
+**Claim**:
+One **Worker**'s time-limited right to work on a Job, numbered so that a takeover fences whoever held it before.
+_Avoid_: Lease, lock
+
 **Handoff Permission**:
 **Worker**'s authorization to release the bytes that can complete delivery after it durably records the recipients that might receive the **Message**.
 

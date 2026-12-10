@@ -9,10 +9,11 @@ use haku_delivery::{
 };
 use haku_jobs::{
     activation::{ActivationRegistryError, ActivationVerifier, BatchActivation},
-    progress::RecipientProgress,
+    authority::ClaimAuthority,
+    progress::{RecipientProgress, stage_name},
     submission::{
         AttemptOutcome, Checkpointed, Completion, DeliveryClaim, DeliveryQueue, QUEUE_CHANNEL,
-        Retry,
+        RecoveredJob, Retry,
     },
     test_send::JobRegistryError,
 };
@@ -24,14 +25,13 @@ use tokio::{
     sync::{Mutex, Notify},
     time::Instant,
 };
-use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 
 use crate::{
     activation,
+    claim::log_claim_lost,
     config::{ConnectionSettings, SendingConfig},
     external_smtp::{self, SmtpSetupError},
-    test_send::LOCAL_CLAIM_DURATION,
 };
 
 /// Pause before reconnecting after the queue listener's connection fails.
@@ -91,25 +91,24 @@ impl SubmissionDelivery {
             attempt_id = %claim.attempt_id(),
             queue_age_ms = claim.queue_age_ms,
         );
-        let cancellation = CancellationToken::new();
-        let authority = Authority {
-            deadline: claiming_at + LOCAL_CLAIM_DURATION,
-            cancellation,
-        };
+        let authority = ClaimAuthority::new(claiming_at);
         async {
             tracing::info!(event = "job.claimed", "claimed Submission delivery Job");
-            let delivery = self.deliver(queue, sending, &claim, &authority);
-            tokio::pin!(delivery);
-            let outcome = tokio::select! {
-                biased;
-                () = tokio::time::sleep_until(authority.deadline) => {
-                    authority.cancellation.cancel();
-                    delivery.await
-                }
-                outcome = &mut delivery => outcome,
-            };
+            let outcome = authority
+                .hold(
+                    || renew(queue, &claim),
+                    self.deliver(queue, sending, &claim, &authority),
+                )
+                .await;
             log_attempt(&claim, &outcome);
-            checkpoint(queue, &claim, &outcome).await;
+            let lost = !authority.has_authority();
+            let stage = lost_stage(&authority, &claim, &outcome);
+            if lost {
+                log_claim_lost(&stage, !authority.crossed_handoff());
+            }
+            if !checkpoint(queue, &claim, &outcome).await && !lost {
+                log_claim_lost(&stage, !authority.crossed_handoff());
+            }
         }
         .instrument(span)
         .await;
@@ -120,7 +119,7 @@ impl SubmissionDelivery {
         queue: &DeliveryQueue<'_>,
         sending: &SendingConfig,
         claim: &DeliveryClaim,
-        authority: &Authority,
+        authority: &ClaimAuthority,
     ) -> AttemptOutcome {
         let connection = match self.batch_connection(queue, claim).await {
             Ok(connection) => connection,
@@ -149,7 +148,7 @@ impl SubmissionDelivery {
             SmtpCredentials::new(SecretString::from(username.clone()), password.clone());
         let adapter = tokio::select! {
             biased;
-            () = authority.cancellation.cancelled() => return failed(ReplyStage::Connect, "claim_lost"),
+            () = authority.cancellation().cancelled() => return failed(ReplyStage::Connect, "claim_lost"),
             result = external_smtp::connect(host, *port, *tls, credentials) => match result {
                 Ok(adapter) => adapter,
                 Err(SmtpSetupError(stage, reason)) => return failed(stage, reason),
@@ -189,7 +188,7 @@ impl SubmissionDelivery {
         queue: &DeliveryQueue<'_>,
         claim: &DeliveryClaim,
         adapter: &ExternalSmtp,
-        authority: &Authority,
+        authority: &ClaimAuthority,
     ) -> AttemptOutcome {
         let Ok(sender) = claim.envelope_sender.parse() else {
             return failed(ReplyStage::Mail, "invalid_envelope_sender");
@@ -220,12 +219,12 @@ impl SubmissionDelivery {
             has_8bit_body: claim.requires_8bit_mime,
             handoff_permission: Box::new(|indices| {
                 Box::pin(async move {
-                    authority.has_authority()
-                        && record_handoff(queue, claim, &indices).await
-                        && authority.has_authority()
+                    authority
+                        .authorize_handoff(record_handoff(queue, claim, &indices))
+                        .await
                 })
             }),
-            cancellation: &authority.cancellation,
+            cancellation: authority.cancellation(),
         };
         match adapter.deliver(batch).await {
             BatchOutcome::Recipients(outcomes) => AttemptOutcome::Recipients(outcomes),
@@ -234,15 +233,42 @@ impl SubmissionDelivery {
     }
 }
 
-struct Authority {
-    deadline: Instant,
-    cancellation: CancellationToken,
+async fn renew(queue: &DeliveryQueue<'_>, claim: &DeliveryClaim) -> Result<bool, JobRegistryError> {
+    queue.renew(claim).await.inspect_err(|error| {
+        tracing::warn!(
+            event = "job.renewal_failed",
+            sqlstate = error.sqlstate().as_deref(),
+            "could not renew the claim"
+        );
+    })
 }
 
-impl Authority {
-    fn has_authority(&self) -> bool {
-        !self.cancellation.is_cancelled() && Instant::now() < self.deadline
+/// Where the exchange stood when authority was lost.
+fn lost_stage(
+    authority: &ClaimAuthority,
+    claim: &DeliveryClaim,
+    outcome: &AttemptOutcome,
+) -> String {
+    if authority.crossed_handoff() {
+        return stage_name(ReplyStage::FinalReply).to_owned();
     }
+    let diagnostics: Vec<_> = claim
+        .assess(outcome)
+        .into_iter()
+        .map(|progress| progress.diagnostic)
+        .collect();
+    // Recipients refused earlier keep their own stage, so prefer the one that was stopped.
+    diagnostics
+        .iter()
+        .find(|diagnostic| {
+            matches!(
+                diagnostic.reason.as_deref(),
+                Some("cancelled" | "claim_lost" | "handoff_denied")
+            )
+        })
+        .or_else(|| diagnostics.first())
+        .and_then(|diagnostic| diagnostic.stage.clone())
+        .unwrap_or_else(|| stage_name(ReplyStage::Connect).to_owned())
 }
 
 async fn record_handoff(
@@ -265,6 +291,47 @@ async fn record_handoff(
 
 fn failed(stage: ReplyStage, reason: &'static str) -> AttemptOutcome {
     AttemptOutcome::Failed { stage, reason }
+}
+
+/// Takes back the Jobs whose claim expired, from this Worker or another.
+pub(crate) async fn recover(queue: &DeliveryQueue<'_>) {
+    let recovered = match queue.recover().await {
+        Ok(recovered) => recovered,
+        Err(error) => {
+            tracing::warn!(
+                event = "job.recovery_failed",
+                sqlstate = error.sqlstate().as_deref(),
+                "could not take over expired Submission claims"
+            );
+            return;
+        }
+    };
+    for job in recovered {
+        log_takeover(job);
+    }
+}
+
+fn log_takeover(job: RecoveredJob) {
+    let _span = tracing::info_span!(
+        "submission_delivery",
+        job_id = %job.job_id,
+        submission_id = %job.job_id,
+        instance_id = %job.instance_id,
+        claim_generation = job.claim_generation,
+        attempt_id = job.attempt_id.map(tracing::field::display),
+    )
+    .entered();
+    tracing::warn!(
+        event = "job.takeover_recovered",
+        added_uncertainty = job.unconfirmed_recipients > 0,
+        recipient_count = job.unconfirmed_recipients,
+        "took over an expired claim"
+    );
+    match job.saved {
+        Checkpointed::Scheduled(retry) => log_scheduled(None, None, &retry),
+        Checkpointed::Completed(completion) => log_completed(&completion),
+        Checkpointed::Repeated => log_repeated(),
+    }
 }
 
 /// Ends the Jobs whose retry window closed while they waited.
@@ -337,7 +404,12 @@ fn log_group(progress: &RecipientProgress, recipient_count: usize) {
     );
 }
 
-async fn checkpoint(queue: &DeliveryQueue<'_>, claim: &DeliveryClaim, outcome: &AttemptOutcome) {
+/// Says false when the claim no longer held the Job, so nothing was saved.
+async fn checkpoint(
+    queue: &DeliveryQueue<'_>,
+    claim: &DeliveryClaim,
+    outcome: &AttemptOutcome,
+) -> bool {
     // A response lost after the commit is checked using the same attempt ID.
     let mut result = queue.checkpoint(claim, outcome).await;
     if let Err(error) = &result {
@@ -348,9 +420,10 @@ async fn checkpoint(queue: &DeliveryQueue<'_>, claim: &DeliveryClaim, outcome: &
         Ok(Some(Checkpointed::Scheduled(retry))) => log_deferred(outcome, &retry),
         Ok(Some(Checkpointed::Completed(completion))) => log_completed(&completion),
         Ok(Some(Checkpointed::Repeated)) => log_repeated(),
-        Ok(None) => tracing::warn!(event = "job.claim_lost", "Submission checkpoint was fenced"),
+        Ok(None) => return false,
         Err(error) => log_checkpoint_error(&error),
     }
+    true
 }
 
 fn log_checkpoint_error(error: &JobRegistryError) {
@@ -387,6 +460,10 @@ fn log_deferred(outcome: &AttemptOutcome, retry: &Retry) {
         AttemptOutcome::RelaySaturated => (Some("relay_saturated"), None),
         AttemptOutcome::Recipients(_) | AttemptOutcome::Failed { .. } => (None, None),
     };
+    log_scheduled(deferral, reason, retry);
+}
+
+fn log_scheduled(deferral: Option<&str>, reason: Option<&str>, retry: &Retry) {
     tracing::info!(
         event = "job.deferred",
         outcome = deferral,

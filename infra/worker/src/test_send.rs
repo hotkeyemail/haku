@@ -10,22 +10,26 @@ use haku_delivery::{
     BatchOutcome, DeliveryAdapter, DeliveryBatch, DeliveryReason, RecipientOutcome,
     external_smtp::{ExternalSmtp, SmtpCredentials},
 };
-use haku_jobs::test_send::{
-    CLAIM_SECONDS, CredentialFingerprint, JobRegistryError, TestClaim, TestOutcome, TestQueue,
+use haku_jobs::{
+    authority::ClaimAuthority,
+    progress::stage_name,
+    test_send::{
+        CredentialFingerprint, JobRegistryError, RecoveredTest, TestClaim, TestOutcome, TestQueue,
+    },
 };
 use haku_storage::MessageStorage;
 use haku_telemetry::redact::ReplyStage;
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::PgPool;
 use tokio::{
-    sync::watch,
     task::JoinSet,
     time::{Instant, MissedTickBehavior},
 };
-use tokio_util::sync::CancellationToken;
+use tracing::Instrument as _;
 use uuid::Uuid;
 
 use crate::{
+    claim::log_claim_lost,
     config::{Config, ConnectionSettings, SendingConfig},
     external_smtp::{self, SmtpSetupError},
     submission::{self, SubmissionDelivery},
@@ -36,12 +40,6 @@ use crate::{
 const CONCURRENT_ATTEMPTS: usize = 16;
 /// Keep administrator-facing tests responsive without repeatedly querying the registry.
 const QUEUE_POLL_INTERVAL: Duration = Duration::from_secs(1);
-/// Renew independently of the SMTP exchange.
-const RENEW_INTERVAL: Duration = Duration::from_secs(30);
-/// Leave time for the handoff guard and remote I/O to observe a lost claim.
-const CLAIM_SAFETY_MARGIN_SECONDS: u64 = 10;
-pub(crate) const LOCAL_CLAIM_DURATION: Duration =
-    Duration::from_secs(CLAIM_SECONDS - CLAIM_SAFETY_MARGIN_SECONDS);
 /// A cleanup call is idempotent and can be retried by a later Worker poll.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 /// RFC 9106 recommends a fresh 128-bit random salt per credential.
@@ -127,8 +125,9 @@ impl Worker {
 
     async fn poll(self: &Arc<Self>, attempts: &mut JoinSet<()>) {
         let queue = self.queue();
-        if let Err(error) = queue.recover().await {
-            report_registry_error("sending.test_recovery_failed", &error);
+        match queue.recover().await {
+            Ok(recovered) => recovered.iter().for_each(log_takeover),
+            Err(error) => report_registry_error("sending.test_recovery_failed", &error),
         }
         while attempts.len() < CONCURRENT_ATTEMPTS {
             let claiming_at = Instant::now();
@@ -148,6 +147,7 @@ impl Worker {
 
     async fn poll_submissions(self: &Arc<Self>, attempts: &mut JoinSet<()>) {
         let queue = self.delivery_queue();
+        submission::recover(&queue).await;
         submission::expire(&queue).await;
         while attempts.len() < CONCURRENT_ATTEMPTS {
             let claiming_at = Instant::now();
@@ -184,40 +184,45 @@ impl Worker {
     }
 
     async fn attempt(&self, claim: TestClaim, claiming_at: Instant) {
-        let queue = self.queue();
-        let lease = Lease::new(claiming_at);
-        let outcome = self.run_attempt(&queue, &claim, &lease, claiming_at).await;
-        checkpoint(&queue, &claim, outcome).await;
-    }
-
-    async fn run_attempt(
-        &self,
-        queue: &TestQueue<'_>,
-        claim: &TestClaim,
-        lease: &Lease,
-        claiming_at: Instant,
-    ) -> TestOutcome {
-        let renew = maintain_claim(queue, claim, lease, claiming_at);
-        let delivery = self.deliver(queue, claim, lease);
-        tokio::pin!(renew);
-        tokio::pin!(delivery);
-        let outcome = tokio::select! {
-            biased;
-            () = &mut renew => delivery.await,
-            outcome = &mut delivery => outcome,
-        };
-        if !lease.has_authority() && !settled_after_handoff(&outcome) {
-            TestOutcome::Interrupted
-        } else {
-            outcome
+        let span = tracing::info_span!(
+            "test_send_delivery",
+            job_id = %claim.job_id,
+            test_id = %claim.test_id,
+            instance_id = %claim.instance_id,
+            claim_generation = claim.generation,
+        );
+        async {
+            let queue = self.queue();
+            let authority = ClaimAuthority::new(claiming_at);
+            let outcome = authority
+                .hold(
+                    || renew(&queue, &claim),
+                    self.deliver(&queue, &claim, &authority),
+                )
+                .await;
+            let lost = !authority.has_authority();
+            let stage = lost_stage(&authority, &outcome);
+            if lost {
+                log_claim_lost(stage, !authority.crossed_handoff());
+            }
+            let outcome = if lost && !settled_after_handoff(&outcome) {
+                TestOutcome::Interrupted
+            } else {
+                outcome
+            };
+            if !checkpoint(&queue, &claim, outcome).await && !lost {
+                log_claim_lost(stage, !authority.crossed_handoff());
+            }
         }
+        .instrument(span)
+        .await;
     }
 
     async fn deliver(
         &self,
         queue: &TestQueue<'_>,
         claim: &TestClaim,
-        lease: &Lease,
+        authority: &ClaimAuthority,
     ) -> TestOutcome {
         let Some(connection) = self.config.sending.connection(&claim.connection) else {
             return failed(ReplyStage::Connect, "missing_connection");
@@ -258,13 +263,13 @@ impl Worker {
             SmtpCredentials::new(SecretString::from(username.clone()), password.clone());
         let adapter = tokio::select! {
             biased;
-            () = lease.cancellation.cancelled() => return TestOutcome::Interrupted,
+            () = authority.cancellation().cancelled() => return TestOutcome::Interrupted,
             result = external_smtp::connect(host, *port, *tls, credentials) => match result {
                 Ok(adapter) => adapter,
                 Err(SmtpSetupError(stage, reason)) => return failed(stage, reason),
             },
         };
-        self.exchange(queue, claim, &adapter, lease, fingerprint)
+        self.exchange(queue, claim, &adapter, authority, fingerprint)
             .await
     }
 
@@ -273,7 +278,7 @@ impl Worker {
         queue: &TestQueue<'_>,
         claim: &TestClaim,
         adapter: &ExternalSmtp,
-        lease: &Lease,
+        authority: &ClaimAuthority,
         fingerprint: CredentialFingerprint,
     ) -> TestOutcome {
         let Ok(envelope) = TestEnvelope::from_claim(claim) else {
@@ -297,19 +302,12 @@ impl Worker {
             has_8bit_body: claim.requires_8bit_mime,
             handoff_permission: Box::new(|recipients| {
                 Box::pin(async move {
-                    if !lease.has_authority() {
-                        return false;
-                    }
-                    match queue.record_handoff(claim, &recipients).await {
-                        Ok(recorded) => recorded && lease.has_authority(),
-                        Err(error) => {
-                            report_registry_error("job.handoff_record_failed", &error);
-                            false
-                        }
-                    }
+                    authority
+                        .authorize_handoff(record_handoff(queue, claim, &recipients))
+                        .await
                 })
             }),
-            cancellation: &lease.cancellation,
+            cancellation: authority.cancellation(),
         };
         match adapter.deliver(batch).await {
             BatchOutcome::Recipients(outcomes) => {
@@ -354,7 +352,8 @@ async fn next_poll(tick: &mut tokio::time::Interval, wake: &tokio::sync::Notify)
     }
 }
 
-async fn checkpoint(queue: &TestQueue<'_>, claim: &TestClaim, outcome: TestOutcome) {
+/// Says false when the claim no longer held the Job, so nothing was saved.
+async fn checkpoint(queue: &TestQueue<'_>, claim: &TestClaim, outcome: TestOutcome) -> bool {
     // A lost checkpoint reply can be retried with the same outcome, never by redelivering.
     for _ in 0..2 {
         match queue.checkpoint(claim, outcome.clone()).await {
@@ -362,10 +361,48 @@ async fn checkpoint(queue: &TestQueue<'_>, claim: &TestClaim, outcome: TestOutco
                 log_checkpointed(claim);
                 break;
             }
-            Ok(false) => break,
+            Ok(false) => return false,
             Err(error) => report_registry_error("sending.test_checkpoint_failed", &error),
         }
     }
+    true
+}
+
+async fn renew(queue: &TestQueue<'_>, claim: &TestClaim) -> Result<bool, JobRegistryError> {
+    queue
+        .renew(claim)
+        .await
+        .inspect_err(|error| report_registry_error("job.renewal_failed", error))
+}
+
+async fn record_handoff(queue: &TestQueue<'_>, claim: &TestClaim, recipients: &[usize]) -> bool {
+    match queue.record_handoff(claim, recipients).await {
+        Ok(recorded) => recorded,
+        Err(error) => {
+            report_registry_error("job.handoff_record_failed", &error);
+            false
+        }
+    }
+}
+
+/// Where the exchange stood when authority was lost.
+fn lost_stage(authority: &ClaimAuthority, outcome: &TestOutcome) -> &'static str {
+    if authority.crossed_handoff() {
+        return stage_name(ReplyStage::FinalReply);
+    }
+    stage_name(match outcome {
+        TestOutcome::DeliveryFailed { failure, .. } => failure.stage,
+        TestOutcome::Failed { stage, .. } => *stage,
+        TestOutcome::Passed(_) | TestOutcome::Interrupted => ReplyStage::Connect,
+    })
+}
+
+fn log_takeover(test: &RecoveredTest) {
+    tracing::warn!(
+        event = "job.takeover_recovered", job_id = %test.job_id, test_id = %test.test_id,
+        instance_id = %test.instance_id, claim_generation = test.claim_generation,
+        added_uncertainty = test.delivery_uncertain, "ended an interrupted Test Send"
+    );
 }
 
 fn log_claimed(claim: &TestClaim) {
@@ -419,52 +456,6 @@ async fn fingerprint(
         salt: Uuid::from_bytes(salt).simple().to_string(),
         settings,
     })
-}
-
-struct Lease {
-    cancellation: CancellationToken,
-    deadline: watch::Sender<Instant>,
-}
-
-impl Lease {
-    fn new(claimed_at: Instant) -> Self {
-        Self {
-            cancellation: CancellationToken::new(),
-            deadline: watch::Sender::new(claimed_at + LOCAL_CLAIM_DURATION),
-        }
-    }
-
-    fn has_authority(&self) -> bool {
-        !self.cancellation.is_cancelled() && Instant::now() < *self.deadline.borrow()
-    }
-}
-
-async fn maintain_claim(
-    queue: &TestQueue<'_>,
-    claim: &TestClaim,
-    lease: &Lease,
-    claimed_at: Instant,
-) {
-    let mut deadline = *lease.deadline.borrow();
-    let mut renew = tokio::time::interval_at(claimed_at + RENEW_INTERVAL, RENEW_INTERVAL);
-    renew.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            biased;
-            () = tokio::time::sleep_until(deadline) => break,
-            _ = renew.tick() => {}
-        }
-        let sent_at = Instant::now();
-        match tokio::time::timeout_at(deadline, queue.renew(claim)).await {
-            Ok(Ok(true)) if Instant::now() < deadline => {
-                deadline = sent_at + LOCAL_CLAIM_DURATION;
-                lease.deadline.send_replace(deadline);
-            }
-            Ok(Ok(_)) | Err(_) => break,
-            Ok(Err(error)) => report_registry_error("job.renewal_failed", &error),
-        }
-    }
-    lease.cancellation.cancel();
 }
 
 fn settled_after_handoff(outcome: &TestOutcome) -> bool {
