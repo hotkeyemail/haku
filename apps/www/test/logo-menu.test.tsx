@@ -31,7 +31,7 @@ async function renderHeaderAt(path: string) {
       </ThemeProvider>
     ),
   });
-  const pages = ["/", "/design", "/design/components/text"].map((to) =>
+  const pages = ["/", "/design", "/designer", "/design/components/text"].map((to) =>
     createRoute({ getParentRoute: () => root, path: to, component: () => <p>{to}</p> }),
   );
   const router = createRouter({
@@ -43,10 +43,10 @@ async function renderHeaderAt(path: string) {
   return router;
 }
 
-/** Sets the foreground of the document the way `app.css` does for each theme. */
+/** Sets the text colour of the document the way the theme does: `body` is `text-foreground`. */
 function stubThemeTokens() {
   const style = document.createElement("style");
-  style.textContent = ":root { --foreground: #111111; } .dark { --foreground: #eeeeee; }";
+  style.textContent = "body { color: #111111; } .dark body { color: #eeeeee; }";
   document.head.append(style);
   return () => style.remove();
 }
@@ -70,12 +70,18 @@ describe("logo menu", () => {
     await renderHeaderAt("/");
 
     const items = await openLogoMenu();
-    fireEvent.click(items.find((item) => item.textContent === "Copy logo as SVG")!);
+    const copy = items.find((item) => item.textContent === "Copy logo as SVG");
+    if (copy === undefined) throw new Error("the logo menu has no copy item");
+    fireEvent.click(copy);
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    const svg = new DOMParser().parseFromString(writeText.mock.calls[0]![0], "image/svg+xml");
+    const [copied] = writeText.mock.calls[0] ?? [];
+    if (copied === undefined) throw new Error("nothing was copied");
+    const svg = new DOMParser().parseFromString(copied, "image/svg+xml");
     expect(svg.documentElement.tagName).toBe("svg");
-    expect(svg.querySelector("path")?.getAttribute("fill")).toBe("#eeeeee");
+    // The path takes the resolved dark foreground; the root keeps its own fill of none.
+    expect(svg.querySelector("path")?.getAttribute("fill")).toBe("rgb(238, 238, 238)");
+    expect(svg.documentElement.getAttribute("fill")).toBe("none");
     removeTokens();
   });
 
@@ -86,6 +92,14 @@ describe("logo menu", () => {
     expect(item.getAttribute("href")).toBe("/design");
     fireEvent.click(item);
     await waitFor(() => expect(router.state.location.pathname).toBe("/design"));
+  });
+
+  it("does not read /designer as the design section", async () => {
+    await renderHeaderAt("/designer");
+    await openLogoMenu();
+    expect(screen.getByRole("menuitem", { name: "Design guidelines" }).getAttribute("href")).toBe(
+      "/design",
+    );
   });
 
   it("reads Home on /design and goes to /", async () => {

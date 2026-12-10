@@ -10,9 +10,12 @@ import { useCopy } from "@haku/ui/hooks/use-copy";
 
 import { logoSvg } from "./logo-svg";
 
-/** The `--foreground` token of the theme on screen, as the browser resolves it. */
+/**
+ * The foreground of the theme on screen, as the browser resolves it. `body` is `text-foreground`,
+ * so its computed colour is the token's value, not the token's name.
+ */
 function currentForeground() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--foreground").trim();
+  return getComputedStyle(document.body).color;
 }
 
 /**
@@ -22,7 +25,11 @@ function currentForeground() {
  */
 export function LogoMenu({ children }: { children: ReactNode }) {
   const { copy } = useCopy();
-  const inDesign = useLocation({ select: (location) => location.pathname.startsWith("/design") });
+  // Match the path segment, so /designer is not the design section.
+  const inDesign = useLocation({
+    select: (location) =>
+      location.pathname === "/design" || location.pathname.startsWith("/design/"),
+  });
 
   return (
     <ContextMenu>
