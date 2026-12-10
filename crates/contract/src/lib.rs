@@ -174,7 +174,7 @@ pub const MAIL_FROM_HEADER: &str = "haku-mail-from";
 /// and as the `authserv-id` of the `Authentication-Results` header (RFC 8601 section 2.5).
 pub const RECEIVED_BY_HEADER: &str = "haku-received-by";
 
-/// The header carrying the SMTP transmission protocol (`SMTP`, `SMTPS`, `ESMTP`, or `ESMTPS`)
+/// The header carrying the SMTP transmission protocol, including `ESMTPSA` for Submission,
 /// for Edge's `Received` trace header (RFC 5321 section 4.4 and RFC 3848).
 pub const RECEIVED_WITH_HEADER: &str = "haku-received-with";
 /// Most recipients one delivery may name, as in the SMTP session.

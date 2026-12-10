@@ -638,6 +638,16 @@ impl Session {
     }
 
     const fn protocol(&self) -> TransmissionProtocol {
+        if self.secured
+            && matches!(
+                self.mode,
+                Mode::Submission {
+                    mail_account: Some(_)
+                }
+            )
+        {
+            return TransmissionProtocol::Esmtpsa;
+        }
         match (self.extended, self.secured) {
             (false, false) => TransmissionProtocol::Smtp,
             (false, true) => TransmissionProtocol::Smtps,

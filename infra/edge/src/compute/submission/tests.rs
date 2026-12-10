@@ -28,18 +28,21 @@ async fn stalled_compute() -> Result<(TcpListener, SubmissionUpload)> {
     let url = format!("http://{}", listener.local_addr()?).parse()?;
     let compute = Compute::new(url, SecretString::from("fixture"));
     let upload = compute
-        .submit_message(&SmtpSubmission {
-            submission_id: Uuid::from_u128(1).into(),
-            mail_account: MailAccountAccess {
-                instance_id: Uuid::from_u128(2).to_string(),
-                mail_account_id: Uuid::from_u128(3).to_string(),
+        .submit_message(
+            &SmtpSubmission {
+                submission_id: Uuid::from_u128(1).into(),
+                mail_account: MailAccountAccess {
+                    instance_id: Uuid::from_u128(2).to_string(),
+                    mail_account_id: Uuid::from_u128(3).simple().to_string(),
+                },
+                sender: "mail@example.test".into(),
+                recipients: vec!["recipient@example.test".parse()?],
+                client_ip: "192.0.2.1".parse()?,
+                helo: "client.example.test".into(),
+                received_by: "mx.example.test".into(),
             },
-            sender: "mail@example.test".into(),
-            recipients: vec!["recipient@example.test".parse()?],
-            client_ip: "192.0.2.1".parse()?,
-            helo: "client.example.test".into(),
-            received_by: "mx.example.test".into(),
-        })
+            TransmissionProtocol::Esmtpsa,
+        )
         .map_err(|reason| anyhow::anyhow!("could not start upload: {reason:?}"))?;
     Ok((listener, upload))
 }

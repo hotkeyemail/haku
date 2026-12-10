@@ -1,6 +1,8 @@
 //! SMTP submission behavior at the portable session boundary.
 
-use haku_protocol::smtp::{Event, Session, SessionConfig, SubmissionAuthentication};
+use haku_protocol::smtp::{
+    Event, Session, SessionConfig, SubmissionAuthentication, TransmissionProtocol,
+};
 
 fn exchange(session: &mut Session, input: &str) -> Vec<Event> {
     session.receive(input.as_bytes());
@@ -75,6 +77,29 @@ fn only_distinct_valid_recipients_count_toward_the_submission_limit() {
     let events = exchange(&mut session, "DATA\r\n");
     assert!(
         matches!(&events[..], [Event::Reply(_), Event::MessageStarted { recipients, .. }] if recipients.len() == 100)
+    );
+}
+
+#[test]
+fn authenticated_submission_reports_esmtpsa_for_the_received_trace() {
+    let mut session = submission(true);
+    reply(&mut session, "EHLO client.example\r\n");
+    sign_in(&mut session);
+    assert!(reply(&mut session, "MAIL FROM:<mail@example.test>\r\n").starts_with("250 "));
+    assert!(reply(&mut session, "RCPT TO:<a@outside.test>\r\n").starts_with("250 "));
+    let events = exchange(&mut session, "DATA\r\n");
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                Event::Reply(_),
+                Event::MessageStarted {
+                    protocol: TransmissionProtocol::Esmtpsa,
+                    ..
+                }
+            ]
+        ),
+        "{events:?}"
     );
 }
 

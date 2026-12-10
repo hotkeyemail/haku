@@ -10,7 +10,7 @@ use haku_core::{
 };
 use haku_protocol::{
     imap::Credentials,
-    smtp::{AuthPayload, SubmissionAuthentication},
+    smtp::{AuthPayload, SubmissionAuthentication, TransmissionProtocol},
 };
 use secrecy::SecretString;
 use uuid::Uuid;
@@ -74,21 +74,25 @@ impl Connection<'_> {
         helo: String,
         sender: String,
         recipients: Vec<EmailAddress>,
+        protocol: TransmissionProtocol,
     ) {
         let result = self
             .access
             .as_ref()
             .ok_or(SubmissionRejection::Unavailable)
             .and_then(|access| {
-                self.compute.submit_message(&SmtpSubmission {
-                    submission_id: Uuid::new_v4().into(),
-                    mail_account: access.clone(),
-                    sender,
-                    recipients,
-                    client_ip,
-                    helo,
-                    received_by: received_by.to_owned(),
-                })
+                self.compute.submit_message(
+                    &SmtpSubmission {
+                        submission_id: Uuid::new_v4().into(),
+                        mail_account: access.clone(),
+                        sender,
+                        recipients,
+                        client_ip,
+                        helo,
+                        received_by: received_by.to_owned(),
+                    },
+                    protocol,
+                )
             });
         match result {
             Ok(upload) => self.upload = Some(upload),

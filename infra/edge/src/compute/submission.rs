@@ -4,9 +4,11 @@ use std::{io, time::Duration};
 
 use futures_util::stream;
 use haku_contract::{
-    REQUEST_ID_HEADER, SUBMISSION_ENVELOPE_HEADER, SUBMIT_MESSAGE_PATH, SmtpSubmission,
+    RECEIVED_WITH_HEADER, REQUEST_ID_HEADER, SUBMISSION_ENVELOPE_HEADER, SUBMIT_MESSAGE_PATH,
+    SmtpSubmission,
 };
 use haku_core::submission::{SubmissionId, SubmissionOutcome, SubmissionRejection};
+use haku_protocol::smtp::TransmissionProtocol;
 use reqwest::{
     Body,
     header::{AUTHORIZATION, HeaderValue},
@@ -38,6 +40,7 @@ impl Compute {
     pub(crate) fn submit_message(
         &self,
         envelope: &SmtpSubmission,
+        protocol: TransmissionProtocol,
     ) -> Result<SubmissionUpload, SubmissionRejection> {
         let request_id = new_request_id();
         let submission_id = envelope.submission_id;
@@ -54,6 +57,7 @@ impl Compute {
             .header(AUTHORIZATION, self.authorization())
             .header(REQUEST_ID_HEADER, &request_id)
             .header(SUBMISSION_ENVELOPE_HEADER, metadata)
+            .header(RECEIVED_WITH_HEADER, protocol.as_str())
             .body(body);
         let reply = tokio::spawn(async move {
             let response = match request

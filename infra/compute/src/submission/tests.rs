@@ -50,6 +50,7 @@ async fn smtp_rejection_logs_use_stable_snake_case_reasons() -> Result<()> {
         SUBMISSION_ENVELOPE_HEADER,
         serde_json::to_string(&submission)?.parse()?,
     );
+    headers.insert(RECEIVED_WITH_HEADER, "ESMTPSA".parse()?);
     let Json(outcome) = submit_smtp(State(compute), headers, Body::from(MESSAGE))
         .with_subscriber(subscriber)
         .await

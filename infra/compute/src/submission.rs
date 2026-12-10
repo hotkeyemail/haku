@@ -10,7 +10,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
 };
-use haku_contract::{SUBMISSION_ENVELOPE_HEADER, SmtpSubmission};
+use haku_contract::{RECEIVED_WITH_HEADER, SUBMISSION_ENVELOPE_HEADER, SmtpSubmission};
 use haku_core::{
     email_address::EmailAddress,
     submission::{
@@ -47,6 +47,10 @@ pub(crate) async fn submit_smtp(
         .get(SUBMISSION_ENVELOPE_HEADER)
         .and_then(|value| serde_json::from_slice(value.as_bytes()).ok())
         .ok_or(StatusCode::BAD_REQUEST)?;
+    let protocol = headers
+        .get(RECEIVED_WITH_HEADER)
+        .and_then(|value| value.to_str().ok()?.parse().ok())
+        .ok_or(StatusCode::BAD_REQUEST)?;
     let (instance_id, mail_account_id) = parse_access(&envelope.mail_account)?;
     let submission_id = envelope.submission_id;
     let span = tracing::info_span!(
@@ -57,7 +61,15 @@ pub(crate) async fn submit_smtp(
         job_id = %submission_id,
     );
     let outcome = async {
-        let outcome = accept_smtp(&compute, instance_id, &mail_account_id, envelope, body).await;
+        let outcome = accept_smtp(
+            &compute,
+            instance_id,
+            &mail_account_id,
+            envelope,
+            protocol,
+            body,
+        )
+        .await;
         match outcome {
             SubmissionOutcome::Accepted(_) => {
                 tracing::info!(event = "submission.accepted", "accepted Submission");
@@ -88,6 +100,7 @@ async fn accept_smtp(
     instance_id: InstanceId,
     mail_account_id: &MailAccountId,
     envelope: SmtpSubmission,
+    protocol: TransmissionProtocol,
     body: Body,
 ) -> SubmissionOutcome {
     let result = async {
@@ -107,7 +120,7 @@ async fn accept_smtp(
             &envelope.helo,
             envelope.client_ip,
             &envelope.received_by,
-            TransmissionProtocol::Esmtpsa,
+            protocol,
             now,
         );
         let envelope = SubmissionEnvelope {

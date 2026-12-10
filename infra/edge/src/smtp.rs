@@ -322,6 +322,7 @@ impl Connection<'_> {
                 helo,
                 mail_from,
                 recipients,
+                protocol,
             ),
         }
     }
