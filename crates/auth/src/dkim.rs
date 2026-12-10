@@ -23,6 +23,10 @@ use mail_auth::hickory_resolver::{
     proto::rr::{Name, RData},
     system_conf::read_system_conf,
 };
+use mail_parser::{HeaderName, MessageParser};
+
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 /// The longest DNS label, which bounds a selector name.
 pub const SELECTOR_NAME_MAX_LENGTH: usize = 63;
@@ -41,6 +45,30 @@ const DKIM_VERSION: &str = "DKIM1";
 
 /// The DKIM key type of the RSA keys Haku generates, RFC 6376 section 3.6.1 (`k=`).
 const RSA_KEY_TYPE: &str = "rsa";
+
+/// The single-value headers a signature protects against a second occurrence, RFC 6376
+/// section 5.4.2.
+const CRITICAL_SIGNED_HEADERS: [(&str, HeaderName<'static>); 4] = [
+    ("From", HeaderName::From),
+    ("Subject", HeaderName::Subject),
+    ("Date", HeaderName::Date),
+    ("Message-ID", HeaderName::MessageId),
+];
+
+/// The other headers a signature covers when the Message has them, RFC 6376 section 5.4.1.
+const OPTIONAL_SIGNED_HEADERS: [(&str, HeaderName<'static>); 8] = [
+    ("To", HeaderName::To),
+    ("Cc", HeaderName::Cc),
+    ("Reply-To", HeaderName::ReplyTo),
+    ("In-Reply-To", HeaderName::InReplyTo),
+    ("References", HeaderName::References),
+    ("MIME-Version", HeaderName::MimeVersion),
+    ("Content-Type", HeaderName::ContentType),
+    (
+        "Content-Transfer-Encoding",
+        HeaderName::ContentTransferEncoding,
+    ),
+];
 
 /// Domain separation for the key-encryption key identifier.
 const KEK_ID_CONTEXT: &[u8] = b"haku dkim key-encryption key id\0";
@@ -302,37 +330,44 @@ pub fn signature_header(
     };
     use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
-    // mail-auth signs all occurrences of every listed header and appends any list entry
-    // it did not match. Repeat critical names to sign an extra occurrence (RFC 6376 §5.4).
-    const HEADERS: [&str; 16] = [
-        "From",
-        "Subject",
-        "Date",
-        "Message-ID",
-        "To",
-        "Cc",
-        "Reply-To",
-        "In-Reply-To",
-        "References",
-        "MIME-Version",
-        "Content-Type",
-        "Content-Transfer-Encoding",
-        "From",
-        "Subject",
-        "Date",
-        "Message-ID",
-    ];
     let der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(private_key.expose().as_slice()));
     let key = RsaKey::<Sha256>::from_key_der(der).map_err(|_cause| KeyError::Sign)?;
     let signature = DkimSigner::from_key(key)
         .domain(domain)
         .selector(selector.as_str())
-        .headers(HEADERS)
+        .headers(signed_header_names(message)?)
         .header_canonicalization(Canonicalization::Relaxed)
         .body_canonicalization(Canonicalization::Relaxed)
         .sign(message)
         .map_err(|_cause| KeyError::Sign)?;
     Ok(signature.to_header())
+}
+
+/// The names to give the signer for the `h=` tag of a signature over `message`.
+///
+/// mail-auth signs every occurrence of a listed name, then appends each list entry that matched
+/// no header, which signs that no such header exists (RFC 6376 section 5.4). A critical
+/// single-value header is therefore listed twice when present, so no second one can be added,
+/// and once when absent. Other headers are listed only when present, so a later hop can still
+/// add one.
+fn signed_header_names(message: &[u8]) -> Result<Vec<&'static str>, KeyError> {
+    let parsed = MessageParser::new()
+        .parse_headers(message)
+        .ok_or(KeyError::Sign)?;
+    let present = |name: &HeaderName<'static>| parsed.headers().all(name.clone()).next().is_some();
+    let mut names = Vec::new();
+    for (name, header) in CRITICAL_SIGNED_HEADERS {
+        names.push(name);
+        if present(&header) {
+            names.push(name);
+        }
+    }
+    names.extend(
+        OPTIONAL_SIGNED_HEADERS
+            .into_iter()
+            .filter_map(|(name, header)| present(&header).then_some(name)),
+    );
+    Ok(names)
 }
 
 /// Renders bytes as lowercase hexadecimal digits.
@@ -1016,6 +1051,119 @@ mod tests {
             &mut signature,
         )?;
         UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, pkcs1).verify(message, &signature)?;
+        Ok(())
+    }
+
+    /// A prepared Submission: a trace, an 8-bit body, and no optional header.
+    const PREPARED: &[u8] =
+        "Received: from client.example.test by mail.example.test with ESMTPSA; \
+        Thu, 10 Dec 2026 10:00:00 +0000\r\n\
+        From: mail@example.test\r\nSubject: synthetic\r\n\
+        Date: Thu, 10 Dec 2026 10:00:00 +0000\r\nMessage-ID: <1@example.test>\r\n\r\n\
+        Un caf\u{e9}, s'il vous pla\u{ee}t.\r\n"
+            .as_bytes();
+
+    /// Signs `message` with a fresh key and returns the signed bytes and the public key.
+    fn signed(message: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Box<dyn std::error::Error>> {
+        let key = generate_rsa_2048()?;
+        let header = signature_header(
+            "example.test",
+            &SelectorName::new("mail")?,
+            &key.private_key_pkcs8_der,
+            message,
+        )?;
+        Ok((
+            [header.as_bytes(), message].concat(),
+            key.public_key_spki_der,
+        ))
+    }
+
+    async fn verified(
+        message: &[u8],
+        public_key: &[u8],
+    ) -> Result<testing::Verification, Box<dyn std::error::Error>> {
+        Ok(testing::verify(message, "mail", "example.test", public_key)
+            .await
+            .map_err(|error| error.to_string())?)
+    }
+
+    /// The `h=` names, lowercased and sorted, so that counts can be compared.
+    fn names(signed_headers: &[String]) -> Vec<String> {
+        let mut names: Vec<String> = signed_headers
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn a_prepared_submission_verifies() -> TestResult {
+        let (message, public_key) = signed(PREPARED)?;
+        let verification = verified(&message, &public_key).await?;
+        assert_eq!(verification.result, testing::DkimResult::Pass);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn headers_a_later_hop_adds_where_none_was_keep_the_signature_valid() -> TestResult {
+        let (message, public_key) = signed(PREPARED)?;
+        let added: &[u8] = b"To: undisclosed-recipients:;\r\nReply-To: list@example.test\r\n";
+        let verification = verified(&[added, &message].concat(), &public_key).await?;
+        assert_eq!(verification.result, testing::DkimResult::Pass);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_second_subject_breaks_the_signature() -> TestResult {
+        let (message, public_key) = signed(PREPARED)?;
+        let added: &[u8] = b"Subject: added in transit\r\n";
+        let verification = verified(&[added, &message].concat(), &public_key).await?;
+        assert!(matches!(verification.result, testing::DkimResult::Fail(_)));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_critical_headers_are_signed_beyond_the_ones_present() -> TestResult {
+        let (message, public_key) = signed(PREPARED)?;
+        let verification = verified(&message, &public_key).await?;
+        assert_eq!(
+            names(&verification.signed_headers),
+            [
+                "date",
+                "date",
+                "from",
+                "from",
+                "message-id",
+                "message-id",
+                "subject",
+                "subject",
+            ]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn each_present_header_is_listed_and_an_absent_critical_one_once() -> TestResult {
+        let (message, public_key) = signed(
+            b"From: mail@example.test\r\nto: a@external.test\r\nTO: b@external.test\r\n\
+              Content-Type: text/plain\r\nBcc: blind@external.test\r\n\r\nbody\r\n",
+        )?;
+        let verification = verified(&message, &public_key).await?;
+        assert_eq!(verification.result, testing::DkimResult::Pass);
+        assert_eq!(
+            names(&verification.signed_headers),
+            [
+                "content-type",
+                "date",
+                "from",
+                "from",
+                "message-id",
+                "subject",
+                "to",
+                "to",
+            ]
+        );
         Ok(())
     }
 }
