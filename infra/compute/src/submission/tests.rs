@@ -30,7 +30,7 @@ async fn a_signed_submission_survives_selector_demotion_before_commit() -> Resul
     };
     fixture.activate().await?;
     let account = fixture.mail_account(&ADDRESS.parse()?).await?;
-    let kek = fixture.activate_signing_selector().await?;
+    let (kek, public_key) = fixture.activate_signing_selector().await?;
     fixture
         .compute
         .databases
@@ -111,11 +111,34 @@ async fn a_signed_submission_survives_selector_demotion_before_commit() -> Resul
         .message_storage
         .get(fixture.instance, &key.parse()?)
         .await?;
-    assert!(bytes.starts_with(b"DKIM-Signature: "));
-    assert!(bytes.ends_with(b"From: mail@example.test\r\n\r\nsynthetic\xff\r\n"));
+    assert_signed_without_bcc(&bytes, &public_key).await?;
     assert_eq!(size, i64::try_from(bytes.len())?);
     assert!(has_8bit_body);
     fixture.cleanup().await
+}
+
+/// Asserts that `bytes` is the signed copy of [`MESSAGE`], without its Bcc header.
+async fn assert_signed_without_bcc(bytes: &[u8], public_key: &[u8]) -> Result<()> {
+    use haku_auth::dkim::testing::{DkimResult, verify};
+
+    assert!(bytes.starts_with(b"DKIM-Signature: "));
+    assert!(bytes.ends_with(b"From: mail@example.test\r\n\r\nsynthetic\xff\r\n"));
+    assert!(
+        !bytes
+            .windows(4)
+            .any(|window| window.eq_ignore_ascii_case(b"Bcc:"))
+    );
+    let verification = verify(bytes, "mail", DOMAIN, public_key)
+        .await
+        .map_err(|error| anyhow::anyhow!(error))?;
+    assert_eq!(verification.result, DkimResult::Pass);
+    assert!(
+        verification
+            .signed_headers
+            .iter()
+            .all(|name| !name.eq_ignore_ascii_case("Bcc"))
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -167,7 +190,7 @@ async fn refuses_a_signature_that_expands_the_message_beyond_the_growth_allowanc
     };
     fixture.activate().await?;
     let account = fixture.mail_account(&ADDRESS.parse()?).await?;
-    let kek = fixture.activate_signing_selector().await?;
+    let (kek, _public_key) = fixture.activate_signing_selector().await?;
     fixture
         .compute
         .databases
@@ -1159,7 +1182,10 @@ impl Fixture {
         Ok(std::fs::read_dir(self.message_directory())?.count())
     }
 
-    async fn activate_signing_selector(&self) -> Result<haku_auth::dkim::KeyEncryptionKey> {
+    /// Activates the selector `mail` and returns its key-encryption key and public key.
+    async fn activate_signing_selector(
+        &self,
+    ) -> Result<(haku_auth::dkim::KeyEncryptionKey, Vec<u8>)> {
         use haku_auth::dkim::{KeyBinding, KeyEncryptionKey, generate_rsa_2048, seal_private_key};
 
         let kek = KeyEncryptionKey::from_hex(SIGNING_KEK)?;
@@ -1175,7 +1201,7 @@ impl Fixture {
         )?;
         let selector = haku_storage::NewSelector {
             name: "mail".to_owned(),
-            public_key_spki_der: key.public_key_spki_der,
+            public_key_spki_der: key.public_key_spki_der.clone(),
             private_key_nonce: sealed.nonce.to_vec(),
             private_key_ciphertext: sealed.ciphertext,
             kek_id: kek.id().to_owned(),
@@ -1188,7 +1214,7 @@ impl Fixture {
             .databases
             .dkim_activate(self.instance, DOMAIN, "mail", kek.id(), NOW, 0)
             .await?;
-        Ok(kek)
+        Ok((kek, key.public_key_spki_der))
     }
 
     async fn activate(&self) -> Result<()> {
