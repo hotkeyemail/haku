@@ -1,0 +1,24 @@
+import { Demo } from "../../../design/demo";
+import { ComboboxBasic } from "../../../demos/combobox/basic";
+import comboboxBasicSource from "../../../demos/combobox/basic.tsx?raw";
+
+# Combobox
+
+A searchable select. The user types to filter the list, and arrow keys and Enter choose.
+
+## When to use
+
+- For a choice from a long list, such as domains, where typing finds the item faster.
+- For a list where the user needs to see the current value while searching.
+
+## When not to use
+
+- Not for a short list. Use `Select`.
+- Not for free text the user types. Use `Input`.
+- Not without a label. Give the field a `FieldLabel`.
+
+## Domain
+
+<Demo label="Pick from a long list by typing" source={comboboxBasicSource}>
+  <ComboboxBasic />
+</Demo>
