@@ -107,6 +107,7 @@ impl DeliveryQueue<'_> {
             return Ok(None);
         };
         state.progress.resize(state.addresses.len(), None);
+        let previous = state.progress.clone();
         let handoff = possible_handoff.map(|Json(handoff)| handoff);
         let mut unconfirmed_recipients = 0;
         if let Some(handoff) = &handoff {
@@ -130,15 +131,16 @@ impl DeliveryQueue<'_> {
         if remaining.is_zero() {
             state.expire();
         }
+        let update = state.pending_update(&previous);
         let saved = if state.eligible().is_empty() {
-            Checkpointed::Completed(self.complete(&mut tx, job_id, None, state, None).await?)
+            Checkpointed::Completed(self.complete(&mut tx, job_id, None, state, update).await?)
         } else {
             let delay = attempt_id.map_or(Duration::ZERO, |_| {
                 self.policy.delay_after(state.failed_attempts)
             });
             let delay = delay.min(remaining);
             Checkpointed::Scheduled(
-                self.schedule(&mut tx, (job_id, None), state, None, now, delay)
+                self.schedule(&mut tx, (job_id, None), state, update, now, delay)
                     .await?,
             )
         };

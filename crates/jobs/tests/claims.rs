@@ -6,13 +6,14 @@ use std::{
 };
 
 use haku_core::delivery::{Outcome, TerminalReason};
-use haku_delivery::RecipientOutcome;
+use haku_delivery::{DeliveryFailure, DeliveryReason, RecipientOutcome};
 use haku_jobs::{
     progress::RecipientProgress,
     retry::RetryPolicy,
     submission::{AttemptOutcome, Checkpointed, DeliveryClaim, DeliveryQueue},
     test_send::{CredentialFingerprint, DEFAULT_INSTANCE_CLAIM_LIMIT, TestClaim, TestQueue},
 };
+use haku_telemetry::redact::ReplyStage;
 use sqlx::{
     AssertSqlSafe, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -49,6 +50,7 @@ async fn a_takeover_before_the_handoff_record_adds_no_uncertainty() -> Result<()
     );
     assert_eq!(takeover.unconfirmed_recipients, 0);
     assert_eq!(fixture.progress(job).await?, [None]);
+    assert_eq!(fixture.queue(worker).due_updates().await?, []);
 
     assert!(!old_queue.renew(&old).await?);
     assert!(!old_queue.record_handoff(&old, &[0]).await?);
@@ -68,16 +70,51 @@ async fn a_takeover_marks_only_the_recorded_recipients_unconfirmed_and_backs_off
         return Ok(());
     };
     let job = fixture
-        .submission(&["refused@example.net", "accepted@example.net"])
+        .submission(&[
+            "delivered@example.net",
+            "refused@example.net",
+            "accepted@example.net",
+        ])
         .await?;
     let worker = Uuid::new_v4();
-    let old = fixture.claim(worker).await?;
+    let start = SystemTime::now();
+    let first_queue = fixture.queue(worker).at(start);
+    let first = first_queue.claim().await?.ok_or("the Job is not due")?;
+    assert!(first_queue.record_handoff(&first, &[0]).await?);
+    let refused = RecipientOutcome::Temporary(DeliveryFailure {
+        stage: ReplyStage::Rcpt,
+        reason: DeliveryReason::Rejected,
+        smtp_code: Some(451),
+        enhanced_status: None,
+        smtp_reply_summary: None,
+    });
+    first_queue
+        .checkpoint(
+            &first,
+            &AttemptOutcome::Recipients(vec![RecipientOutcome::Accepted, refused.clone(), refused]),
+        )
+        .await?;
+    let first_updates = first_queue.due_updates().await?;
+    let [first_update] = first_updates.as_slice() else {
+        return Err("the first checkpoint did not queue an update".into());
+    };
+
+    let now = start + 31 * MINUTE;
+    let old_queue = fixture.queue(worker).at(now);
+    let old = old_queue
+        .claim()
+        .await?
+        .ok_or("the first retry is not due")?;
+    assert_eq!(
+        old.recipients,
+        ["refused@example.net", "accepted@example.net"]
+    );
     // The server refused the first at RCPT, so only the second could receive the Message.
-    assert!(fixture.queue(worker).record_handoff(&old, &[1]).await?);
+    assert!(old_queue.record_handoff(&old, &[1]).await?);
     fixture.expire_claim(job).await?;
 
-    let now = SystemTime::now();
-    let recovered = fixture.queue(Uuid::new_v4()).at(now).recover().await?;
+    let recovering = fixture.queue(Uuid::new_v4()).at(now);
+    let recovered = recovering.recover().await?;
     let [takeover] = recovered.as_slice() else {
         return Err(format!("the expired claim was not taken over: {recovered:?}").into());
     };
@@ -86,30 +123,41 @@ async fn a_takeover_marks_only_the_recorded_recipients_unconfirmed_and_backs_off
     let Checkpointed::Scheduled(retry) = &takeover.saved else {
         return Err(format!("the Job was not rescheduled: {takeover:?}").into());
     };
-    assert_eq!(retry.retry_delay, 30 * MINUTE);
-    let progress = fixture.progress(job).await?;
-    assert_eq!(progress[0], None);
-    let unconfirmed = progress[1].as_ref().ok_or("no progress was saved")?;
+    assert_eq!(retry.retry_delay, 60 * MINUTE);
+
+    // A Compute acknowledgement may race recovery. It must leave the new status pending.
+    recovering.acknowledge_update(first_update).await?;
+    let updates = recovering.due_updates().await?;
+    let [update] = updates.as_slice() else {
+        return Err(format!("takeover did not queue a status update: {updates:?}").into());
+    };
+    assert_eq!(update.submission_id, job.into());
+    assert!(update.version > first_update.version);
     assert_eq!(
-        (unconfirmed.outcome, unconfirmed.delivery_uncertain),
-        (Outcome::HandoffUnconfirmedRetrying, true)
+        update
+            .recipients
+            .iter()
+            .map(|recipient| (recipient.position, recipient.delivery.outcome))
+            .collect::<Vec<_>>(),
+        [
+            (0, Outcome::AcceptedByRemote),
+            (1, Outcome::TemporaryFailed),
+            (2, Outcome::HandoffUnconfirmedRetrying)
+        ]
     );
 
     // The old Worker's late reply cannot overwrite what the takeover recorded.
-    assert!(
-        fixture
-            .queue(worker)
-            .checkpoint(&old, &accepted(2))
-            .await?
-            .is_none()
-    );
-    assert_eq!(fixture.progress(job).await?, progress);
+    assert!(old_queue.checkpoint(&old, &accepted(2)).await?.is_none());
+    assert_eq!(recovering.due_updates().await?, updates);
 
-    let early = fixture.queue(worker).at(now + 29 * MINUTE);
+    let early = fixture.queue(worker).at(now + 59 * MINUTE);
     assert!(early.claim().await?.is_none());
-    let later = fixture.queue(worker).at(now + 31 * MINUTE);
+    let later = fixture.queue(worker).at(now + 61 * MINUTE);
     let claim = later.claim().await?.ok_or("the retry is not due")?;
-    assert_eq!(claim.recipients.len(), 2);
+    assert_eq!(
+        claim.recipients,
+        ["refused@example.net", "accepted@example.net"]
+    );
     // The record was closed, so this attempt can write its own.
     assert!(later.record_handoff(&claim, &[0, 1]).await?);
     fixture.cleanup().await
@@ -139,6 +187,16 @@ async fn a_takeover_after_the_retry_window_ends_the_job_unconfirmed() -> Result<
         return Err(format!("the Job did not complete: {recovered:?}").into());
     };
     assert_eq!((completion.unconfirmed, completion.retry_exhausted), (1, 1));
+    let updates = queue.due_updates().await?;
+    let [update] = updates.as_slice() else {
+        return Err(format!("completion did not queue a status update: {updates:?}").into());
+    };
+    assert_eq!(update.submission_id, job.into());
+    assert_eq!(update.recipients[0].delivery.outcome, Outcome::Unconfirmed);
+    assert_eq!(
+        update.recipients[1].delivery.outcome,
+        Outcome::RetryExhausted
+    );
     let progress = fixture.progress(job).await?;
     let sent = progress[0].as_ref().ok_or("no progress was saved")?;
     assert_eq!(
