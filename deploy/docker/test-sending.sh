@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by test.sh once the seed and scripted receiver are ready.
+# Each [[ ]] check returns explicitly: bash 3.2, as on macOS, ignores its failure under `set -e`.
 sending_test() {
   docker compose run --rm --no-deps -T seed bun src/sending.ts test \
     --domain example.test --from "$HAKU_SEED_MAIL_ADDRESS" --to "$1" --connection "$2"
@@ -46,15 +47,15 @@ check_sending() {
     echo "An unknown Sending Connection was accepted" >&2
     return 1
   fi
-  [[ "$outcome" == *"Unknown Sending Connection"* ]]
+  [[ "$outcome" == *"Unknown Sending Connection"* ]] || return 1
 
   registry_query "UPDATE sending_catalog SET refreshed_at = clock_timestamp() - interval '1 hour'"
   if ! outcome=$(sending_test "$recipient" implicit 2>&1); then
     printf '%s\n' "$outcome" >&2
     return 1
   fi
-  [[ "$outcome" == *"Sending Connection catalog is stale"* ]]
-  [[ "$outcome" == *'"username":"[redacted]"'* && "$outcome" != *"fixture@example.net"* ]]
+  [[ "$outcome" == *"Sending Connection catalog is stale"* ]] || return 1
+  [[ "$outcome" == *'"username":"[redacted]"'* && "$outcome" != *"fixture@example.net"* ]] || return 1
   sending_status | grep -q 'active: implicit.*last test: passed'
   sending_test "$recipient" starttls
   sending_status | grep -q 'active: starttls.*last test: passed'
@@ -78,24 +79,24 @@ PYTHON
 
   outcome=$(refused_test '{"reject_auth": true}' auth)
   [[ "$outcome" == *'"code":535'* && "$outcome" == *'"enhancedStatus":"5.7.8"'* &&
-     "$outcome" == *'"summary":null'* ]]
+     "$outcome" == *'"summary":null'* ]] || return 1
   outcome=$(refused_test '{"size": 1}' mail)
-  [[ "$outcome" == *'"reason":"size_limit"'* && "$outcome" == *'1 octet'* ]]
+  [[ "$outcome" == *'"reason":"size_limit"'* && "$outcome" == *'1 octet'* ]] || return 1
   outcome=$(refused_test '{"recipient_replies": {"external-recipient@example.net": "550 5.1.1 rejected"}}' rcpt)
-  [[ "$outcome" == *'"code":550'* && "$outcome" == *'"enhancedStatus":"5.1.1"'* ]]
+  [[ "$outcome" == *'"code":550'* && "$outcome" == *'"enhancedStatus":"5.1.1"'* ]] || return 1
   outcome=$(refused_test '{}' tls bad-certificate-name)
-  [[ "$outcome" == *'"reason":"certificate_name_mismatch"'* ]]
+  [[ "$outcome" == *'"reason":"certificate_name_mismatch"'* ]] || return 1
 
   outcome=$(refused_test "{\"final_reply\": \"550 5.7.1 denied for $recipient\"}" final_reply)
   [[ "$outcome" == *'"code":550'* &&
-     "$outcome" == *'"enhancedStatus":"5.7.1"'* && "$outcome" == *'[redacted]@example.net'* ]]
-  [[ "$outcome" != *"$recipient"* ]]
+     "$outcome" == *'"enhancedStatus":"5.7.1"'* && "$outcome" == *'[redacted]@example.net'* ]] || return 1
+  [[ "$outcome" != *"$recipient"* ]] || return 1
   sending_status | grep -q 'active: starttls.*last test: failed'
 
   check_redacted_credentials
 
   outcome=$(refused_test '{"drop_after_data": true}' final_reply)
-  [[ "$outcome" == *'"deliveryUncertain":true'* ]]
+  [[ "$outcome" == *'"deliveryUncertain":true'* ]] || return 1
   sending_status | grep -q 'active: starttls.*last test: failed'
 }
 
@@ -105,11 +106,11 @@ check_redacted_credentials() {
   password=$(<"$HAKU_SMTP_FIXTURES/password")
   outcome=$(refused_test "{\"final_reply\": \"550 5.7.1 fixture@example.net $password denied\"}" final_reply)
   [[ "$outcome" == *'"summary":"[redacted] [redacted] denied"'* &&
-     "$outcome" != *"fixture@example.net"* && "$outcome" != *"$password"* ]]
+     "$outcome" != *"fixture@example.net"* && "$outcome" != *"$password"* ]] || return 1
   for connection in literal-username quoted-username; do
     outcome=$(refused_test '{}' auth "$connection")
     [[ "$outcome" == *'"username":"[redacted]"'* && "$outcome" != *secret* &&
-       "$outcome" != *"$password"* ]]
+       "$outcome" != *"$password"* ]] || return 1
   done
 }
 
@@ -134,12 +135,12 @@ check_interrupted_test() {
     fi
     sleep 1
   done
-  [[ "$test_id" =~ ^[0-9a-f-]{36}$ ]]
+  [[ "$test_id" =~ ^[0-9a-f-]{36}$ ]] || return 1
   if competing=$(sending_test "$recipient" starttls 2>&1); then
     echo "A concurrent Test Send was accepted for the same Domain" >&2
     return 1
   fi
-  [[ "$competing" == *"$test_id is already running"* ]]
+  [[ "$competing" == *"$test_id is already running"* ]] || return 1
 
   docker compose kill worker
   registry_query "UPDATE jobs SET claim_expires_at = clock_timestamp() WHERE test_id = '$test_id'"

@@ -112,7 +112,7 @@ if outcome=$(sending_test external-recipient@example.net implicit 2>&1); then
   echo "Test Send was accepted before Worker published the catalog" >&2
   exit 1
 fi
-[[ "$outcome" == *"has not published a Sending Connection catalog"* ]]
+[[ "$outcome" == *"has not published a Sending Connection catalog"* ]] || exit 1
 docker compose up --detach worker
 for attempt in {1..30}; do
   if test "$(docker compose exec -T postgres psql --username=haku --dbname=haku \
