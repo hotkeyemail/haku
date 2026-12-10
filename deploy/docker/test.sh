@@ -80,6 +80,14 @@ cat > "$HAKU_SENDING_DIRECTORY/connections.json" <<EOF
       "kind": "external_smtp", "host": "smtp-receiver", "port": 2587,
       "tls": "starttls", "username": "fixture@example.net", "password_file": "password"
     },
+    "literal-username": {
+      "kind": "external_smtp", "host": "smtp-receiver", "port": 2465,
+      "tls": "implicit_tls", "username": "secret-user@[192.0.2.1]", "password_file": "password"
+    },
+    "quoted-username": {
+      "kind": "external_smtp", "host": "smtp-receiver", "port": 2465,
+      "tls": "implicit_tls", "username": "\\"secret user\\"@provider.test", "password_file": "password"
+    },
     "bad-certificate-name": {
       "kind": "external_smtp", "host": "wrong-smtp-name", "port": 2465,
       "tls": "implicit_tls", "username": "fixture@example.net", "password_file": "password"

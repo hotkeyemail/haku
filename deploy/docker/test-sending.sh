@@ -54,8 +54,7 @@ check_sending() {
     return 1
   fi
   [[ "$outcome" == *"Sending Connection catalog is stale"* ]]
-  [[ "$outcome" == *'"username":"[redacted]@example.net"'* &&
-     "$outcome" != *"fixture@example.net"* ]]
+  [[ "$outcome" == *'"username":"[redacted]"'* && "$outcome" != *"fixture@example.net"* ]]
   sending_status | grep -q 'active: implicit.*last test: passed'
   sending_test "$recipient" starttls
   sending_status | grep -q 'active: starttls.*last test: passed'
@@ -93,9 +92,25 @@ PYTHON
   [[ "$outcome" != *"$recipient"* ]]
   sending_status | grep -q 'active: starttls.*last test: failed'
 
+  check_redacted_credentials
+
   outcome=$(refused_test '{"drop_after_data": true}' final_reply)
   [[ "$outcome" == *'"deliveryUncertain":true'* ]]
   sending_status | grep -q 'active: starttls.*last test: failed'
+}
+
+# No output repeats the configured username or password, whatever form the username takes.
+check_redacted_credentials() {
+  local password outcome connection
+  password=$(<"$HAKU_SMTP_FIXTURES/password")
+  outcome=$(refused_test "{\"final_reply\": \"550 5.7.1 fixture@example.net $password denied\"}" final_reply)
+  [[ "$outcome" == *'"summary":"[redacted] [redacted] denied"'* &&
+     "$outcome" != *"fixture@example.net"* && "$outcome" != *"$password"* ]]
+  for connection in literal-username quoted-username; do
+    outcome=$(refused_test '{}' auth "$connection")
+    [[ "$outcome" == *'"username":"[redacted]"'* && "$outcome" != *secret* &&
+       "$outcome" != *"$password"* ]]
+  done
 }
 
 registry_query() {

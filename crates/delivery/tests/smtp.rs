@@ -58,6 +58,16 @@ fn adapter(
     mode: ExternalTls,
     roots: RootCertStore,
 ) -> ExternalSmtp {
+    adapter_as(listener, name, mode, roots, "user")
+}
+
+fn adapter_as(
+    listener: &TcpListener,
+    name: &'static str,
+    mode: ExternalTls,
+    roots: RootCertStore,
+    username: &str,
+) -> ExternalSmtp {
     let endpoint = SmtpEndpoint {
         address: listener.local_addr().expect("bound address"),
         tls_name: ServerName::try_from(name).expect("valid TLS name"),
@@ -66,7 +76,7 @@ fn adapter(
     ExternalSmtp::with_roots(
         endpoint,
         mode,
-        SmtpCredentials::new("user".into(), PASSWORD.into()),
+        SmtpCredentials::new(username.into(), PASSWORD.into()),
         roots,
     )
 }
@@ -1367,9 +1377,80 @@ async fn recipient_reply_summaries_replace_passwords_and_keep_rejection_text() {
     );
     assert_eq!(
         permanent(&outcomes[1]).smtp_reply_summary.as_deref(),
-        Some("user mailbox unavailable")
+        Some("[redacted] mailbox unavailable")
     );
     server.await.expect("scripted receiver");
+}
+
+#[tokio::test]
+async fn reply_summaries_never_repeat_the_configured_credentials() {
+    // (configured username, reply text, summary)
+    let split_password = PASSWORD.replacen('-', "\u{200B}-", 1);
+    let cases = [
+        (
+            "secret-user@[192.0.2.1]",
+            "login secret-user@[192.0.2.1] refused".to_owned(),
+            "login [redacted] refused",
+        ),
+        (
+            "\"secret user\"@provider.test",
+            "login \"secret user\"@provider.test refused".to_owned(),
+            "login [redacted] refused",
+        ),
+        (
+            "secret-user",
+            "login sec\u{200B}ret-user refused".to_owned(),
+            "login [redacted] refused",
+        ),
+        (
+            "secret-user",
+            format!("password {split_password} refused"),
+            "password [redacted] refused",
+        ),
+        // A username inside the password must not leave the rest of the password behind.
+        (
+            "password-sentinel",
+            format!("{PASSWORD} refused"),
+            "[redacted] refused",
+        ),
+        // A username inside another address must not leave the rest of the local part behind.
+        (
+            "info",
+            "<jane.info@recipient.test> unknown".to_owned(),
+            "[redacted]@recipient.test unknown",
+        ),
+    ];
+    for (username, text, summary) in cases {
+        let (tls, roots) = tls();
+        let listener = listener().await;
+        let adapter = adapter_as(&listener, TLS_NAME, ExternalTls::Implicit, roots, username);
+        let rejection = format!("550 {text}\r\n");
+        let server = tokio::spawn(async move {
+            let mut stream = logged_in(listener, tls).await;
+            envelope(
+                &mut stream,
+                "MAIL FROM:<sender@haku.test> SIZE=51\r\n",
+                &[rejection.as_bytes()],
+            )
+            .await;
+            quit(&mut stream).await;
+        });
+        let outcomes = attempt(
+            &adapter,
+            MESSAGE,
+            false,
+            1,
+            Box::new(unexpected_permission),
+            &CancellationToken::new(),
+        )
+        .await;
+        assert_eq!(
+            permanent(&outcomes[0]).smtp_reply_summary.as_deref(),
+            Some(summary),
+            "{text}"
+        );
+        server.await.expect("scripted receiver");
+    }
 }
 
 #[tokio::test(start_paused = true)]

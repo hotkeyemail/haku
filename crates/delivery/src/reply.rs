@@ -12,14 +12,13 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use crate::{DeliveryFailure, DeliveryReason, RecipientOutcome};
 
 pub(super) struct Diagnostics<'a> {
-    password: Option<&'a str>,
+    credentials: &'a [&'a str],
 }
 
 impl<'a> Diagnostics<'a> {
-    pub(super) fn new(password: Option<&'a str>) -> Self {
-        Self {
-            password: password.filter(|password| !password.is_empty()),
-        }
+    /// `credentials` are the values a server could repeat and no diagnostic may carry.
+    pub(super) fn new(credentials: &'a [&'a str]) -> Self {
+        Self { credentials }
     }
 
     pub(super) fn rejection(
@@ -95,12 +94,7 @@ impl<'a> Diagnostics<'a> {
     }
 
     fn summary(&self, stage: ReplyStage, reply: &str) -> Option<String> {
-        let redacted = self
-            .password
-            .filter(|password| reply.contains(*password))
-            .map(|password| reply.replace(password, "[redacted]"));
-        reply_summary(stage, redacted.as_deref().unwrap_or(reply))
-            .filter(|summary| !summary.is_empty())
+        reply_summary(stage, reply, self.credentials).filter(|summary| !summary.is_empty())
     }
 }
 

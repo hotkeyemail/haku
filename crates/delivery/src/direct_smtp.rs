@@ -78,7 +78,7 @@ impl DirectSmtp {
         server_name: &str,
         batch: DeliveryBatch<'_>,
     ) -> CandidateOutcome {
-        let diagnostics = Diagnostics::new(None);
+        let diagnostics = Diagnostics::new(&[]);
         let cancellation = batch.cancellation;
         let (client, capabilities) = match self.connect(cancellation, &diagnostics, address).await {
             Ok(session) => session,

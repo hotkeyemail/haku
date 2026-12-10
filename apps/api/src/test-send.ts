@@ -299,12 +299,10 @@ export const sendingTest = Effect.fn("sendingTest")(function* (
     }),
   );
   const { settings: connectionSettings } = result;
+  // Output never repeats a configured credential. Worker has already removed both from the summary.
   const diagnosticSettings =
     connectionSettings.kind === "external_smtp"
-      ? {
-          ...connectionSettings,
-          username: connectionSettings.username.replace(/\S+@([A-Za-z0-9.-]+)/g, "[redacted]@$1"),
-        }
+      ? { ...connectionSettings, username: "[redacted]" }
       : connectionSettings;
   yield* Console.log(JSON.stringify({ testId: id, ...result, settings: diagnosticSettings }));
   if (result.state !== "passed" || !result.activated) {

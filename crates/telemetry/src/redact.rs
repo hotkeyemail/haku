@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 /// Printed in place of every redacted value.
 const REDACTED: &str = "[redacted]";
 
+/// Stands for a removed secret while addresses are scrubbed. It counts as address text, so a
+/// secret found inside an address leaves the address whole for the scrubber. It is a private-use
+/// character, which replies lose before the secrets are looked for.
+const SECRET_MARK: char = '\u{E000}';
+
 /// Longest reply summary kept, in UTF-8 bytes.
 pub const REPLY_SUMMARY_LIMIT: usize = 160;
 
@@ -109,27 +114,20 @@ pub enum ReplyStage {
 
 /// Summarizes an SMTP reply for logs.
 ///
-/// Returns `None` for [`ReplyStage::Auth`]. Otherwise email-like tokens become `[redacted]@domain`,
-/// control characters and newlines collapse to single spaces, invisible format characters are
-/// removed, and the text is cut to [`REPLY_SUMMARY_LIMIT`] bytes without splitting a character.
+/// Returns `None` for [`ReplyStage::Auth`]. Otherwise exact occurrences of each of `secrets`, such
+/// as the credentials used in the exchange, become `[redacted]`, other email-like tokens become
+/// `[redacted]@domain`, control characters and newlines collapse to single spaces, invisible format
+/// characters are removed, and the text is cut to [`REPLY_SUMMARY_LIMIT`] bytes without splitting a
+/// character.
 #[must_use]
-pub fn reply_summary(stage: ReplyStage, reply: &str) -> Option<String> {
+pub fn reply_summary(stage: ReplyStage, reply: &str, secrets: &[&str]) -> Option<String> {
     if stage == ReplyStage::Auth {
         return None;
     }
-    // Hidden characters go first, so they can't split an address and slip it past redaction.
-    let printable: String = reply
-        .chars()
-        .filter(|&character| !is_invisible(character))
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect();
-    let without_addresses = redact_email_tokens(&printable);
+    // Hidden characters go first, so they can't split a secret or an address and slip it past
+    // redaction.
+    let without_secrets = mark_secrets(printable(reply), secrets);
+    let without_addresses = redact_email_tokens(&without_secrets).replace(SECRET_MARK, REDACTED);
     let collapsed = without_addresses
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -137,14 +135,41 @@ pub fn reply_summary(stage: ReplyStage, reply: &str) -> Option<String> {
     Some(truncate_utf8(&collapsed, REPLY_SUMMARY_LIMIT).to_owned())
 }
 
+/// The text without invisible characters or the secret mark, and with controls as spaces.
+fn printable(text: &str) -> String {
+    text.chars()
+        .filter(|&character| !is_invisible(character) && character != SECRET_MARK)
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect()
+}
+
+/// Replaces each occurrence of a secret with [`SECRET_MARK`].
+fn mark_secrets(mut text: String, secrets: &[&str]) -> String {
+    let mut secrets: Vec<String> = secrets.iter().map(|secret| printable(secret)).collect();
+    // Longest first, so a secret inside another one doesn't leave the rest of it behind.
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
+        text = text.replace(secret.as_str(), SECRET_MARK.encode_utf8(&mut [0; 4]));
+    }
+    text
+}
+
 /// Characters that may appear in the local part of an address (RFC 5322 `atext`, plus `.`).
 fn is_local_character(character: char) -> bool {
-    character.is_alphanumeric() || "!#$%&'*+-/=?^_`{|}~.".contains(character)
+    character.is_alphanumeric()
+        || character == SECRET_MARK
+        || "!#$%&'*+-/=?^_`{|}~.".contains(character)
 }
 
 /// Characters that may appear in a domain name.
 fn is_domain_character(character: char) -> bool {
-    character.is_alphanumeric() || character == '-' || character == '.'
+    character.is_alphanumeric() || matches!(character, '-' | '.' | SECRET_MARK)
 }
 
 /// Zero-width and bidirectional format characters, which can hide or reorder text in a log line.
@@ -186,7 +211,7 @@ fn redact_email_tokens(text: &str) -> String {
         });
         let is_address = local_start < at
             && domain_end > at + 1
-            && (chars[at + 1].is_alphanumeric() || chars[at + 1] == '[');
+            && (chars[at + 1].is_alphanumeric() || matches!(chars[at + 1], '[' | SECRET_MARK));
         if !is_address {
             search_from = at + 1;
             continue;
@@ -301,7 +326,7 @@ mod tests {
     #[test]
     fn permanent_rejection_names_no_recipient_local_part() {
         let reply = format!("550 5.1.1 <{SENTINEL}@recipient.test>");
-        let summary = reply_summary(ReplyStage::Rcpt, &reply).unwrap_or_default();
+        let summary = reply_summary(ReplyStage::Rcpt, &reply, &[]).unwrap_or_default();
         assert_eq!(summary, "550 5.1.1 [redacted]@recipient.test");
         assert!(!summary.contains(SENTINEL));
     }
@@ -317,7 +342,7 @@ mod tests {
             ReplyStage::Data,
             ReplyStage::FinalReply,
         ] {
-            let summary = reply_summary(stage, &reply).unwrap_or_default();
+            let summary = reply_summary(stage, &reply, &[]).unwrap_or_default();
             assert!(!summary.contains(SENTINEL), "{stage:?}: {summary}");
         }
     }
@@ -329,7 +354,7 @@ mod tests {
             format!("550 5.1.1 {SENTINEL}@\u{200B}recipient.test"),
             "550 5.1.1 sen\u{200B}tinel-body-7f3a@recipient.test".to_owned(),
         ] {
-            let summary = reply_summary(ReplyStage::Rcpt, &reply).unwrap_or_default();
+            let summary = reply_summary(ReplyStage::Rcpt, &reply, &[]).unwrap_or_default();
             assert!(!summary.contains(SENTINEL), "{summary}");
             assert!(!summary.contains("tinel-body"), "{summary}");
         }
@@ -339,12 +364,12 @@ mod tests {
     fn quoted_local_parts_and_address_literals_are_redacted() {
         let quoted = format!("550 5.1.1 <\"{SENTINEL} user\"@recipient.test> unknown");
         assert_eq!(
-            reply_summary(ReplyStage::Rcpt, &quoted).as_deref(),
+            reply_summary(ReplyStage::Rcpt, &quoted, &[]).as_deref(),
             Some("550 5.1.1 [redacted]@recipient.test unknown")
         );
         let literal = format!("550 5.1.1 <{SENTINEL}@[192.0.2.1]> unknown");
         assert_eq!(
-            reply_summary(ReplyStage::Rcpt, &literal).as_deref(),
+            reply_summary(ReplyStage::Rcpt, &literal, &[]).as_deref(),
             Some("550 5.1.1 [redacted]@[192.0.2.1] unknown")
         );
     }
@@ -352,12 +377,12 @@ mod tests {
     #[test]
     fn auth_reply_is_never_summarized() {
         let reply = format!("535 5.7.8 {SENTINEL} rejected");
-        assert_eq!(reply_summary(ReplyStage::Auth, &reply), None);
+        assert_eq!(reply_summary(ReplyStage::Auth, &reply, &[]), None);
     }
 
     #[test]
     fn scrubs_bare_and_bracketed_addresses_and_keeps_punctuation() {
-        let summary = reply_summary(ReplyStage::Data, "to a@x.test and <b@y.test>. Thanks");
+        let summary = reply_summary(ReplyStage::Data, "to a@x.test and <b@y.test>. Thanks", &[]);
         assert_eq!(
             summary.as_deref(),
             Some("to [redacted]@x.test and [redacted]@y.test. Thanks")
@@ -367,20 +392,20 @@ mod tests {
     #[test]
     fn leaves_ordinary_reply_text_alone() {
         assert_eq!(
-            reply_summary(ReplyStage::Connect, "421 4.7.0 try again later").as_deref(),
+            reply_summary(ReplyStage::Connect, "421 4.7.0 try again later", &[]).as_deref(),
             Some("421 4.7.0 try again later")
         );
     }
 
     #[test]
     fn collapses_newlines_and_control_characters_to_one_space() {
-        let summary = reply_summary(ReplyStage::FinalReply, "250 first\r\n250 second\x07\n");
+        let summary = reply_summary(ReplyStage::FinalReply, "250 first\r\n250 second\x07\n", &[]);
         assert_eq!(summary.as_deref(), Some("250 first 250 second"));
     }
 
     #[test]
     fn strips_invisible_format_characters() {
-        let summary = reply_summary(ReplyStage::FinalReply, "ok\u{200B}ay\u{202E}!");
+        let summary = reply_summary(ReplyStage::FinalReply, "ok\u{200B}ay\u{202E}!", &[]);
         assert_eq!(summary.as_deref(), Some("okay!"));
     }
 
@@ -388,7 +413,7 @@ mod tests {
     fn truncates_on_a_character_boundary() {
         // Each "é" is two UTF-8 bytes, so the limit falls exactly between characters.
         let reply = "é".repeat(REPLY_SUMMARY_LIMIT);
-        let summary = reply_summary(ReplyStage::FinalReply, &reply).unwrap_or_default();
+        let summary = reply_summary(ReplyStage::FinalReply, &reply, &[]).unwrap_or_default();
         assert_eq!(summary.len(), REPLY_SUMMARY_LIMIT);
         assert!(summary.chars().all(|character| character == 'é'));
     }
@@ -397,7 +422,7 @@ mod tests {
     fn truncation_never_splits_a_multibyte_character() {
         // A three-byte character straddles the limit, so it must be dropped whole.
         let reply = format!("{}€", "a".repeat(REPLY_SUMMARY_LIMIT - 1));
-        let summary = reply_summary(ReplyStage::FinalReply, &reply).unwrap_or_default();
+        let summary = reply_summary(ReplyStage::FinalReply, &reply, &[]).unwrap_or_default();
         assert_eq!(summary, "a".repeat(REPLY_SUMMARY_LIMIT - 1));
     }
 }
