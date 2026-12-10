@@ -25,4 +25,12 @@ export const designNav: DesignNavGroup[] = [
       { title: "Text", to: "/design/components/text" },
     ],
   },
+  {
+    title: "Examples",
+    items: [
+      { title: "Message viewer", to: "/design/examples/message-viewer" },
+      { title: "Stat tile", to: "/design/examples/stat-tile" },
+      { title: "Console", to: "/design/examples/console" },
+    ],
+  },
 ];
