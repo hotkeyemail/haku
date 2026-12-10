@@ -18,6 +18,8 @@ pub(crate) enum JobKind {
     Submission,
 }
 
+/// Picks a Job that looked eligible without locking it. This is only a hint: [`reserve`]
+/// decides whether it can still be claimed.
 pub(crate) async fn candidate(
     tx: &mut Transaction<'_, Postgres>,
     skipped: &[Uuid],
@@ -42,6 +44,9 @@ pub(crate) async fn candidate(
     .await
 }
 
+/// Locks a candidate for claiming. This check is authoritative: another transaction can hold,
+/// defer, claim or complete the Job after [`candidate`] saw it, so every eligibility condition
+/// of the row is checked again once both locks are held.
 pub(crate) async fn reserve(
     tx: &mut Transaction<'_, Postgres>,
     job_id: Uuid,
@@ -61,7 +66,9 @@ pub(crate) async fn reserve(
     }
     Ok(sqlx::query(
         "SELECT job_id FROM jobs WHERE job_id = $1 AND claimed_by IS NULL
-           AND completed_at IS NULL FOR UPDATE SKIP LOCKED",
+           AND completed_at IS NULL
+           AND due_at <= clock_timestamp() AND expires_at > clock_timestamp()
+         FOR UPDATE SKIP LOCKED",
     )
     .bind(job_id)
     .fetch_optional(&mut **tx)
@@ -83,4 +90,72 @@ pub(crate) async fn owns_domain(
         .fetch_one(&mut **tx)
         .await?;
     Ok(owner == Some(instance))
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::{AssertSqlSafe, PgPool, postgres::PgConnectOptions};
+    use uuid::Uuid;
+
+    use super::{JobKind, candidate, reserve};
+
+    type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+    #[tokio::test]
+    async fn reserve_refuses_a_candidate_that_stopped_being_eligible() -> Result<()> {
+        let Ok(url) = std::env::var("HAKU_TEST_REGISTRY_URL") else {
+            return Ok(());
+        };
+        let admin = PgPool::connect(&url).await?;
+        // A private queue keeps other tests' claims away from the Job.
+        let schema = format!("claims_{}", Uuid::new_v4().simple());
+        sqlx::query(AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+            .execute(&admin)
+            .await?;
+        let options: PgConnectOptions = url.parse()?;
+        let registry =
+            PgPool::connect_with(options.options([("search_path", format!("{schema},public"))]))
+                .await?;
+        sqlx::query("CREATE TABLE jobs (LIKE public.jobs INCLUDING ALL)")
+            .execute(&registry)
+            .await?;
+
+        // What another Worker or the clock can commit between selection and locking.
+        for change in [
+            "due_at = 'infinity', claimed_by = NULL, claim_expires_at = NULL",
+            "due_at = clock_timestamp() + interval '30 minutes'",
+            "expires_at = clock_timestamp()",
+        ] {
+            let (job, instance) = (Uuid::new_v4(), Uuid::new_v4());
+            sqlx::query(
+                "INSERT INTO jobs (job_id, instance_id, domain, mail_account_id, submission_id,
+                                   message_object, message_size, envelope_sender, recipients,
+                                   expires_at)
+                 VALUES ($1, $2, 'jobs.example.test', 'synthetic', $1::uuid::text, 'object', 12,
+                         'from@jobs.example.test', '{}', clock_timestamp() + interval '1 hour')",
+            )
+            .bind(job)
+            .bind(instance)
+            .execute(&registry)
+            .await?;
+            let mut tx = registry.begin().await?;
+            let picked = candidate(&mut tx, &[], 1, JobKind::Submission).await?;
+            assert_eq!(picked, Some((job, instance)), "{change}");
+            sqlx::query(AssertSqlSafe(format!(
+                "UPDATE jobs SET {change} WHERE job_id = $1"
+            )))
+            .bind(job)
+            .execute(&registry)
+            .await?;
+            assert!(!reserve(&mut tx, job, instance).await?, "{change}");
+            tx.rollback().await?;
+            sqlx::query("DELETE FROM jobs").execute(&registry).await?;
+        }
+
+        registry.close().await;
+        sqlx::query(AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+            .execute(&admin)
+            .await?;
+        Ok(())
+    }
 }
