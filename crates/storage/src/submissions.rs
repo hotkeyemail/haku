@@ -34,7 +34,7 @@ impl Default for SendingLimits {
 }
 
 /// Recipient charges visible in one quota snapshot.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub struct SubmissionQuota {
     mail_account: i64,
     instance: i64,
@@ -108,7 +108,7 @@ pub enum RecordSubmissionError {
     /// The client's `ifInState` no longer matches the Mail Account.
     #[error("the submission state changed")]
     StateMismatch,
-    /// Another Submission changed the quota snapshot used by this batch.
+    /// Concurrent Submissions left no room for part of a batch that preflight had admitted.
     #[error("the rolling recipient quota changed")]
     QuotaChanged,
     /// SQLite failed before the commit was attempted.

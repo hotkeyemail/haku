@@ -8,8 +8,7 @@ use haku_core::{
 use sqlx::{Connection, SqliteConnection, Transaction};
 
 use super::{
-    NewSubmission, RecordSubmissionError, SendingLimits, SubmissionQuota, check_flag, read_quota,
-    record_prepared_submission,
+    NewSubmission, RecordSubmissionError, SendingLimits, check_flag, record_prepared_submission,
 };
 use crate::{InstanceDatabases, InstanceId, MailAccountId, delivery::counter_u64};
 
@@ -36,8 +35,6 @@ pub struct NewJmapSubmission<'a> {
 pub struct SubmissionGuard {
     /// Both quota limits to enforce.
     pub limits: SendingLimits,
-    /// Charges visible during preflight.
-    pub quota: SubmissionQuota,
     /// State requested by the client, if any.
     pub if_in_state: Option<u64>,
 }
@@ -49,12 +46,9 @@ pub struct JmapSubmissionCommit {
     pub old_state: u64,
     /// Mail Account state after acceptance.
     pub new_state: u64,
-    /// The IDs committed by this batch, in acceptance order.
-    pub accepted: Vec<SubmissionId>,
 }
 
 /// One JMAP-visible Submission and its envelope.
-#[derive(Debug)]
 pub struct JmapSubmissionRow {
     /// The Submission ID, also used by the Outbox.
     pub id: SubmissionId,
@@ -68,15 +62,27 @@ pub struct JmapSubmissionRow {
     pub recipients: Vec<EmailAddress>,
 }
 
+impl std::fmt::Debug for JmapSubmissionRow {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("JmapSubmissionRow")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
 impl InstanceDatabases {
-    /// Commits eligible JMAP Submissions and one Change Counter increment under the flag.
+    /// Commits a batch of JMAP Submissions and one Change Counter increment under the flag.
     ///
-    /// The order of the input determines which recipients fit when quota runs out.
+    /// The batch holds the creates that preflight found room for, in order. Both quotas are
+    /// checked again against the current charges, so a concurrent Submission matters only when
+    /// part of the batch no longer fits. Then nothing is written and preflight must run again.
     ///
     /// # Errors
     ///
-    /// Returns an error if state, address ownership or the flag changed, or storage failed.
-    /// On an unconfirmed commit, look up all candidate IDs before retrying.
+    /// Returns an error if state, address ownership or the flag changed, part of the batch no
+    /// longer fits, or storage failed. On an unconfirmed commit, look up all candidate IDs
+    /// before retrying.
     pub async fn record_jmap_submissions(
         &self,
         instance_id: InstanceId,
@@ -97,22 +103,14 @@ impl InstanceDatabases {
         }
         check_flag(&mut tx, flag_version).await?;
 
-        if let Some(first) = batch.first() {
-            let quota = read_quota(
-                &mut tx,
-                mail_account_id,
-                first.submission.sender,
-                first.submission.accepted_at,
-            )
-            .await?;
-            if quota != guard.quota {
-                return Err(RecordSubmissionError::QuotaChanged);
-            }
+        if batch.is_empty() {
+            return Ok(JmapSubmissionCommit {
+                old_state,
+                new_state: old_state,
+            });
         }
-
-        let mut accepted = Vec::new();
         for entry in batch {
-            if record_candidate(
+            record_candidate(
                 &mut tx,
                 mail_account_id,
                 entry,
@@ -120,17 +118,7 @@ impl InstanceDatabases {
                 guard.limits,
                 old_counter + 1,
             )
-            .await?
-            {
-                accepted.push(entry.submission.id);
-            }
-        }
-        if accepted.is_empty() {
-            return Ok(JmapSubmissionCommit {
-                old_state,
-                new_state: old_state,
-                accepted,
-            });
+            .await?;
         }
         crate::delivery::increment_change_counter(&mut tx, mail_account_id.as_str(), old_counter)
             .await?;
@@ -139,7 +127,6 @@ impl InstanceDatabases {
         Ok(JmapSubmissionCommit {
             old_state,
             new_state,
-            accepted,
         })
     }
 
@@ -156,8 +143,7 @@ impl InstanceDatabases {
     ) -> Result<Option<JmapSubmissionCommit>, RecordSubmissionError> {
         let mut connection = self.open(instance_id).await?;
         let mut tx = connection.begin().await?;
-        let mut accepted = Vec::new();
-        let mut new_state = 0;
+        // One transaction wrote the whole batch, so any committed ID names its change.
         for id in ids {
             let change: Option<i64> = sqlx::query_scalar(
                 "SELECT j.created_change FROM jmap_submissions j JOIN submissions s
@@ -168,15 +154,14 @@ impl InstanceDatabases {
             .fetch_optional(&mut *tx)
             .await?;
             if let Some(change) = change {
-                new_state = counter_u64(change)?;
-                accepted.push(*id);
+                let new_state = counter_u64(change)?;
+                return Ok(Some(JmapSubmissionCommit {
+                    old_state: new_state - 1,
+                    new_state,
+                }));
             }
         }
-        Ok((!accepted.is_empty()).then(|| JmapSubmissionCommit {
-            old_state: new_state - 1,
-            new_state,
-            accepted,
-        }))
+        Ok(None)
     }
 
     /// Reads JMAP Submissions visible to the Mail Account and their common snapshot state.
@@ -239,17 +224,22 @@ async fn record_candidate(
     flag_version: i64,
     limits: SendingLimits,
     change: i64,
-) -> Result<bool, RecordSubmissionError> {
+) -> Result<(), RecordSubmissionError> {
     let submission = &entry.submission;
     if submission.mail_account_id != mail_account_id {
         return Err(RecordSubmissionError::MailAccountChanged);
     }
     let id = submission.id.to_string();
-    match record_prepared_submission(tx, &id, submission, flag_version, limits).await {
-        Ok(()) => {}
-        Err(RecordSubmissionError::RateLimit) => return Ok(false),
-        Err(error) => return Err(error),
-    }
+    record_prepared_submission(tx, &id, submission, flag_version, limits)
+        .await
+        .map_err(|error| {
+            // Preflight found room for the whole batch, so what fits has changed.
+            if matches!(error, RecordSubmissionError::RateLimit) {
+                RecordSubmissionError::QuotaChanged
+            } else {
+                error
+            }
+        })?;
     sqlx::query(
         "INSERT INTO jmap_submissions (submission_id, email_id, thread_id, created_change)
          VALUES (?, ?, ?, ?)",
@@ -269,7 +259,7 @@ async fn record_candidate(
     .bind(&id)
     .execute(&mut **tx)
     .await?;
-    Ok(true)
+    Ok(())
 }
 
 async fn read_submission(
@@ -312,4 +302,35 @@ async fn read_submission(
 
 fn decode(error: impl std::error::Error + Send + Sync + 'static) -> sqlx::Error {
     sqlx::Error::Decode(Box::new(error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_submission_row_debug_output_holds_no_address() {
+        let id = SubmissionId::from(uuid::Uuid::from_u128(1));
+        let row = JmapSubmissionRow {
+            id,
+            source: SubmissionSource {
+                email_id: MessageId::from(uuid::Uuid::from_u128(2)),
+                thread_id: ThreadId::from(uuid::Uuid::from_u128(3)),
+            },
+            accepted_at: 0,
+            sender: "private-sender@example.test"
+                .parse()
+                .expect("valid address"),
+            recipients: vec![
+                "private-recipient@example.test"
+                    .parse()
+                    .expect("valid address"),
+            ],
+        };
+
+        let output = format!("{row:?}");
+
+        assert!(output.contains(&id.to_string()), "{output}");
+        assert!(!output.contains("private"), "{output}");
+    }
 }

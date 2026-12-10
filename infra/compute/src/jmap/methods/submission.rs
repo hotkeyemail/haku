@@ -15,8 +15,8 @@ use haku_protocol::jmap::{
     submission::{EnvelopeError, SubmissionCreate, SubmissionSetArguments, envelope_recipients},
 };
 use haku_storage::{
-    JmapSubmissionCommit, JmapSubmissionRow, NewJmapSubmission, RecordSubmissionError,
-    SubmissionGuard, SubmissionQuota, SubmissionSource,
+    JmapSubmissionCommit, JmapSubmissionRow, NewJmapSubmission, NewSubmission,
+    RecordSubmissionError, SubmissionGuard, SubmissionQuota, SubmissionSource,
 };
 use serde_json::{Map, Value, json};
 
@@ -171,7 +171,7 @@ impl Reader<'_> {
     }
 }
 
-/// Maximum preflight retries after a concurrent Submission changes either quota.
+/// Maximum preflight attempts while concurrent Submissions change which creates fit.
 const QUOTA_ATTEMPTS: usize = 4;
 
 /// Properties of an `EmailSubmission` (RFC 8621 section 7).
@@ -192,7 +192,8 @@ struct Candidate {
     creation_id: String,
     source: SubmissionSource,
     stored: StoredSubmission,
-    accepted_at: i64,
+    /// What `created` reports once the Submission commits.
+    created: Value,
 }
 
 #[derive(Default)]
@@ -336,14 +337,15 @@ impl Reader<'_> {
             not_updated: Map::new(),
             not_destroyed: Map::new(),
         };
-        let accepted_sources = self.apply_create_results(
-            &mut response,
-            prepared.candidates,
-            &commit.accepted,
-            created_ids,
-        );
+        let accepted_sources =
+            self.apply_create_results(&mut response, prepared.candidates, created_ids);
         let follow_up = follow_up(&mut arguments, &accepted_sources);
-        existing.extend(commit.accepted.iter().map(ToString::to_string));
+        existing.extend(
+            response
+                .created
+                .values()
+                .filter_map(|created| created["id"].as_str().map(str::to_owned)),
+        );
         let refuse = |key: String, patch: Option<&Value>| {
             let id = resolve_creation_id(&key, created_ids);
             // Haku hands a Submission off at once, so it can never be unsent.
@@ -446,7 +448,6 @@ impl Reader<'_> {
         Ok(JmapSubmissionCommit {
             old_state: state,
             new_state: state,
-            accepted: Vec::new(),
         })
     }
 
@@ -480,7 +481,6 @@ impl Reader<'_> {
             }
             let guard = SubmissionGuard {
                 limits: compute.sending_limits,
-                quota,
                 if_in_state,
             };
             match self
@@ -528,13 +528,19 @@ impl Reader<'_> {
                 )
                 .await
             {
-                Ok((source, stored)) => {
+                Ok((source, stored, derived_envelope)) => {
                     earlier_recipients += stored.recipient_count();
+                    let created = created_object(
+                        self.mail_account_id.as_str(),
+                        &stored.record(account),
+                        source,
+                        derived_envelope,
+                    );
                     prepared.candidates.push(Candidate {
                         creation_id: key.clone(),
                         source,
                         stored,
-                        accepted_at: account.now,
+                        created,
                     });
                 }
                 Err(CreateError::Item(error)) => {
@@ -553,7 +559,7 @@ impl Reader<'_> {
         value: Value,
         created_ids: &Map<String, Value>,
         quota: (SubmissionQuota, usize),
-    ) -> Result<(SubmissionSource, StoredSubmission), CreateError> {
+    ) -> Result<(SubmissionSource, StoredSubmission, bool), CreateError> {
         let request: SubmissionCreate = serde_json::from_value(value)
             .map_err(|_invalid| invalid_properties(&["identityId", "emailId", "envelope"]))?;
         if resolve_creation_id(&request.identity_id, created_ids) != self.mail_account_id.as_str() {
@@ -571,7 +577,7 @@ impl Reader<'_> {
             .prepare_and_store(account, id, recipients, &bytes, b"", Some(quota))
             .await
             .map_err(|reason| map_rejection(reason, compute.max_message_size))?;
-        Ok((source, stored))
+        Ok((source, stored, request.envelope.is_none()))
     }
 
     async fn submission_source(
@@ -660,7 +666,7 @@ impl Reader<'_> {
                 CommitCreates::Refused(SubmissionRejection::ForbiddenMailFrom),
             ),
             Ok(None) => {
-                tracing::warn!(event = "submission.commit_unknown", instance_id = %self.instance_id, account_id = self.mail_account_id.as_str(), "Submission batch commit could not be determined");
+                tracing::warn!(event = "submission.commit_unknown", instance_id = %self.instance_id, mail_account_id = self.mail_account_id.as_str(), "Submission batch commit could not be determined");
                 Err(MethodError::new(MethodErrorKind::ServerPartialFail))
             }
             Err(FlaggedWriteError::Write(RecordSubmissionError::StateMismatch)) => {
@@ -672,44 +678,54 @@ impl Reader<'_> {
         }
     }
 
+    /// Reports every committed candidate and returns their source Emails by creation ID.
     fn apply_create_results(
         &self,
         response: &mut SetResponse,
         candidates: Vec<Candidate>,
-        accepted: &[SubmissionId],
         created_ids: &mut Map<String, Value>,
     ) -> HashMap<String, MessageId> {
-        let accepted: HashSet<_> = accepted.iter().copied().collect();
         let mut sources = HashMap::new();
         for candidate in candidates {
             let id = candidate.stored.id();
-            if accepted.contains(&id) {
-                tracing::info!(
-                    event = "submission.accepted", instance_id = %self.instance_id,
-                    mail_account_id = self.mail_account_id.as_str(),
-                    submission_id = %id, job_id = %id, "accepted JMAP Submission",
-                );
-                let key = candidate.creation_id;
-                let id = id.to_string();
-                created_ids.insert(key.clone(), Value::String(id.clone()));
-                sources.insert(key.clone(), candidate.source.email_id);
-                response.created.insert(
-                    key,
-                    json!({
-                        "id": id,
-                        "threadId": candidate.source.thread_id.to_string(),
-                        "sendAt": utc_date(candidate.accepted_at),
-                        "undoStatus": "final",
-                    }),
-                );
-            } else {
-                response
-                    .not_created
-                    .insert(candidate.creation_id, json!({"type": "rateLimit"}));
-            }
+            tracing::info!(
+                event = "submission.accepted", instance_id = %self.instance_id,
+                mail_account_id = self.mail_account_id.as_str(),
+                submission_id = %id, job_id = %id, "accepted JMAP Submission",
+            );
+            let key = candidate.creation_id;
+            created_ids.insert(key.clone(), Value::String(id.to_string()));
+            sources.insert(key.clone(), candidate.source.email_id);
+            response.created.insert(key, candidate.created);
         }
         sources
     }
+}
+
+/// The server-set properties of a new `EmailSubmission` (RFC 8620 section 5.3).
+fn created_object(
+    account: &str,
+    record: &NewSubmission<'_>,
+    source: SubmissionSource,
+    derived_envelope: bool,
+) -> Value {
+    let row = JmapSubmissionRow {
+        id: record.id,
+        source,
+        accepted_at: record.accepted_at,
+        sender: record.sender.clone(),
+        recipients: record.recipients.to_vec(),
+    };
+    let mut object = submission_object(account, &row);
+    if let Value::Object(properties) = &mut object {
+        // The client already knows what it set itself.
+        properties.remove("identityId");
+        properties.remove("emailId");
+        if !derived_envelope {
+            properties.remove("envelope");
+        }
+    }
+    object
 }
 
 fn follow_up(
@@ -718,9 +734,6 @@ fn follow_up(
 ) -> Option<SetArguments> {
     let updates = arguments.on_success_update_email.take();
     let destroys = arguments.on_success_destroy_email.take();
-    if updates.is_none() && destroys.is_none() {
-        return None;
-    }
     let email_id = |reference: &str| {
         reference
             .strip_prefix('#')
@@ -738,11 +751,14 @@ fn follow_up(
             }
         }
     }
-    let destroy = destroys
+    let destroy: Vec<_> = destroys
         .unwrap_or_default()
         .into_iter()
         .filter_map(|reference| email_id(&reference))
         .collect();
+    if update.is_empty() && destroy.is_empty() {
+        return None;
+    }
     Some(SetArguments {
         account_id: arguments.account_id.clone(),
         if_in_state: None,

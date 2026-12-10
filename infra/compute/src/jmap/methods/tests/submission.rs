@@ -295,7 +295,8 @@ async fn concurrent_batches_share_the_instance_quota() -> Result<()> {
 }
 
 #[tokio::test]
-async fn the_guarded_batch_write_refuses_a_stale_quota_snapshot() -> Result<()> {
+async fn the_guarded_batch_write_fails_only_when_a_concurrent_send_changes_what_fits() -> Result<()>
+{
     let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
         return Ok(());
     };
@@ -319,32 +320,135 @@ async fn the_guarded_batch_write_refuses_a_stale_quota_snapshot() -> Result<()> 
         has_8bit_body: false,
         accepted_at: 1_800_000_000,
     };
-    let quota = databases
-        .submission_quota(instance, &account, &sender, 1_800_000_000)
-        .await?;
-    databases
-        .record_submission(instance, &submission(1), 1, SendingLimits::default())
-        .await?;
-
-    let batch = [NewJmapSubmission {
-        submission: submission(2),
-        source: SubmissionSource {
-            email_id: MessageId::from(uuid::Uuid::from_u128(3)),
-            thread_id: uuid::Uuid::from_u128(4).into(),
-        },
-    }];
+    let batch = |id| {
+        [NewJmapSubmission {
+            submission: submission(id),
+            source: SubmissionSource {
+                email_id: MessageId::from(uuid::Uuid::from_u128(100)),
+                thread_id: uuid::Uuid::from_u128(101).into(),
+            },
+        }]
+    };
     let guard = SubmissionGuard {
-        limits: SendingLimits::default(),
-        quota,
+        limits: SendingLimits {
+            mail_account: 3,
+            instance: 3,
+        },
         if_in_state: None,
     };
+    // A send that committed after preflight, leaving room for the batch.
+    databases
+        .record_submission(instance, &submission(1), 1, guard.limits)
+        .await?;
+    databases
+        .record_jmap_submissions(instance, &account, &batch(2), 1, &guard)
+        .await?;
+    // Another one takes the last place, so the batch no longer fits.
+    databases
+        .record_submission(instance, &submission(3), 1, guard.limits)
+        .await?;
     let result = databases
-        .record_jmap_submissions(instance, &account, &batch, 1, &guard)
+        .record_jmap_submissions(instance, &account, &batch(4), 1, &guard)
         .await;
     assert!(
         matches!(result, Err(RecordSubmissionError::QuotaChanged)),
         "{result:?}"
     );
+    assert_eq!(committed(&fixture, &account).await?, 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn created_reports_the_server_set_properties() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let (email, _) = draft(&fixture, &account, ADDRESS).await?;
+    let id = account.as_str();
+    let envelope = json!({
+        "mailFrom": {"email": ADDRESS},
+        "rcptTo": [{"email": "chosen@example.net"}],
+    });
+
+    let responses = request(
+        &fixture,
+        &account,
+        json!([
+            ["EmailSubmission/set", {"accountId": id, "create": {
+                "omitted": {"identityId": id, "emailId": email},
+                "null": {"identityId": id, "emailId": email, "envelope": null},
+                "given": {"identityId": id, "emailId": email, "envelope": envelope},
+            }}, "s"],
+            ["EmailSubmission/get", {"accountId": id, "ids": ["#omitted", "#null", "#given"]}, "g"]
+        ]),
+    )
+    .await?;
+
+    for (position, key) in ["omitted", "null", "given"].into_iter().enumerate() {
+        let stored = &responses[1][1]["list"][position];
+        let mut expected = serde_json::Map::new();
+        for property in [
+            "id",
+            "threadId",
+            "sendAt",
+            "undoStatus",
+            "deliveryStatus",
+            "dsnBlobIds",
+            "mdnBlobIds",
+        ] {
+            expected.insert(property.to_owned(), stored[property].clone());
+        }
+        if key != "given" {
+            expected.insert("envelope".to_owned(), stored["envelope"].clone());
+        }
+        assert_eq!(
+            responses[0][1]["created"][key],
+            Value::Object(expected),
+            "{responses:?}"
+        );
+    }
+    assert_eq!(
+        responses[0][1]["created"]["omitted"]["envelope"]["rcptTo"][0]["email"],
+        "someone@example.net"
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn no_implicit_email_set_when_there_is_nothing_to_change() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let (email, _) = draft(&fixture, &account, ADDRESS).await?;
+    let id = account.as_str();
+
+    for (create, update, destroy) in [
+        // The only create is refused.
+        (
+            json!({"a": {"identityId": id, "emailId": "unknown"}}),
+            json!({"#a": {"keywords/$draft": null}}),
+            json!(["#a"]),
+        ),
+        // Nothing refers to the accepted create.
+        (
+            json!({"a": {"identityId": id, "emailId": email}}),
+            json!({}),
+            json!(["#other"]),
+        ),
+    ] {
+        let responses = request(
+            &fixture,
+            &account,
+            json!([["EmailSubmission/set", {"accountId": id, "create": create,
+                "onSuccessUpdateEmail": update, "onSuccessDestroyEmail": destroy}, "s"]]),
+        )
+        .await?;
+        assert_eq!(responses.len(), 1, "{responses:?}");
+    }
     fixture.cleanup().await
 }
 
