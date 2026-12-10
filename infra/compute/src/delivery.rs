@@ -296,7 +296,7 @@ impl MessageMetadata {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{
         net::{Ipv4Addr, Ipv6Addr},
         sync::Arc,
@@ -328,7 +328,7 @@ mod tests {
         InstanceId::from(uuid::Uuid::from_u128(INSTANCE))
     }
 
-    async fn test_compute(
+    pub(crate) async fn test_compute(
         max_message_size: u64,
     ) -> anyhow::Result<(tempfile::TempDir, Arc<Compute>)> {
         let dir = tempfile::tempdir()?;

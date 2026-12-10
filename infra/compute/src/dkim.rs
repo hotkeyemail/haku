@@ -265,7 +265,7 @@ impl<R: TxtResolver> DkimService<R> {
                 domain,
                 selector: name.as_str(),
             },
-            &generated.private_key_pkcs8_der,
+            generated.private_key_pkcs8_der.expose(),
         )?;
         let selector = NewSelector {
             name: name.as_str().to_owned(),
@@ -475,13 +475,16 @@ fn selector_response(domain: &str, selector: &SelectorRecord, now: i64) -> DkimS
 
 /// What to do with a selector's record. Only demoted and withdrawn selectors have one.
 fn disposition(selector: &SelectorRecord, now: i64) -> Option<DkimDisposition> {
-    match (selector.state, selector.remove_dns_after) {
-        (SelectorState::Retiring, Some(remove_after)) if now < remove_after => {
-            Some(DkimDisposition::KeepPublished)
-        }
-        (SelectorState::Retiring, Some(_remove_after)) => Some(DkimDisposition::SafeToRemove),
-        (SelectorState::Revoked, _) => Some(DkimDisposition::RemoveImmediately),
-        _ => None,
+    match selector.state {
+        SelectorState::Retiring => selector.remove_dns_after.map(|remove_after| {
+            if now < remove_after {
+                DkimDisposition::KeepPublished
+            } else {
+                DkimDisposition::SafeToRemove
+            }
+        }),
+        SelectorState::Revoked => Some(DkimDisposition::RemoveImmediately),
+        SelectorState::Pending | SelectorState::Active | SelectorState::Removed => None,
     }
 }
 
@@ -563,7 +566,11 @@ fn moment() -> Result<Moment, StatusCode> {
         i64::try_from(now.as_secs()).map_err(|_overflow| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut random = [0; haku_auth::dkim::GENERATED_SELECTOR_RANDOM_LENGTH];
     getrandom::fill(&mut random).map_err(|cause| {
-        tracing::error!(%cause, "cannot generate a DKIM selector suffix");
+        tracing::error!(
+            event = "dkim.random_failed",
+            %cause,
+            "cannot generate a DKIM selector suffix"
+        );
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     Ok(Moment { now, random })
@@ -620,20 +627,28 @@ fn log_server_failure(failure: &DkimFailure) {
 }
 
 fn log_key_failure(cause: &KeyError) {
-    tracing::error!(%cause, "DKIM key operation failed");
+    tracing::error!(event = "dkim.key_failed", %cause, "DKIM key operation failed");
 }
 
 fn log_key_task_failure(cause: &tokio::task::JoinError) {
-    tracing::error!(%cause, "DKIM key generation task failed");
+    tracing::error!(
+        event = "dkim.keygen_task_failed",
+        %cause,
+        "DKIM key generation task failed"
+    );
 }
 
 fn log_dns_failure(cause: &DnsLookupError) {
     // The Debug form includes the resolver's error, which names the DNS failure.
-    tracing::warn!(?cause, "DKIM record lookup failed");
+    tracing::warn!(
+        event = "dkim.lookup_failed",
+        ?cause,
+        "DKIM record lookup failed"
+    );
 }
 
 fn log_database_failure(cause: &sqlx::Error) {
-    tracing::error!(%cause, "DKIM database operation failed");
+    tracing::error!(event = "dkim.database_failed", %cause, "DKIM database operation failed");
 }
 
 fn refusal(status: StatusCode, reason: &str) -> Response {
@@ -656,11 +671,13 @@ mod tests {
         },
     };
 
-    use haku_auth::dkim::{DnsLookupError, KeyEncryptionKey, TxtResolver, record_value};
+    use haku_auth::dkim::{DnsLookupError, KeyEncryptionKey, KeyError, TxtResolver, record_value};
     use haku_contract::{DkimDisposition, DkimRequest, KeyEncryptionKeyReadiness};
     use haku_storage::{InstanceDatabases, InstanceId};
 
-    use super::{DkimFailure, DkimService, Moment, generate_key, utc_date_stamp};
+    use super::{
+        DkimFailure, DkimService, Moment, generate_key, log_server_failure, utc_date_stamp,
+    };
     use haku_storage::DkimConflict;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -867,6 +884,64 @@ mod tests {
             .iter()
             .find(|selector| selector.name == name)
             .map(|selector| selector.state)
+    }
+
+    /// Collects the log lines written while a test runs.
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if let Ok(mut buffer) = self.0.lock() {
+                buffer.extend_from_slice(bytes);
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn every_logged_failure_names_its_event() -> TestResult {
+        let aborted = tokio::spawn(std::future::pending::<()>());
+        aborted.abort();
+        let Err(join_error) = aborted.await else {
+            return Err("an aborted task must not complete".into());
+        };
+        let failures = [
+            DkimFailure::Key(KeyError::Seal),
+            DkimFailure::KeyTask(join_error),
+            DkimFailure::DnsUnavailable(DnsLookupError::new("synthetic")),
+            DkimFailure::Database(sqlx::Error::PoolClosed),
+        ];
+        let buffer = LogBuffer::default();
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            failures.iter().for_each(log_server_failure);
+        });
+
+        let written = buffer.0.lock().map_err(|_poisoned| "poisoned")?.clone();
+        let events = String::from_utf8(written)?
+            .lines()
+            .map(|line| Ok(serde_json::from_str::<serde_json::Value>(line)?["event"].clone()))
+            .collect::<Result<Vec<_>, serde_json::Error>>()?;
+        assert_eq!(
+            events,
+            [
+                "dkim.key_failed",
+                "dkim.keygen_task_failed",
+                "dkim.lookup_failed",
+                "dkim.database_failed",
+            ]
+        );
+        Ok(())
     }
 
     #[tokio::test]

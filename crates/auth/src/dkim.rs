@@ -15,6 +15,7 @@ use aws_lc_rs::{
     signature::KeyPair as _,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use haku_telemetry::redact::Redacted;
 use mail_auth::hickory_resolver::{
     TokioResolver,
     config::{NameServerConfig, ResolverConfig, ResolverOpts},
@@ -136,21 +137,12 @@ pub fn record_value(public_key_spki_der: &[u8]) -> String {
 }
 
 /// A new RSA-2048 key pair, with the public key ready for DNS and the private key ready to seal.
+#[derive(Debug)]
 pub struct GeneratedKey {
     /// The public key as a DER `SubjectPublicKeyInfo`, the form `p=` carries.
     pub public_key_spki_der: Vec<u8>,
     /// The private key as a PKCS #8 DER structure. It must be sealed before it is stored.
-    pub private_key_pkcs8_der: Vec<u8>,
-}
-
-impl fmt::Debug for GeneratedKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("GeneratedKey")
-            .field("public_key_spki_der", &self.public_key_spki_der)
-            .field("private_key_pkcs8_der", &"[redacted]")
-            .finish()
-    }
+    pub private_key_pkcs8_der: Redacted<Vec<u8>>,
 }
 
 /// Generates an RSA-2048 key pair from the operating system's random source.
@@ -167,7 +159,7 @@ pub fn generate_rsa_2048() -> Result<GeneratedKey, KeyError> {
     let private: Pkcs8V1Der<'static> = pair.as_der().map_err(|_unspecified| KeyError::Generate)?;
     Ok(GeneratedKey {
         public_key_spki_der: public.as_ref().to_vec(),
-        private_key_pkcs8_der: private.as_ref().to_vec(),
+        private_key_pkcs8_der: Redacted::new(private.as_ref().to_vec()),
     })
 }
 
@@ -276,17 +268,20 @@ pub fn open_private_key(
     key_encryption_key: &KeyEncryptionKey,
     binding: KeyBinding<'_>,
     sealed: &SealedPrivateKey,
-) -> Result<Vec<u8>, KeyError> {
+) -> Result<Redacted<Vec<u8>>, KeyError> {
     let cipher = cipher(key_encryption_key)?;
     let mut in_out = sealed.ciphertext.clone();
-    let plaintext = cipher
+    let length = cipher
         .open_in_place(
             Nonce::assume_unique_for_key(sealed.nonce),
             Aad::from(associated_data(binding)),
             &mut in_out,
         )
-        .map_err(|_unspecified| KeyError::Open)?;
-    Ok(plaintext.to_vec())
+        .map_err(|_unspecified| KeyError::Open)?
+        .len();
+    // Decrypted in place, so the plaintext is not copied: only the tag is cut off.
+    in_out.truncate(length);
+    Ok(Redacted::new(in_out))
 }
 
 /// Renders bytes as lowercase hexadecimal digits.
@@ -915,10 +910,9 @@ mod tests {
         let sealed = seal_private_key(&kek, binding("example.test", "haku-a"), secret)?;
 
         assert_ne!(sealed.ciphertext.as_slice(), secret.as_slice());
-        assert_eq!(
-            open_private_key(&kek, binding("example.test", "haku-a"), &sealed)?,
-            secret
-        );
+        let opened = open_private_key(&kek, binding("example.test", "haku-a"), &sealed)?;
+        assert_eq!(format!("{opened:?}"), "[redacted]");
+        assert_eq!(opened.expose(), secret);
         assert!(open_private_key(&kek, binding("example.test", "haku-b"), &sealed).is_err());
         assert!(open_private_key(&kek, binding("other.test", "haku-a"), &sealed).is_err());
         assert!(open_private_key(&other_kek, binding("example.test", "haku-a"), &sealed).is_err());
@@ -945,6 +939,11 @@ mod tests {
     #[test]
     fn a_generated_rsa_2048_key_publishes_its_own_public_key() -> TestResult {
         let generated = generate_rsa_2048()?;
+        // The field redacts itself, wherever it is moved or printed from.
+        assert_eq!(
+            format!("{:?}", generated.private_key_pkcs8_der),
+            "[redacted]"
+        );
         let spki = &generated.public_key_spki_der;
         assert_eq!(spki.len(), RSA_2048_SPKI_LENGTH);
         assert_eq!(&spki[..4], &[0x30, 0x82, 0x01, 0x22]);
@@ -953,7 +952,7 @@ mod tests {
         let pkcs1 = &spki[spki.len() - 270..];
         assert_eq!(&pkcs1[..4], &[0x30, 0x82, 0x01, 0x0a]);
 
-        let pair = aws_lc_rs::rsa::KeyPair::from_pkcs8(&generated.private_key_pkcs8_der)?;
+        let pair = aws_lc_rs::rsa::KeyPair::from_pkcs8(generated.private_key_pkcs8_der.expose())?;
         let message = b"synthetic signed message";
         let mut signature = vec![0; pair.public_modulus_len()];
         pair.sign(

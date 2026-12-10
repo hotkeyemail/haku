@@ -353,9 +353,53 @@ mod tests {
     use secrecy::{ExposeSecret, SecretString};
 
     use axum::http::{HeaderMap, HeaderValue};
-    use haku_contract::REQUEST_ID_HEADER;
+    use haku_contract::{DKIM_PATH, REQUEST_ID_HEADER};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use super::{MAIL_PASSWORD_SALT_LENGTH, hash_password, request_id};
+    use super::{MAIL_PASSWORD_SALT_LENGTH, hash_password, request_id, router};
+
+    /// The status line Compute answers a bodiless `POST` to `path` with, for a bearer token.
+    async fn post_status(
+        address: std::net::SocketAddr,
+        path: &str,
+        token: &str,
+    ) -> anyhow::Result<String> {
+        let mut stream = tokio::net::TcpStream::connect(address).await?;
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nHost: compute\r\nAuthorization: Bearer {token}\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).await?;
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await?;
+        Ok(response.lines().next().unwrap_or_default().to_owned())
+    }
+
+    #[tokio::test]
+    async fn only_the_control_plane_secret_reaches_dkim_management() -> anyhow::Result<()> {
+        let (_directory, compute) = crate::delivery::tests::test_compute(1024).await?;
+        let control_plane = "c".repeat(64);
+        let edge = "e".repeat(64);
+        let application = router(
+            compute,
+            SecretString::from(control_plane.clone()),
+            SecretString::from(edge.clone()),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        tokio::spawn(async move { axum::serve(listener, application).await });
+
+        assert_eq!(
+            post_status(address, DKIM_PATH, &edge).await?,
+            "HTTP/1.1 401 Unauthorized"
+        );
+        // The control plane gets past authentication, to the body that this request lacks.
+        assert_eq!(
+            post_status(address, DKIM_PATH, &control_plane).await?,
+            "HTTP/1.1 415 Unsupported Media Type"
+        );
+        Ok(())
+    }
 
     #[test]
     fn request_id_keeps_a_uuid_and_drops_anything_else() {
