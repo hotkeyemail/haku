@@ -134,6 +134,27 @@ async fn a_changed_secret_is_a_secret_mismatch() -> Result<()> {
 }
 
 #[tokio::test]
+async fn an_external_smtp_connection_without_a_password_is_a_secret_mismatch() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    fixture.insert_activation(1, PASSWORD).await?;
+    let mut verifier = fixture.verifier(BTreeMap::from([(
+        "provider".to_owned(),
+        LoadedConnection {
+            settings: settings(),
+            password: None,
+        },
+    )]));
+
+    assert_eq!(
+        verifier.refresh().await?,
+        [fixture.verdict(1, Verification::SecretMismatch)]
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn a_salt_that_differs_from_the_stored_digest_is_a_secret_mismatch() -> Result<()> {
     let Some(fixture) = Fixture::new().await? else {
         return Ok(());

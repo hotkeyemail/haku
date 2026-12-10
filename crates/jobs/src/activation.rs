@@ -198,6 +198,7 @@ impl ActivationVerifier {
     pub async fn refresh(&mut self) -> Result<Vec<Verdict>, ActivationRegistryError> {
         let rows = self.activations().await?;
         let mut made = Vec::new();
+        let mut fresh = Vec::new();
         let mut recorded = Vec::with_capacity(rows.len());
         for row in &rows {
             let key = row.key();
@@ -205,7 +206,7 @@ impl ActivationVerifier {
                 *known
             } else {
                 let verification = self.verify(row).await;
-                self.verdicts.insert(key.clone(), verification);
+                fresh.push((key.clone(), verification));
                 made.push(Verdict {
                     domain: row.domain.clone(),
                     instance_id: row.instance_id,
@@ -218,6 +219,8 @@ impl ActivationVerifier {
             recorded.push((key, verification));
         }
         self.record(&recorded).await?;
+        // Cache only what the registry holds, so a failed write is verified and reported again.
+        self.verdicts.extend(fresh);
         let active: HashSet<ActivationKey> = rows.iter().map(Activation::key).collect();
         self.verdicts.retain(|key, _| active.contains(key));
         Ok(made)
@@ -264,9 +267,14 @@ impl ActivationVerifier {
         if connection.settings != activation.settings {
             return Verification::SettingsMismatch;
         }
-        // A connection without a password has no secret to attest to.
         let Some(password) = connection.password.clone() else {
-            return Verification::Ready;
+            // Only a relay connection has no secret to attest to. Any other connection without
+            // a password cannot match the secret its Test Send proved.
+            return if connection.settings.get("kind") == Some(&Value::from("haku_relay")) {
+                Verification::Ready
+            } else {
+                Verification::SecretMismatch
+            };
         };
         let digest = activation.digest.clone();
         let salt = activation.salt.clone();
