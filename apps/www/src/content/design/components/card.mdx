@@ -1,0 +1,24 @@
+import { Demo } from "../../../design/demo";
+import { CardStat } from "../../../demos/card/stat";
+import cardStatSource from "../../../demos/card/stat.tsx?raw";
+
+# Card
+
+Group one resource or task, or show one figure.
+
+## When to use
+
+- For one resource or task, with its title, description and content.
+- For a single figure, with `Text variant="stat"` as the content.
+
+## When not to use
+
+- Not for a long list of resources. Use `Ledger`.
+- Not around a whole page. A page has its own layout.
+- Not to box text that needs no grouping.
+
+## With a header, and as a stat
+
+<Demo label="With a header, and as a stat" source={cardStatSource}>
+  <CardStat />
+</Demo>

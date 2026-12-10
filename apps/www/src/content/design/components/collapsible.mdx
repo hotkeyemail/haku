@@ -1,0 +1,31 @@
+import { Demo } from "../../../design/demo";
+import { CollapsibleClosed } from "../../../demos/collapsible/closed";
+import collapsibleClosedSource from "../../../demos/collapsible/closed.tsx?raw";
+import { CollapsibleOpen } from "../../../demos/collapsible/open";
+import collapsibleOpenSource from "../../../demos/collapsible/open.tsx?raw";
+
+# Collapsible
+
+Hide detail most people do not need, such as advanced settings or raw headers. The trigger keeps its place, and the panel opens under it.
+
+## When to use
+
+- For settings or detail that most people skip.
+- For a panel that starts closed, or open when the detail matters more.
+
+## When not to use
+
+- Not for content people need on every visit.
+- Not to hide an error or a warning. Use `Alert`.
+
+## Closed by default
+
+<Demo label="Closed by default" source={collapsibleClosedSource}>
+  <CollapsibleClosed />
+</Demo>
+
+## Open by default
+
+<Demo label="Open by default" source={collapsibleOpenSource}>
+  <CollapsibleOpen />
+</Demo>

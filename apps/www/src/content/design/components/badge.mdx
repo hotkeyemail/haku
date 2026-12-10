@@ -1,0 +1,24 @@
+import { Demo } from "../../../design/demo";
+import { BadgeVariants } from "../../../demos/badge/variants";
+import badgeVariantsSource from "../../../demos/badge/variants.tsx?raw";
+
+# Badge
+
+A short label next to a name or a value.
+
+## When to use
+
+- For a word or two beside a name or a value, such as a tag or a plan.
+- For a count or a label that sits in a row with text.
+
+## When not to use
+
+- Not for the state of a resource. Use `Status`, which has a dot and a label.
+- Not for a sentence. A badge holds a word or two.
+- Not as a button. A badge does not respond to a click.
+
+## Variants
+
+<Demo label="Variants" source={badgeVariantsSource}>
+  <BadgeVariants />
+</Demo>

@@ -12,7 +12,23 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
+import { Route as DesignComponentsAlertRouteImport } from './routes/design/components/alert'
+import { Route as DesignComponentsAlertDialogRouteImport } from './routes/design/components/alert-dialog'
+import { Route as DesignComponentsBadgeRouteImport } from './routes/design/components/badge'
+import { Route as DesignComponentsBarChartRouteImport } from './routes/design/components/bar-chart'
+import { Route as DesignComponentsBreadcrumbRouteImport } from './routes/design/components/breadcrumb'
 import { Route as DesignComponentsButtonRouteImport } from './routes/design/components/button'
+import { Route as DesignComponentsCardRouteImport } from './routes/design/components/card'
+import { Route as DesignComponentsChartRouteImport } from './routes/design/components/chart'
+import { Route as DesignComponentsCheckboxRouteImport } from './routes/design/components/checkbox'
+import { Route as DesignComponentsChecklistRouteImport } from './routes/design/components/checklist'
+import { Route as DesignComponentsCodeBlockRouteImport } from './routes/design/components/code-block'
+import { Route as DesignComponentsCollapsibleRouteImport } from './routes/design/components/collapsible'
+import { Route as DesignComponentsComboboxRouteImport } from './routes/design/components/combobox'
+import { Route as DesignComponentsCommandRouteImport } from './routes/design/components/command'
+import { Route as DesignComponentsCopyFieldRouteImport } from './routes/design/components/copy-field'
+import { Route as DesignComponentsDialogRouteImport } from './routes/design/components/dialog'
+import { Route as DesignComponentsDividerRouteImport } from './routes/design/components/divider'
 import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
 
 const IndexRoute = IndexRouteImport.update({
@@ -30,9 +46,98 @@ const DesignIndexRoute = DesignIndexRouteImport.update({
   path: '/',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsAlertRoute = DesignComponentsAlertRouteImport.update({
+  id: '/components/alert',
+  path: '/components/alert',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsAlertDialogRoute =
+  DesignComponentsAlertDialogRouteImport.update({
+    id: '/components/alert-dialog',
+    path: '/components/alert-dialog',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsBadgeRoute = DesignComponentsBadgeRouteImport.update({
+  id: '/components/badge',
+  path: '/components/badge',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsBarChartRoute =
+  DesignComponentsBarChartRouteImport.update({
+    id: '/components/bar-chart',
+    path: '/components/bar-chart',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsBreadcrumbRoute =
+  DesignComponentsBreadcrumbRouteImport.update({
+    id: '/components/breadcrumb',
+    path: '/components/breadcrumb',
+    getParentRoute: () => DesignRoute,
+  } as any)
 const DesignComponentsButtonRoute = DesignComponentsButtonRouteImport.update({
   id: '/components/button',
   path: '/components/button',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsCardRoute = DesignComponentsCardRouteImport.update({
+  id: '/components/card',
+  path: '/components/card',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsChartRoute = DesignComponentsChartRouteImport.update({
+  id: '/components/chart',
+  path: '/components/chart',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsCheckboxRoute =
+  DesignComponentsCheckboxRouteImport.update({
+    id: '/components/checkbox',
+    path: '/components/checkbox',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsChecklistRoute =
+  DesignComponentsChecklistRouteImport.update({
+    id: '/components/checklist',
+    path: '/components/checklist',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsCodeBlockRoute =
+  DesignComponentsCodeBlockRouteImport.update({
+    id: '/components/code-block',
+    path: '/components/code-block',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsCollapsibleRoute =
+  DesignComponentsCollapsibleRouteImport.update({
+    id: '/components/collapsible',
+    path: '/components/collapsible',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsComboboxRoute =
+  DesignComponentsComboboxRouteImport.update({
+    id: '/components/combobox',
+    path: '/components/combobox',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsCommandRoute = DesignComponentsCommandRouteImport.update({
+  id: '/components/command',
+  path: '/components/command',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsCopyFieldRoute =
+  DesignComponentsCopyFieldRouteImport.update({
+    id: '/components/copy-field',
+    path: '/components/copy-field',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsDialogRoute = DesignComponentsDialogRouteImport.update({
+  id: '/components/dialog',
+  path: '/components/dialog',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsDividerRoute = DesignComponentsDividerRouteImport.update({
+  id: '/components/divider',
+  path: '/components/divider',
   getParentRoute: () => DesignRoute,
 } as any)
 const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
@@ -45,13 +150,45 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
+  '/design/components/alert': typeof DesignComponentsAlertRoute
+  '/design/components/alert-dialog': typeof DesignComponentsAlertDialogRoute
+  '/design/components/badge': typeof DesignComponentsBadgeRoute
+  '/design/components/bar-chart': typeof DesignComponentsBarChartRoute
+  '/design/components/breadcrumb': typeof DesignComponentsBreadcrumbRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/card': typeof DesignComponentsCardRoute
+  '/design/components/chart': typeof DesignComponentsChartRoute
+  '/design/components/checkbox': typeof DesignComponentsCheckboxRoute
+  '/design/components/checklist': typeof DesignComponentsChecklistRoute
+  '/design/components/code-block': typeof DesignComponentsCodeBlockRoute
+  '/design/components/collapsible': typeof DesignComponentsCollapsibleRoute
+  '/design/components/combobox': typeof DesignComponentsComboboxRoute
+  '/design/components/command': typeof DesignComponentsCommandRoute
+  '/design/components/copy-field': typeof DesignComponentsCopyFieldRoute
+  '/design/components/dialog': typeof DesignComponentsDialogRoute
+  '/design/components/divider': typeof DesignComponentsDividerRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/design': typeof DesignIndexRoute
+  '/design/components/alert': typeof DesignComponentsAlertRoute
+  '/design/components/alert-dialog': typeof DesignComponentsAlertDialogRoute
+  '/design/components/badge': typeof DesignComponentsBadgeRoute
+  '/design/components/bar-chart': typeof DesignComponentsBarChartRoute
+  '/design/components/breadcrumb': typeof DesignComponentsBreadcrumbRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/card': typeof DesignComponentsCardRoute
+  '/design/components/chart': typeof DesignComponentsChartRoute
+  '/design/components/checkbox': typeof DesignComponentsCheckboxRoute
+  '/design/components/checklist': typeof DesignComponentsChecklistRoute
+  '/design/components/code-block': typeof DesignComponentsCodeBlockRoute
+  '/design/components/collapsible': typeof DesignComponentsCollapsibleRoute
+  '/design/components/combobox': typeof DesignComponentsComboboxRoute
+  '/design/components/command': typeof DesignComponentsCommandRoute
+  '/design/components/copy-field': typeof DesignComponentsCopyFieldRoute
+  '/design/components/dialog': typeof DesignComponentsDialogRoute
+  '/design/components/divider': typeof DesignComponentsDividerRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesById {
@@ -59,7 +196,23 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
+  '/design/components/alert': typeof DesignComponentsAlertRoute
+  '/design/components/alert-dialog': typeof DesignComponentsAlertDialogRoute
+  '/design/components/badge': typeof DesignComponentsBadgeRoute
+  '/design/components/bar-chart': typeof DesignComponentsBarChartRoute
+  '/design/components/breadcrumb': typeof DesignComponentsBreadcrumbRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/card': typeof DesignComponentsCardRoute
+  '/design/components/chart': typeof DesignComponentsChartRoute
+  '/design/components/checkbox': typeof DesignComponentsCheckboxRoute
+  '/design/components/checklist': typeof DesignComponentsChecklistRoute
+  '/design/components/code-block': typeof DesignComponentsCodeBlockRoute
+  '/design/components/collapsible': typeof DesignComponentsCollapsibleRoute
+  '/design/components/combobox': typeof DesignComponentsComboboxRoute
+  '/design/components/command': typeof DesignComponentsCommandRoute
+  '/design/components/copy-field': typeof DesignComponentsCopyFieldRoute
+  '/design/components/dialog': typeof DesignComponentsDialogRoute
+  '/design/components/divider': typeof DesignComponentsDividerRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRouteTypes {
@@ -68,16 +221,68 @@ export interface FileRouteTypes {
     | '/'
     | '/design'
     | '/design/'
+    | '/design/components/alert'
+    | '/design/components/alert-dialog'
+    | '/design/components/badge'
+    | '/design/components/bar-chart'
+    | '/design/components/breadcrumb'
     | '/design/components/button'
+    | '/design/components/card'
+    | '/design/components/chart'
+    | '/design/components/checkbox'
+    | '/design/components/checklist'
+    | '/design/components/code-block'
+    | '/design/components/collapsible'
+    | '/design/components/combobox'
+    | '/design/components/command'
+    | '/design/components/copy-field'
+    | '/design/components/dialog'
+    | '/design/components/divider'
     | '/design/components/text'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/design' | '/design/components/button' | '/design/components/text'
+  to:
+    | '/'
+    | '/design'
+    | '/design/components/alert'
+    | '/design/components/alert-dialog'
+    | '/design/components/badge'
+    | '/design/components/bar-chart'
+    | '/design/components/breadcrumb'
+    | '/design/components/button'
+    | '/design/components/card'
+    | '/design/components/chart'
+    | '/design/components/checkbox'
+    | '/design/components/checklist'
+    | '/design/components/code-block'
+    | '/design/components/collapsible'
+    | '/design/components/combobox'
+    | '/design/components/command'
+    | '/design/components/copy-field'
+    | '/design/components/dialog'
+    | '/design/components/divider'
+    | '/design/components/text'
   id:
     | '__root__'
     | '/'
     | '/design'
     | '/design/'
+    | '/design/components/alert'
+    | '/design/components/alert-dialog'
+    | '/design/components/badge'
+    | '/design/components/bar-chart'
+    | '/design/components/breadcrumb'
     | '/design/components/button'
+    | '/design/components/card'
+    | '/design/components/chart'
+    | '/design/components/checkbox'
+    | '/design/components/checklist'
+    | '/design/components/code-block'
+    | '/design/components/collapsible'
+    | '/design/components/combobox'
+    | '/design/components/command'
+    | '/design/components/copy-field'
+    | '/design/components/dialog'
+    | '/design/components/divider'
     | '/design/components/text'
   fileRoutesById: FileRoutesById
 }
@@ -109,11 +314,123 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignIndexRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/alert': {
+      id: '/design/components/alert'
+      path: '/components/alert'
+      fullPath: '/design/components/alert'
+      preLoaderRoute: typeof DesignComponentsAlertRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/alert-dialog': {
+      id: '/design/components/alert-dialog'
+      path: '/components/alert-dialog'
+      fullPath: '/design/components/alert-dialog'
+      preLoaderRoute: typeof DesignComponentsAlertDialogRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/badge': {
+      id: '/design/components/badge'
+      path: '/components/badge'
+      fullPath: '/design/components/badge'
+      preLoaderRoute: typeof DesignComponentsBadgeRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/bar-chart': {
+      id: '/design/components/bar-chart'
+      path: '/components/bar-chart'
+      fullPath: '/design/components/bar-chart'
+      preLoaderRoute: typeof DesignComponentsBarChartRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/breadcrumb': {
+      id: '/design/components/breadcrumb'
+      path: '/components/breadcrumb'
+      fullPath: '/design/components/breadcrumb'
+      preLoaderRoute: typeof DesignComponentsBreadcrumbRouteImport
+      parentRoute: typeof DesignRoute
+    }
     '/design/components/button': {
       id: '/design/components/button'
       path: '/components/button'
       fullPath: '/design/components/button'
       preLoaderRoute: typeof DesignComponentsButtonRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/card': {
+      id: '/design/components/card'
+      path: '/components/card'
+      fullPath: '/design/components/card'
+      preLoaderRoute: typeof DesignComponentsCardRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/chart': {
+      id: '/design/components/chart'
+      path: '/components/chart'
+      fullPath: '/design/components/chart'
+      preLoaderRoute: typeof DesignComponentsChartRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/checkbox': {
+      id: '/design/components/checkbox'
+      path: '/components/checkbox'
+      fullPath: '/design/components/checkbox'
+      preLoaderRoute: typeof DesignComponentsCheckboxRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/checklist': {
+      id: '/design/components/checklist'
+      path: '/components/checklist'
+      fullPath: '/design/components/checklist'
+      preLoaderRoute: typeof DesignComponentsChecklistRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/code-block': {
+      id: '/design/components/code-block'
+      path: '/components/code-block'
+      fullPath: '/design/components/code-block'
+      preLoaderRoute: typeof DesignComponentsCodeBlockRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/collapsible': {
+      id: '/design/components/collapsible'
+      path: '/components/collapsible'
+      fullPath: '/design/components/collapsible'
+      preLoaderRoute: typeof DesignComponentsCollapsibleRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/combobox': {
+      id: '/design/components/combobox'
+      path: '/components/combobox'
+      fullPath: '/design/components/combobox'
+      preLoaderRoute: typeof DesignComponentsComboboxRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/command': {
+      id: '/design/components/command'
+      path: '/components/command'
+      fullPath: '/design/components/command'
+      preLoaderRoute: typeof DesignComponentsCommandRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/copy-field': {
+      id: '/design/components/copy-field'
+      path: '/components/copy-field'
+      fullPath: '/design/components/copy-field'
+      preLoaderRoute: typeof DesignComponentsCopyFieldRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/dialog': {
+      id: '/design/components/dialog'
+      path: '/components/dialog'
+      fullPath: '/design/components/dialog'
+      preLoaderRoute: typeof DesignComponentsDialogRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/divider': {
+      id: '/design/components/divider'
+      path: '/components/divider'
+      fullPath: '/design/components/divider'
+      preLoaderRoute: typeof DesignComponentsDividerRouteImport
       parentRoute: typeof DesignRoute
     }
     '/design/components/text': {
@@ -128,13 +445,45 @@ declare module '@tanstack/react-router' {
 
 interface DesignRouteChildren {
   DesignIndexRoute: typeof DesignIndexRoute
+  DesignComponentsAlertRoute: typeof DesignComponentsAlertRoute
+  DesignComponentsAlertDialogRoute: typeof DesignComponentsAlertDialogRoute
+  DesignComponentsBadgeRoute: typeof DesignComponentsBadgeRoute
+  DesignComponentsBarChartRoute: typeof DesignComponentsBarChartRoute
+  DesignComponentsBreadcrumbRoute: typeof DesignComponentsBreadcrumbRoute
   DesignComponentsButtonRoute: typeof DesignComponentsButtonRoute
+  DesignComponentsCardRoute: typeof DesignComponentsCardRoute
+  DesignComponentsChartRoute: typeof DesignComponentsChartRoute
+  DesignComponentsCheckboxRoute: typeof DesignComponentsCheckboxRoute
+  DesignComponentsChecklistRoute: typeof DesignComponentsChecklistRoute
+  DesignComponentsCodeBlockRoute: typeof DesignComponentsCodeBlockRoute
+  DesignComponentsCollapsibleRoute: typeof DesignComponentsCollapsibleRoute
+  DesignComponentsComboboxRoute: typeof DesignComponentsComboboxRoute
+  DesignComponentsCommandRoute: typeof DesignComponentsCommandRoute
+  DesignComponentsCopyFieldRoute: typeof DesignComponentsCopyFieldRoute
+  DesignComponentsDialogRoute: typeof DesignComponentsDialogRoute
+  DesignComponentsDividerRoute: typeof DesignComponentsDividerRoute
   DesignComponentsTextRoute: typeof DesignComponentsTextRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
   DesignIndexRoute: DesignIndexRoute,
+  DesignComponentsAlertRoute: DesignComponentsAlertRoute,
+  DesignComponentsAlertDialogRoute: DesignComponentsAlertDialogRoute,
+  DesignComponentsBadgeRoute: DesignComponentsBadgeRoute,
+  DesignComponentsBarChartRoute: DesignComponentsBarChartRoute,
+  DesignComponentsBreadcrumbRoute: DesignComponentsBreadcrumbRoute,
   DesignComponentsButtonRoute: DesignComponentsButtonRoute,
+  DesignComponentsCardRoute: DesignComponentsCardRoute,
+  DesignComponentsChartRoute: DesignComponentsChartRoute,
+  DesignComponentsCheckboxRoute: DesignComponentsCheckboxRoute,
+  DesignComponentsChecklistRoute: DesignComponentsChecklistRoute,
+  DesignComponentsCodeBlockRoute: DesignComponentsCodeBlockRoute,
+  DesignComponentsCollapsibleRoute: DesignComponentsCollapsibleRoute,
+  DesignComponentsComboboxRoute: DesignComponentsComboboxRoute,
+  DesignComponentsCommandRoute: DesignComponentsCommandRoute,
+  DesignComponentsCopyFieldRoute: DesignComponentsCopyFieldRoute,
+  DesignComponentsDialogRoute: DesignComponentsDialogRoute,
+  DesignComponentsDividerRoute: DesignComponentsDividerRoute,
   DesignComponentsTextRoute: DesignComponentsTextRoute,
 }
 
