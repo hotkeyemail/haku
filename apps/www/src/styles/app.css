@@ -25,6 +25,36 @@
   }
 }
 
+/* A page link of the design sidebar. Its text is muted and takes the foreground on hover and on
+   the current page. Its arrow slides in beside the current page, and hints at itself on hover.
+   Reduced motion turns the transitions off, in the theme's stylesheet. */
+@utility nav-link {
+  /* `[class]` outweighs the colour `Text` sets on each part. */
+  & > [class] {
+    color: var(--muted-foreground);
+    transition:
+      color 200ms,
+      opacity 200ms,
+      transform 200ms ease-out;
+  }
+  & > [data-arrow] {
+    opacity: 0;
+    transform: translateX(-1ch);
+  }
+  &:hover > [class]:not([data-number]),
+  &[aria-current="page"] > [class] {
+    color: var(--foreground);
+  }
+  &:hover > [data-arrow] {
+    opacity: 0.4;
+    transform: translateX(-0.5ch);
+  }
+  &[aria-current="page"] > [data-arrow] {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 /* The vertical rhythm of a design page. A page is a flat run of headings, paragraphs, lists,
    frames and code, so the space goes between those direct children: a section heading stands
    apart from what is above it and close to what it heads. */

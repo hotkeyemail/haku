@@ -87,6 +87,13 @@ function demoFiles(component: string) {
     .map((file) => ({ file, source: readFileSync(resolve(dir, file), "utf8") }));
 }
 
+/** What a screen reader reads of an element: its text without the parts hidden from it. */
+function spokenText(element: HTMLElement) {
+  const clone = element.cloneNode(true) as HTMLElement;
+  for (const hidden of clone.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return clone.textContent;
+}
+
 /** The source each code block on the page shows, as text. */
 function shownSources() {
   return Array.from(document.querySelectorAll('[data-slot="code-block"] code')).map(
@@ -152,9 +159,7 @@ describe("design section", () => {
   it("lists the foundations in sidebar order", async () => {
     await renderAt("/design");
     const sidebar = screen.getByRole("navigation", { name: "Design guidelines" });
-    const titles = within(sidebar)
-      .getAllByRole("link")
-      .map((link) => link.textContent);
+    const titles = within(sidebar).getAllByRole("link").map(spokenText);
     expect(titles.slice(0, 8)).toEqual([
       "Brand",
       "Overview",
@@ -165,6 +170,17 @@ describe("design section", () => {
       "Glow",
       "Words",
     ]);
+  });
+
+  it("numbers the pages of each group from 01, outside their names", async () => {
+    await renderAt("/design");
+    const nav = screen.getByRole("navigation", { name: "Design guidelines" });
+    for (const group of designNav) {
+      const links = group.items.map((item) => within(nav).getByRole("link", { name: item.title }));
+      expect(links.map((link) => link.querySelector("[data-number]")?.textContent)).toEqual(
+        group.items.map((_, index) => String(index + 1).padStart(2, "0")),
+      );
+    }
   });
 
   it("puts the pages behind a disclosure that closes once a page is chosen", async () => {
