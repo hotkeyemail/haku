@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::{DeliveryClaim, DeliveryQueue, lock_publication};
 use crate::{
+    claims::{now_sql, window_end_sql},
     progress::{Diagnostic, Observation, Outcome, RecipientProgress},
     retry::RetryPolicy,
     test_send::JobRegistryError,
@@ -265,18 +266,18 @@ impl DeliveryQueue<'_> {
     ///
     /// Returns a PostgreSQL error when expiry cannot be confirmed.
     pub async fn expire(&self) -> Result<Vec<ExpiredJob>, JobRegistryError> {
-        // A Job is due no later than the end of its window, so the due index finds these.
-        let candidates: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        // Regardless of due_at: an Administrator can shorten the window under a scheduled Job.
+        let candidates: Vec<(Uuid, Uuid)> = sqlx::query_as(concat!(
             "SELECT job_id, instance_id FROM jobs
              WHERE submission_id IS NOT NULL AND format_version = 1
                AND completed_at IS NULL AND claimed_by IS NULL
-               AND due_at <= coalesce('epoch'::timestamptz + $1::bigint * interval '1 microsecond',
-                                      clock_timestamp())
-               AND LEAST(expires_at, created_at + make_interval(secs => $2::double precision))
-                   <= coalesce('epoch'::timestamptz + $1::bigint * interval '1 microsecond',
-                               clock_timestamp())
-             ORDER BY due_at LIMIT $3",
-        )
+               AND ",
+            window_end_sql!("$2"),
+            " <= ",
+            now_sql!("$1"),
+            "
+             ORDER BY due_at LIMIT $3"
+        ))
         .bind(self.now)
         .bind(self.policy.window.as_secs_f64())
         .bind(EXPIRY_BATCH)
@@ -303,12 +304,19 @@ impl DeliveryQueue<'_> {
         let mut tx = self.registry.begin().await?;
         lock_publication(&mut tx, instance_id).await?;
         // Another Worker may have claimed or closed it since the batch was read.
-        let state: Option<Json<DeliveryState>> = sqlx::query_scalar(
+        let state: Option<Json<DeliveryState>> = sqlx::query_scalar(concat!(
             "SELECT recipients FROM jobs
              WHERE job_id = $1 AND completed_at IS NULL AND claimed_by IS NULL
-             FOR UPDATE SKIP LOCKED",
-        )
+               AND ",
+            window_end_sql!("$3"),
+            " <= ",
+            now_sql!("$2"),
+            "
+             FOR UPDATE SKIP LOCKED"
+        ))
         .bind(job_id)
+        .bind(self.now)
+        .bind(self.policy.window.as_secs_f64())
         .fetch_optional(&mut *tx)
         .await?;
         let Some(Json(mut state)) = state else {

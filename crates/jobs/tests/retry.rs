@@ -266,6 +266,64 @@ async fn an_attempt_that_outlasts_the_window_ends_the_job_at_its_checkpoint() ->
 }
 
 #[tokio::test]
+async fn a_claim_follows_the_injected_clock_not_the_database_clock() -> Result<()> {
+    let Some(mut fixture) = Fixture::new(&["one@example.net"]).await? else {
+        return Ok(());
+    };
+    // The Job's own expiry is long past by the database clock, but not by the injected one.
+    fixture.submitted = SystemTime::now() - 30 * DAY;
+    fixture.queue_submission_again().await?;
+    let claim = fixture.claim(fixture.submitted + HOUR).await?;
+    assert_eq!(claim.recipients, ["one@example.net"]);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn a_shortened_window_expires_a_job_scheduled_beyond_its_end() -> Result<()> {
+    let Some(mut fixture) = Fixture::new(&["one@example.net"]).await? else {
+        return Ok(());
+    };
+    let start = fixture.submitted;
+    let claim = fixture.claim(start).await?;
+    let saved = fixture
+        .queue(start)
+        .checkpoint(&claim, &connection_refused())
+        .await?;
+    assert!(
+        matches!(saved, Some(Checkpointed::Scheduled(_))),
+        "{saved:?}"
+    );
+    // An Administrator lowers the window under the Job, which is due 30 minutes after start.
+    fixture.policy.window = 10 * MINUTE;
+    assert!(fixture.queue(start + 9 * MINUTE).expire().await?.is_empty());
+    let after = start + 11 * MINUTE;
+    assert!(fixture.queue(after).claim().await?.is_none());
+    let expired = fixture.queue(after).expire().await?;
+    assert_eq!(expired.len(), 1);
+    assert_eq!(fixture.outcomes().await?, [Outcome::RetryExhausted]);
+    fixture.assert_released().await?;
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn a_job_under_a_live_claim_is_never_expired() -> Result<()> {
+    let Some(mut fixture) = Fixture::new(&["one@example.net"]).await? else {
+        return Ok(());
+    };
+    let start = fixture.submitted;
+    let _claim = fixture.claim(start).await?;
+    fixture.policy.window = 10 * MINUTE;
+    assert!(
+        fixture
+            .queue(start + 11 * MINUTE)
+            .expire()
+            .await?
+            .is_empty()
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn deferrals_add_no_uncertainty_and_do_not_lengthen_the_backoff() -> Result<()> {
     let Some(fixture) = Fixture::new(&["one@example.net"]).await? else {
         return Ok(());
@@ -379,6 +437,20 @@ impl Fixture {
     }
 
     /// Queues the Submission the way Compute's Outbox publisher does.
+    /// Moves the queued Job's timestamps to `submitted`.
+    async fn queue_submission_again(&self) -> Result<()> {
+        let submitted = self.submitted.duration_since(SystemTime::UNIX_EPOCH)?;
+        sqlx::query(
+            "UPDATE jobs SET created_at = to_timestamp($2), due_at = to_timestamp($2),
+                 expires_at = to_timestamp($2) + interval '5 days' WHERE job_id = $1",
+        )
+        .bind(self.job)
+        .bind(submitted.as_secs_f64())
+        .execute(&self.registry)
+        .await?;
+        Ok(())
+    }
+
     async fn queue_submission(&self, recipients: &[&str]) -> Result<()> {
         let instance = Uuid::new_v4();
         sqlx::query("INSERT INTO domains (name, instance_id) VALUES ('retry.example.test', $1)")

@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use crate::{
     claims::{
-        BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, owns_domain, reserve,
+        BUSY_INSTANCE_LIMIT, Eligibility, JobKind, candidate, claim_seconds, now_sql, owns_domain,
+        reserve, window_end_sql,
     },
     progress::RecipientProgress,
     retry::RetryPolicy,
@@ -187,10 +188,10 @@ impl<'a> DeliveryQueue<'a> {
         job_id: Uuid,
         instance_id: Uuid,
     ) -> Result<Option<DeliveryClaim>, sqlx::Error> {
-        sqlx::query(
+        sqlx::query(concat!(
             "UPDATE jobs AS j SET claim_generation = claim_generation + 1, claimed_by = $2,
                  claim_expires_at = clock_timestamp() + make_interval(secs => $3)
-             WHERE j.job_id = $1 AND j.expires_at > clock_timestamp()
+             WHERE j.job_id = $1 AND ", window_end_sql!("$7"), " > ", now_sql!("$6"), "
                AND (SELECT count(*) FROM jobs AS live WHERE live.instance_id = $4
                      AND live.completed_at IS NULL AND live.claim_expires_at > clock_timestamp()) < $5
              RETURNING domain, claim_generation, message_object, message_size, requires_8bit_mime,
@@ -198,14 +199,15 @@ impl<'a> DeliveryQueue<'a> {
                        GREATEST(0, (extract(epoch FROM coalesce(
                            'epoch'::timestamptz + $6::bigint * interval '1 microsecond',
                            clock_timestamp()) - created_at) * 1000)::bigint) AS queue_age_ms,
-                       gen_random_uuid() AS attempt_id",
-        )
+                       gen_random_uuid() AS attempt_id"
+        ))
         .bind(job_id)
         .bind(self.worker)
         .bind(claim_seconds())
         .bind(instance_id)
         .bind(self.instance_claim_limit)
         .bind(self.now)
+        .bind(self.policy.window.as_secs_f64())
         .try_map(|row: sqlx::postgres::PgRow| {
             let Json(mut state) = row.try_get::<Json<DeliveryState>, _>("recipients")?;
             state.progress.resize(state.addresses.len(), None);

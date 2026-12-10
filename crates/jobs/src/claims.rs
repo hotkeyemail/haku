@@ -18,6 +18,32 @@ pub(crate) enum JobKind {
     Submission,
 }
 
+/// SQL for the current time: the injected time in microseconds (parameter `$p`) or the database
+/// clock. Every query that decides eligibility builds it here so they cannot drift.
+macro_rules! now_sql {
+    ($p:literal) => {
+        concat!(
+            "coalesce('epoch'::timestamptz + ",
+            $p,
+            "::bigint * interval '1 microsecond', clock_timestamp())"
+        )
+    };
+}
+
+/// SQL for the end of a Job's retry window: the Job's own expiry or the Worker's window after
+/// submission (parameter `$p`, in seconds), whichever is first.
+macro_rules! window_end_sql {
+    ($p:literal) => {
+        concat!(
+            "LEAST(expires_at, created_at + make_interval(secs => ",
+            $p,
+            "::double precision))"
+        )
+    };
+}
+
+pub(crate) use {now_sql, window_end_sql};
+
 /// What decides whether a Job may start now. The default is the database clock and the Job's
 /// own expiry. Claim expiry always follows the database clock.
 #[derive(Clone, Copy, Debug, Default)]
@@ -37,21 +63,24 @@ pub(crate) async fn candidate(
     kind: JobKind,
     eligibility: Eligibility,
 ) -> Result<Option<(Uuid, Uuid)>, sqlx::Error> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "SELECT j.job_id, j.instance_id FROM jobs AS j
          WHERE (CASE WHEN $3 THEN j.test_id IS NOT NULL
                      ELSE j.submission_id IS NOT NULL AND j.format_version = 1 END)
            AND j.completed_at IS NULL AND j.claimed_by IS NULL
-           AND j.due_at <= coalesce('epoch'::timestamptz + $4::bigint * interval '1 microsecond',
-                                    clock_timestamp())
-           AND LEAST(j.expires_at, j.created_at + make_interval(secs => $5::double precision))
-               > coalesce('epoch'::timestamptz + $4::bigint * interval '1 microsecond',
-                          clock_timestamp())
+           AND j.due_at <= ",
+        now_sql!("$4"),
+        "
+           AND ",
+        window_end_sql!("$5"),
+        " > ",
+        now_sql!("$4"),
+        "
            AND j.instance_id <> ALL($2)
            AND (SELECT count(*) FROM jobs AS live WHERE live.instance_id = j.instance_id
                  AND live.completed_at IS NULL AND live.claim_expires_at > clock_timestamp()) < $1
-         ORDER BY j.due_at, j.job_id LIMIT 1",
-    )
+         ORDER BY j.due_at, j.job_id LIMIT 1"
+    ))
     .bind(instance_limit)
     .bind(skipped)
     .bind(matches!(kind, JobKind::TestSend))
@@ -82,16 +111,19 @@ pub(crate) async fn reserve(
     if !locked {
         return Ok(false);
     }
-    Ok(sqlx::query(
+    Ok(sqlx::query(concat!(
         "SELECT job_id FROM jobs WHERE job_id = $1 AND claimed_by IS NULL
            AND completed_at IS NULL
-           AND due_at <= coalesce('epoch'::timestamptz + $2::bigint * interval '1 microsecond',
-                                  clock_timestamp())
-           AND LEAST(expires_at, created_at + make_interval(secs => $3::double precision))
-               > coalesce('epoch'::timestamptz + $2::bigint * interval '1 microsecond',
-                          clock_timestamp())
-         FOR UPDATE SKIP LOCKED",
-    )
+           AND due_at <= ",
+        now_sql!("$2"),
+        "
+           AND ",
+        window_end_sql!("$3"),
+        " > ",
+        now_sql!("$2"),
+        "
+         FOR UPDATE SKIP LOCKED"
+    ))
     .bind(job_id)
     .bind(eligibility.now)
     .bind(eligibility.window)
