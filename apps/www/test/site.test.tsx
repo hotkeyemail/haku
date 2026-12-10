@@ -154,6 +154,17 @@ describe("design section", () => {
     ]);
   });
 
+  it("puts the pages behind a disclosure that closes once a page is chosen", async () => {
+    await renderAt("/design");
+    const trigger = screen.getByRole("button", { name: "Pages" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const nav = screen.getByRole("navigation", { name: "Design guidelines" });
+    fireEvent.click(within(nav).getByRole("link", { name: "Text" }));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("lists the component pages in the sidebar and marks the current one", async () => {
     await renderAt("/design/components/text");
     const nav = screen.getByRole("navigation", { name: "Design guidelines" });
