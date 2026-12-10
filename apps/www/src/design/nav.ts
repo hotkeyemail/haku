@@ -1,0 +1,21 @@
+/**
+ * The pages of the design section, in sidebar order. A page is added here in the change that
+ * creates its route, so the sidebar and the site test both see it. A group with no pages is left
+ * out of the sidebar.
+ */
+export interface DesignNavItem {
+  title: string;
+  to: string;
+}
+
+export interface DesignNavGroup {
+  title: string;
+  items: DesignNavItem[];
+}
+
+export const designNav: DesignNavGroup[] = [
+  {
+    title: "Foundations",
+    items: [{ title: "Overview", to: "/design" }],
+  },
+];

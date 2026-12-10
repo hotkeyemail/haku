@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { RouterProvider } from "@tanstack/react-router";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { designNav } from "../src/design/nav";
+import { getRouter } from "../src/router";
+
+afterEach(cleanup);
+
+// jsdom does not implement scrolling, and the router scrolls on every navigation.
+window.scrollTo = () => undefined;
+
+/** Loads `path` in the real router and renders the site at it, as the browser would. */
+async function renderAt(path: string) {
+  const router = getRouter();
+  await router.navigate({ to: path });
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+describe("home page", () => {
+  it("shows one sentence and links to GitHub and the design guidelines", async () => {
+    await renderAt("/");
+    expect(
+      screen.getByText(
+        "Haku is an open-source platform that makes creating and managing email infrastructure as simple as creating a database or deploying an application.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "GitHub" }).getAttribute("href")).toBe(
+      "https://github.com/hotkeyemail/haku",
+    );
+    expect(screen.getByRole("link", { name: "Design guidelines" }).getAttribute("href")).toBe(
+      "/design",
+    );
+  });
+});
+
+describe("header", () => {
+  it("links the lockup to home on every page", async () => {
+    await renderAt("/design");
+    expect(screen.getByRole("link", { name: "haku." }).getAttribute("href")).toBe("/");
+  });
+
+  it("starts in dark mode and switches to light, naming the theme it switches to", async () => {
+    await renderAt("/");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    const toggle = screen.getByRole("button", { name: "Switch to light theme" });
+    fireEvent.click(toggle);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+});
+
+describe("design section", () => {
+  it("renders the overview from MDX and marks its sidebar entry as the current page", async () => {
+    await renderAt("/design");
+    expect(screen.getByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+  });
+
+  it.each(designNav.flatMap((group) => group.items))(
+    "renders $title at $to without throwing",
+    async ({ to }) => {
+      const router = await renderAt(to);
+      expect(router.state.location.pathname).toBe(to);
+      expect(router.state.matches.map((match) => match.status)).not.toContain("error");
+      expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+    },
+  );
+});

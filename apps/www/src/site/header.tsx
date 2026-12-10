@@ -1,0 +1,34 @@
+import { RiMoonLine, RiSunLine } from "@remixicon/react";
+import { Link } from "@tanstack/react-router";
+import { Button } from "@haku/ui/components/button";
+import { Logo } from "@haku/ui/components/logo";
+import { Text } from "@haku/ui/components/text";
+
+import { useTheme } from "./theme";
+
+/** The site header on every page: the lockup, linking home, and the theme toggle. */
+export function SiteHeader() {
+  return (
+    <header className="flex h-14 items-center justify-between gap-4 border-b border-border px-4">
+      <Text render={<Link to="/" />} tone="foreground" className="inline-flex items-center gap-2">
+        <Logo className="size-6" />
+        <Text render={<span />} size="lg" tone="foreground" className="font-bold">
+          haku.
+        </Text>
+      </Text>
+      <ThemeToggle />
+    </header>
+  );
+}
+
+/** Shows the icon of the theme it switches to, and says so in its name. */
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  const next = theme === "dark" ? "light" : "dark";
+  const Icon = theme === "dark" ? RiSunLine : RiMoonLine;
+  return (
+    <Button variant="outline" size="icon" aria-label={`Switch to ${next} theme`} onClick={toggle}>
+      <Icon />
+    </Button>
+  );
+}

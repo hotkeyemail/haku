@@ -1,0 +1,2 @@
+@import "@haku/ui/globals.css";
+@source "../**/*.{ts,tsx,mdx}";
