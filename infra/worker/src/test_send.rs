@@ -119,10 +119,7 @@ impl Worker {
                     break;
                 }
             };
-            tracing::info!(
-                event = "job.claimed", job_id = %claim.job_id, test_id = %claim.test_id,
-                instance_id = %claim.instance_id, generation = claim.generation, "claimed Test Send"
-            );
+            log_claimed(&claim);
             let worker = Arc::clone(self);
             attempts.spawn(async move { worker.attempt(claim, claiming_at).await });
         }
@@ -297,16 +294,28 @@ async fn checkpoint(queue: &TestQueue<'_>, claim: &TestClaim, outcome: TestOutco
     for _ in 0..2 {
         match queue.checkpoint(claim, outcome.clone()).await {
             Ok(true) => {
-                tracing::info!(
-                    event = "job.checkpointed", job_id = %claim.job_id, test_id = %claim.test_id,
-                    "checkpointed Test Send"
-                );
+                log_checkpointed(claim);
                 break;
             }
             Ok(false) => break,
             Err(error) => report_registry_error("sending.test_checkpoint_failed", &error),
         }
     }
+}
+
+fn log_claimed(claim: &TestClaim) {
+    tracing::info!(
+        event = "job.claimed", job_id = %claim.job_id, test_id = %claim.test_id,
+        instance_id = %claim.instance_id, claim_generation = claim.generation, "claimed Test Send"
+    );
+}
+
+fn log_checkpointed(claim: &TestClaim) {
+    tracing::info!(
+        event = "job.checkpointed", job_id = %claim.job_id, test_id = %claim.test_id,
+        instance_id = %claim.instance_id, claim_generation = claim.generation,
+        "checkpointed Test Send"
+    );
 }
 
 struct TestEnvelope {
@@ -449,5 +458,74 @@ fn report_registry_error(event: &'static str, error: &JobRegistryError) {
 fn report_task(result: Result<(), tokio::task::JoinError>) {
     if let Err(_error) = result {
         tracing::error!(event = "sending.test_task_failed", "Test Send task failed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use haku_jobs::test_send::TestClaim;
+    use uuid::Uuid;
+
+    use super::{log_checkpointed, log_claimed};
+
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if let Ok(mut buffer) = self.0.lock() {
+                buffer.extend_from_slice(bytes);
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn job_events_carry_the_correlation_fields() -> anyhow::Result<()> {
+        let claim = TestClaim {
+            job_id: Uuid::from_u128(1),
+            test_id: Uuid::from_u128(2),
+            instance_id: Uuid::from_u128(3),
+            domain: "example.test".to_owned(),
+            generation: 4,
+            connection: "provider".to_owned(),
+            settings: serde_json::Value::Null,
+            message_object: String::new(),
+            message_size: 0,
+            requires_8bit_mime: false,
+            envelope_sender: String::new(),
+            recipients: Vec::new(),
+        };
+        let buffer = LogBuffer::default();
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            log_claimed(&claim);
+            log_checkpointed(&claim);
+        });
+
+        let written = buffer.0.lock().expect("the log buffer").clone();
+        let events = String::from_utf8(written)?
+            .lines()
+            .map(serde_json::from_str::<serde_json::Value>)
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(events.len(), 2);
+        for (event, name) in events.iter().zip(["job.claimed", "job.checkpointed"]) {
+            assert_eq!(event["event"], name);
+            assert_eq!(event["job_id"], claim.job_id.to_string());
+            assert_eq!(event["instance_id"], claim.instance_id.to_string());
+            assert_eq!(event["claim_generation"], 4);
+        }
+        Ok(())
     }
 }
