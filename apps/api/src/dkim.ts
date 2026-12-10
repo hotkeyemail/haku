@@ -11,7 +11,7 @@ import { Data, Effect, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { runCommand } from "./command";
-import { computeUrlSetting, controlPlaneSecretSetting } from "./config";
+import { computeUrlSetting, controlPlaneSecretSetting, domainName } from "./config";
 
 class InvalidArguments extends Data.TaggedError("InvalidArguments")<{
   message: string;
@@ -45,10 +45,7 @@ const selectorActions: ReadonlySet<Action> = new Set([
 
 const modes = { provider: "provider_managed", haku: "haku_managed" } as const;
 
-const domainName = Schema.String.check(
-  Schema.isMaxLength(253),
-  Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/),
-);
+type Mode = keyof typeof modes;
 
 const instanceId = Schema.String.check(Schema.isUUID());
 
@@ -104,7 +101,8 @@ const parseCommand = Effect.fn("parseCommand")(function* (args: ReadonlyArray<st
   if (selectorActions.has(action) && selector === undefined) {
     return yield* new InvalidArguments({ message: `${action} needs --selector` });
   }
-  if (action === "mode" && (mode === undefined || !(mode in modes))) {
+  const chosenMode = isMode(mode) ? modes[mode] : undefined;
+  if (action === "mode" && chosenMode === undefined) {
     return yield* new InvalidArguments({ message: "mode needs --mode provider or --mode haku" });
   }
   const validInstance = yield* Schema.decodeUnknownEffect(instanceId)(instance).pipe(
@@ -119,12 +117,16 @@ const parseCommand = Effect.fn("parseCommand")(function* (args: ReadonlyArray<st
     domain: validDomain,
     ...(selector === undefined ? {} : { selector }),
     ...(action === "mark-removed" ? { force } : {}),
-    ...(action === "mode" && mode !== undefined ? { mode: modes[mode as keyof typeof modes] } : {}),
+    ...(action === "mode" && chosenMode !== undefined ? { mode: chosenMode } : {}),
   };
 });
 
 function isAction(value: string | undefined): value is Action {
   return value !== undefined && Object.hasOwn(actions, value);
+}
+
+function isMode(value: string | undefined): value is Mode {
+  return value !== undefined && Object.hasOwn(modes, value);
 }
 
 const sendCommand = Effect.fn("sendCommand")(function* (

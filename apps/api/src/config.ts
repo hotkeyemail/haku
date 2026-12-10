@@ -22,11 +22,16 @@ export const registryUrl = setting(
 
 const atom = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
 const label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+const domain = `${label}(?:\\.${label})*`;
 const emailAddress = Schema.String.check(
   Schema.isMaxLength(254),
-  Schema.isPattern(
-    new RegExp(`^(?=.{1,64}@)${atom}(?:\\.${atom})*@${label}(?:\\.${label})*(?![\\s\\S])`),
-  ),
+  Schema.isPattern(new RegExp(`^(?=.{1,64}@)${atom}(?:\\.${atom})*@${domain}(?![\\s\\S])`)),
+);
+
+/** A domain name in its ASCII form, so an internationalized label is written as `xn--`. */
+export const domainName = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(new RegExp(`^${domain}(?![\\s\\S])`)),
 );
 
 const computeUrl = Schema.URLFromString.check(

@@ -280,6 +280,11 @@ status = dkim_ok(*in_domain("status"))
 assert status["key_encryption_key"] == "ready", status
 assert status["mode"] == "provider_managed" and status["selectors"] == [], status
 
+# The command accepts only its own mode names, not every property of the object that lists them.
+dkim_refused("mode needs --mode", *in_domain("mode", "--mode", "toString"))
+# An internationalized domain is a valid argument: Compute answers that it is not routed here.
+dkim_refused("domain_not_owned", "status", "--instance", instance, "--domain", "xn--e1afmkfd.xn--p1ai")
+
 # Only the instance the domain is routed to may manage its selectors.
 dkim_refused("domain_not_owned", "status", "--instance", str(uuid.uuid4()), "--domain", domain)
 
