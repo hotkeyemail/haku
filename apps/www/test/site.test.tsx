@@ -13,6 +13,17 @@ afterEach(cleanup);
 // jsdom does not implement scrolling, and the router scrolls on every navigation.
 window.scrollTo = () => undefined;
 
+// jsdom has no ResizeObserver, which the ledger and scroll area use to measure themselves.
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+window.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
+
+// jsdom has no Web Animations. The scroll area's viewport asks for running animations after it scrolls.
+Element.prototype.getAnimations = () => [];
+
 /** Loads `path` in the real router and renders the site at it, as the browser would. */
 async function renderAt(path: string) {
   const router = getRouter();
@@ -47,23 +58,6 @@ const waitingForPage = [
   "copy-field",
   "dialog",
   "divider",
-  "dropdown-menu",
-  "empty",
-  "field",
-  "input",
-  "input-group",
-  "kbd",
-  "label",
-  "ledger",
-  "logo",
-  "page-header",
-  "pagination",
-  "popover",
-  "progress-bar",
-  "radio-group",
-  "scroll-area",
-  "segmented-control",
-  "select",
   "separator",
   "sheet",
   "sidebar",
@@ -149,7 +143,27 @@ describe("design section", () => {
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"))
       .filter((href) => href?.startsWith("/design/components/"));
-    expect(componentLinks).toEqual(["/design/components/button", "/design/components/text"]);
+    expect(componentLinks).toEqual([
+      "/design/components/button",
+      "/design/components/dropdown-menu",
+      "/design/components/empty",
+      "/design/components/field",
+      "/design/components/input",
+      "/design/components/input-group",
+      "/design/components/kbd",
+      "/design/components/label",
+      "/design/components/ledger",
+      "/design/components/logo",
+      "/design/components/page-header",
+      "/design/components/pagination",
+      "/design/components/popover",
+      "/design/components/progress-bar",
+      "/design/components/radio-group",
+      "/design/components/scroll-area",
+      "/design/components/segmented-control",
+      "/design/components/select",
+      "/design/components/text",
+    ]);
     expect(within(nav).getByRole("link", { name: "Text" }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -164,25 +178,50 @@ describe("design section", () => {
       const router = await renderAt(to);
       expect(router.state.location.pathname).toBe(to);
       expect(router.state.matches.map((match) => match.status)).not.toContain("error");
-      expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+      expect(screen.getAllByRole("heading", { level: 1 }).length).toBeGreaterThan(0);
     },
   );
 });
 
+/** The title of a component page: its module name in sentence case, such as `Dropdown menu`. */
+const titleOf = (component: string) => {
+  const words = component.replace(/-/g, " ");
+  return words[0]!.toUpperCase() + words.slice(1);
+};
+
+/** Component pages that exist, each checked for usage notes and demo source. */
+const pages = [
+  "button",
+  "dropdown-menu",
+  "empty",
+  "field",
+  "input",
+  "input-group",
+  "kbd",
+  "label",
+  "ledger",
+  "logo",
+  "page-header",
+  "pagination",
+  "popover",
+  "progress-bar",
+  "radio-group",
+  "scroll-area",
+  "segmented-control",
+  "select",
+  "text",
+];
+
 describe("component pages", () => {
-  it.each(["button", "text"])(
-    "shows usage notes and live demos on /design/components/%s",
-    async (component) => {
-      await renderAt(`/design/components/${component}`);
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-        component[0]!.toUpperCase() + component.slice(1),
-      );
-      expect(screen.getByText("When to use")).toBeTruthy();
-    },
-  );
+  it.each(pages)("shows usage notes and live demos on /design/components/%s", async (component) => {
+    await renderAt(`/design/components/${component}`);
+    // The page title comes first. A demo may render a heading of its own, such as PageHeaderTitle.
+    expect(screen.getAllByRole("heading", { level: 1 })[0]!.textContent).toBe(titleOf(component));
+    expect(screen.getByText("When to use")).toBeTruthy();
+  });
 
   it.each(
-    ["button", "text"].flatMap((component) =>
+    pages.flatMap((component) =>
       demoFiles(component).map(({ file, source }) => ({ component, file, source })),
     ),
   )(

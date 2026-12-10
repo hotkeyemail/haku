@@ -1,0 +1,24 @@
+import { Demo } from "../../../design/demo";
+import { SegmentedRange } from "../../../demos/segmented-control/range";
+import segmentedRangeSource from "../../../demos/segmented-control/range.tsx?raw";
+
+# Segmented control
+
+Pick one value from two to five short choices that change what is shown, such as a time range. It applies at once.
+
+## When to use
+
+- For a view's time range, sort order or filter, where the choice changes the list at once.
+- For options that are short words, such as `24h`, `7d` and `30d`.
+
+## When not to use
+
+- Not for several on-or-off choices. Use `Checkbox` or `Switch`.
+- Not for a longer list. Use `Select`.
+- Not for a choice that waits for a Save button. Use `RadioGroup`.
+
+## Range
+
+<Demo label="Time range, and a disabled option" source={segmentedRangeSource}>
+  <SegmentedRange />
+</Demo>

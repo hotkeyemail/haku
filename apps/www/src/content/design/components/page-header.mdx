@@ -1,0 +1,23 @@
+import { Demo } from "../../../design/demo";
+import { PageHeaderActionsDemo } from "../../../demos/page-header/actions";
+import pageHeaderActionsSource from "../../../demos/page-header/actions.tsx?raw";
+
+# Page header
+
+The top of every console page: a breadcrumb, the title, one line of description and the page's actions on the right.
+
+## When to use
+
+- At the top of every console page, once.
+- For the title as a `PageHeaderTitle`, with any status word after it.
+
+## When not to use
+
+- Not for a section inside a page. Use a `kicker` `Text`.
+- Not with more than one title on the page.
+
+## With an action
+
+<Demo label="Breadcrumb, title, description and an action" source={pageHeaderActionsSource}>
+  <PageHeaderActionsDemo />
+</Demo>

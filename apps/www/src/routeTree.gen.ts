@@ -13,6 +13,23 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
 import { Route as DesignComponentsButtonRouteImport } from './routes/design/components/button'
+import { Route as DesignComponentsDropdownMenuRouteImport } from './routes/design/components/dropdown-menu'
+import { Route as DesignComponentsEmptyRouteImport } from './routes/design/components/empty'
+import { Route as DesignComponentsFieldRouteImport } from './routes/design/components/field'
+import { Route as DesignComponentsInputRouteImport } from './routes/design/components/input'
+import { Route as DesignComponentsInputGroupRouteImport } from './routes/design/components/input-group'
+import { Route as DesignComponentsKbdRouteImport } from './routes/design/components/kbd'
+import { Route as DesignComponentsLabelRouteImport } from './routes/design/components/label'
+import { Route as DesignComponentsLedgerRouteImport } from './routes/design/components/ledger'
+import { Route as DesignComponentsLogoRouteImport } from './routes/design/components/logo'
+import { Route as DesignComponentsPageHeaderRouteImport } from './routes/design/components/page-header'
+import { Route as DesignComponentsPaginationRouteImport } from './routes/design/components/pagination'
+import { Route as DesignComponentsPopoverRouteImport } from './routes/design/components/popover'
+import { Route as DesignComponentsProgressBarRouteImport } from './routes/design/components/progress-bar'
+import { Route as DesignComponentsRadioGroupRouteImport } from './routes/design/components/radio-group'
+import { Route as DesignComponentsScrollAreaRouteImport } from './routes/design/components/scroll-area'
+import { Route as DesignComponentsSegmentedControlRouteImport } from './routes/design/components/segmented-control'
+import { Route as DesignComponentsSelectRouteImport } from './routes/design/components/select'
 import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
 
 const IndexRoute = IndexRouteImport.update({
@@ -35,6 +52,99 @@ const DesignComponentsButtonRoute = DesignComponentsButtonRouteImport.update({
   path: '/components/button',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsDropdownMenuRoute =
+  DesignComponentsDropdownMenuRouteImport.update({
+    id: '/components/dropdown-menu',
+    path: '/components/dropdown-menu',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsEmptyRoute = DesignComponentsEmptyRouteImport.update({
+  id: '/components/empty',
+  path: '/components/empty',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsFieldRoute = DesignComponentsFieldRouteImport.update({
+  id: '/components/field',
+  path: '/components/field',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsInputRoute = DesignComponentsInputRouteImport.update({
+  id: '/components/input',
+  path: '/components/input',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsInputGroupRoute =
+  DesignComponentsInputGroupRouteImport.update({
+    id: '/components/input-group',
+    path: '/components/input-group',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsKbdRoute = DesignComponentsKbdRouteImport.update({
+  id: '/components/kbd',
+  path: '/components/kbd',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsLabelRoute = DesignComponentsLabelRouteImport.update({
+  id: '/components/label',
+  path: '/components/label',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsLedgerRoute = DesignComponentsLedgerRouteImport.update({
+  id: '/components/ledger',
+  path: '/components/ledger',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsLogoRoute = DesignComponentsLogoRouteImport.update({
+  id: '/components/logo',
+  path: '/components/logo',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsPageHeaderRoute =
+  DesignComponentsPageHeaderRouteImport.update({
+    id: '/components/page-header',
+    path: '/components/page-header',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsPaginationRoute =
+  DesignComponentsPaginationRouteImport.update({
+    id: '/components/pagination',
+    path: '/components/pagination',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsPopoverRoute = DesignComponentsPopoverRouteImport.update({
+  id: '/components/popover',
+  path: '/components/popover',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsProgressBarRoute =
+  DesignComponentsProgressBarRouteImport.update({
+    id: '/components/progress-bar',
+    path: '/components/progress-bar',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsRadioGroupRoute =
+  DesignComponentsRadioGroupRouteImport.update({
+    id: '/components/radio-group',
+    path: '/components/radio-group',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsScrollAreaRoute =
+  DesignComponentsScrollAreaRouteImport.update({
+    id: '/components/scroll-area',
+    path: '/components/scroll-area',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsSegmentedControlRoute =
+  DesignComponentsSegmentedControlRouteImport.update({
+    id: '/components/segmented-control',
+    path: '/components/segmented-control',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsSelectRoute = DesignComponentsSelectRouteImport.update({
+  id: '/components/select',
+  path: '/components/select',
+  getParentRoute: () => DesignRoute,
+} as any)
 const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
   id: '/components/text',
   path: '/components/text',
@@ -46,12 +156,46 @@ export interface FileRoutesByFullPath {
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/dropdown-menu': typeof DesignComponentsDropdownMenuRoute
+  '/design/components/empty': typeof DesignComponentsEmptyRoute
+  '/design/components/field': typeof DesignComponentsFieldRoute
+  '/design/components/input': typeof DesignComponentsInputRoute
+  '/design/components/input-group': typeof DesignComponentsInputGroupRoute
+  '/design/components/kbd': typeof DesignComponentsKbdRoute
+  '/design/components/label': typeof DesignComponentsLabelRoute
+  '/design/components/ledger': typeof DesignComponentsLedgerRoute
+  '/design/components/logo': typeof DesignComponentsLogoRoute
+  '/design/components/page-header': typeof DesignComponentsPageHeaderRoute
+  '/design/components/pagination': typeof DesignComponentsPaginationRoute
+  '/design/components/popover': typeof DesignComponentsPopoverRoute
+  '/design/components/progress-bar': typeof DesignComponentsProgressBarRoute
+  '/design/components/radio-group': typeof DesignComponentsRadioGroupRoute
+  '/design/components/scroll-area': typeof DesignComponentsScrollAreaRoute
+  '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
+  '/design/components/select': typeof DesignComponentsSelectRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/design': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/dropdown-menu': typeof DesignComponentsDropdownMenuRoute
+  '/design/components/empty': typeof DesignComponentsEmptyRoute
+  '/design/components/field': typeof DesignComponentsFieldRoute
+  '/design/components/input': typeof DesignComponentsInputRoute
+  '/design/components/input-group': typeof DesignComponentsInputGroupRoute
+  '/design/components/kbd': typeof DesignComponentsKbdRoute
+  '/design/components/label': typeof DesignComponentsLabelRoute
+  '/design/components/ledger': typeof DesignComponentsLedgerRoute
+  '/design/components/logo': typeof DesignComponentsLogoRoute
+  '/design/components/page-header': typeof DesignComponentsPageHeaderRoute
+  '/design/components/pagination': typeof DesignComponentsPaginationRoute
+  '/design/components/popover': typeof DesignComponentsPopoverRoute
+  '/design/components/progress-bar': typeof DesignComponentsProgressBarRoute
+  '/design/components/radio-group': typeof DesignComponentsRadioGroupRoute
+  '/design/components/scroll-area': typeof DesignComponentsScrollAreaRoute
+  '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
+  '/design/components/select': typeof DesignComponentsSelectRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesById {
@@ -60,6 +204,23 @@ export interface FileRoutesById {
   '/design': typeof DesignRouteWithChildren
   '/design/': typeof DesignIndexRoute
   '/design/components/button': typeof DesignComponentsButtonRoute
+  '/design/components/dropdown-menu': typeof DesignComponentsDropdownMenuRoute
+  '/design/components/empty': typeof DesignComponentsEmptyRoute
+  '/design/components/field': typeof DesignComponentsFieldRoute
+  '/design/components/input': typeof DesignComponentsInputRoute
+  '/design/components/input-group': typeof DesignComponentsInputGroupRoute
+  '/design/components/kbd': typeof DesignComponentsKbdRoute
+  '/design/components/label': typeof DesignComponentsLabelRoute
+  '/design/components/ledger': typeof DesignComponentsLedgerRoute
+  '/design/components/logo': typeof DesignComponentsLogoRoute
+  '/design/components/page-header': typeof DesignComponentsPageHeaderRoute
+  '/design/components/pagination': typeof DesignComponentsPaginationRoute
+  '/design/components/popover': typeof DesignComponentsPopoverRoute
+  '/design/components/progress-bar': typeof DesignComponentsProgressBarRoute
+  '/design/components/radio-group': typeof DesignComponentsRadioGroupRoute
+  '/design/components/scroll-area': typeof DesignComponentsScrollAreaRoute
+  '/design/components/segmented-control': typeof DesignComponentsSegmentedControlRoute
+  '/design/components/select': typeof DesignComponentsSelectRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRouteTypes {
@@ -69,15 +230,70 @@ export interface FileRouteTypes {
     | '/design'
     | '/design/'
     | '/design/components/button'
+    | '/design/components/dropdown-menu'
+    | '/design/components/empty'
+    | '/design/components/field'
+    | '/design/components/input'
+    | '/design/components/input-group'
+    | '/design/components/kbd'
+    | '/design/components/label'
+    | '/design/components/ledger'
+    | '/design/components/logo'
+    | '/design/components/page-header'
+    | '/design/components/pagination'
+    | '/design/components/popover'
+    | '/design/components/progress-bar'
+    | '/design/components/radio-group'
+    | '/design/components/scroll-area'
+    | '/design/components/segmented-control'
+    | '/design/components/select'
     | '/design/components/text'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/design' | '/design/components/button' | '/design/components/text'
+  to:
+    | '/'
+    | '/design'
+    | '/design/components/button'
+    | '/design/components/dropdown-menu'
+    | '/design/components/empty'
+    | '/design/components/field'
+    | '/design/components/input'
+    | '/design/components/input-group'
+    | '/design/components/kbd'
+    | '/design/components/label'
+    | '/design/components/ledger'
+    | '/design/components/logo'
+    | '/design/components/page-header'
+    | '/design/components/pagination'
+    | '/design/components/popover'
+    | '/design/components/progress-bar'
+    | '/design/components/radio-group'
+    | '/design/components/scroll-area'
+    | '/design/components/segmented-control'
+    | '/design/components/select'
+    | '/design/components/text'
   id:
     | '__root__'
     | '/'
     | '/design'
     | '/design/'
     | '/design/components/button'
+    | '/design/components/dropdown-menu'
+    | '/design/components/empty'
+    | '/design/components/field'
+    | '/design/components/input'
+    | '/design/components/input-group'
+    | '/design/components/kbd'
+    | '/design/components/label'
+    | '/design/components/ledger'
+    | '/design/components/logo'
+    | '/design/components/page-header'
+    | '/design/components/pagination'
+    | '/design/components/popover'
+    | '/design/components/progress-bar'
+    | '/design/components/radio-group'
+    | '/design/components/scroll-area'
+    | '/design/components/segmented-control'
+    | '/design/components/select'
     | '/design/components/text'
   fileRoutesById: FileRoutesById
 }
@@ -116,6 +332,125 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignComponentsButtonRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/dropdown-menu': {
+      id: '/design/components/dropdown-menu'
+      path: '/components/dropdown-menu'
+      fullPath: '/design/components/dropdown-menu'
+      preLoaderRoute: typeof DesignComponentsDropdownMenuRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/empty': {
+      id: '/design/components/empty'
+      path: '/components/empty'
+      fullPath: '/design/components/empty'
+      preLoaderRoute: typeof DesignComponentsEmptyRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/field': {
+      id: '/design/components/field'
+      path: '/components/field'
+      fullPath: '/design/components/field'
+      preLoaderRoute: typeof DesignComponentsFieldRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/input': {
+      id: '/design/components/input'
+      path: '/components/input'
+      fullPath: '/design/components/input'
+      preLoaderRoute: typeof DesignComponentsInputRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/input-group': {
+      id: '/design/components/input-group'
+      path: '/components/input-group'
+      fullPath: '/design/components/input-group'
+      preLoaderRoute: typeof DesignComponentsInputGroupRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/kbd': {
+      id: '/design/components/kbd'
+      path: '/components/kbd'
+      fullPath: '/design/components/kbd'
+      preLoaderRoute: typeof DesignComponentsKbdRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/label': {
+      id: '/design/components/label'
+      path: '/components/label'
+      fullPath: '/design/components/label'
+      preLoaderRoute: typeof DesignComponentsLabelRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/ledger': {
+      id: '/design/components/ledger'
+      path: '/components/ledger'
+      fullPath: '/design/components/ledger'
+      preLoaderRoute: typeof DesignComponentsLedgerRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/logo': {
+      id: '/design/components/logo'
+      path: '/components/logo'
+      fullPath: '/design/components/logo'
+      preLoaderRoute: typeof DesignComponentsLogoRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/page-header': {
+      id: '/design/components/page-header'
+      path: '/components/page-header'
+      fullPath: '/design/components/page-header'
+      preLoaderRoute: typeof DesignComponentsPageHeaderRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/pagination': {
+      id: '/design/components/pagination'
+      path: '/components/pagination'
+      fullPath: '/design/components/pagination'
+      preLoaderRoute: typeof DesignComponentsPaginationRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/popover': {
+      id: '/design/components/popover'
+      path: '/components/popover'
+      fullPath: '/design/components/popover'
+      preLoaderRoute: typeof DesignComponentsPopoverRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/progress-bar': {
+      id: '/design/components/progress-bar'
+      path: '/components/progress-bar'
+      fullPath: '/design/components/progress-bar'
+      preLoaderRoute: typeof DesignComponentsProgressBarRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/radio-group': {
+      id: '/design/components/radio-group'
+      path: '/components/radio-group'
+      fullPath: '/design/components/radio-group'
+      preLoaderRoute: typeof DesignComponentsRadioGroupRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/scroll-area': {
+      id: '/design/components/scroll-area'
+      path: '/components/scroll-area'
+      fullPath: '/design/components/scroll-area'
+      preLoaderRoute: typeof DesignComponentsScrollAreaRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/segmented-control': {
+      id: '/design/components/segmented-control'
+      path: '/components/segmented-control'
+      fullPath: '/design/components/segmented-control'
+      preLoaderRoute: typeof DesignComponentsSegmentedControlRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/select': {
+      id: '/design/components/select'
+      path: '/components/select'
+      fullPath: '/design/components/select'
+      preLoaderRoute: typeof DesignComponentsSelectRouteImport
+      parentRoute: typeof DesignRoute
+    }
     '/design/components/text': {
       id: '/design/components/text'
       path: '/components/text'
@@ -129,12 +464,46 @@ declare module '@tanstack/react-router' {
 interface DesignRouteChildren {
   DesignIndexRoute: typeof DesignIndexRoute
   DesignComponentsButtonRoute: typeof DesignComponentsButtonRoute
+  DesignComponentsDropdownMenuRoute: typeof DesignComponentsDropdownMenuRoute
+  DesignComponentsEmptyRoute: typeof DesignComponentsEmptyRoute
+  DesignComponentsFieldRoute: typeof DesignComponentsFieldRoute
+  DesignComponentsInputRoute: typeof DesignComponentsInputRoute
+  DesignComponentsInputGroupRoute: typeof DesignComponentsInputGroupRoute
+  DesignComponentsKbdRoute: typeof DesignComponentsKbdRoute
+  DesignComponentsLabelRoute: typeof DesignComponentsLabelRoute
+  DesignComponentsLedgerRoute: typeof DesignComponentsLedgerRoute
+  DesignComponentsLogoRoute: typeof DesignComponentsLogoRoute
+  DesignComponentsPageHeaderRoute: typeof DesignComponentsPageHeaderRoute
+  DesignComponentsPaginationRoute: typeof DesignComponentsPaginationRoute
+  DesignComponentsPopoverRoute: typeof DesignComponentsPopoverRoute
+  DesignComponentsProgressBarRoute: typeof DesignComponentsProgressBarRoute
+  DesignComponentsRadioGroupRoute: typeof DesignComponentsRadioGroupRoute
+  DesignComponentsScrollAreaRoute: typeof DesignComponentsScrollAreaRoute
+  DesignComponentsSegmentedControlRoute: typeof DesignComponentsSegmentedControlRoute
+  DesignComponentsSelectRoute: typeof DesignComponentsSelectRoute
   DesignComponentsTextRoute: typeof DesignComponentsTextRoute
 }
 
 const DesignRouteChildren: DesignRouteChildren = {
   DesignIndexRoute: DesignIndexRoute,
   DesignComponentsButtonRoute: DesignComponentsButtonRoute,
+  DesignComponentsDropdownMenuRoute: DesignComponentsDropdownMenuRoute,
+  DesignComponentsEmptyRoute: DesignComponentsEmptyRoute,
+  DesignComponentsFieldRoute: DesignComponentsFieldRoute,
+  DesignComponentsInputRoute: DesignComponentsInputRoute,
+  DesignComponentsInputGroupRoute: DesignComponentsInputGroupRoute,
+  DesignComponentsKbdRoute: DesignComponentsKbdRoute,
+  DesignComponentsLabelRoute: DesignComponentsLabelRoute,
+  DesignComponentsLedgerRoute: DesignComponentsLedgerRoute,
+  DesignComponentsLogoRoute: DesignComponentsLogoRoute,
+  DesignComponentsPageHeaderRoute: DesignComponentsPageHeaderRoute,
+  DesignComponentsPaginationRoute: DesignComponentsPaginationRoute,
+  DesignComponentsPopoverRoute: DesignComponentsPopoverRoute,
+  DesignComponentsProgressBarRoute: DesignComponentsProgressBarRoute,
+  DesignComponentsRadioGroupRoute: DesignComponentsRadioGroupRoute,
+  DesignComponentsScrollAreaRoute: DesignComponentsScrollAreaRoute,
+  DesignComponentsSegmentedControlRoute: DesignComponentsSegmentedControlRoute,
+  DesignComponentsSelectRoute: DesignComponentsSelectRoute,
   DesignComponentsTextRoute: DesignComponentsTextRoute,
 }
 
