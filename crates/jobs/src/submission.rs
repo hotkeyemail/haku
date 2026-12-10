@@ -63,6 +63,14 @@ pub struct DeliveryClaim {
     attempt_id: Uuid,
 }
 
+impl DeliveryClaim {
+    /// Names this claim's one delivery attempt, in the registry and in diagnostics.
+    #[must_use]
+    pub fn attempt_id(&self) -> Uuid {
+        self.attempt_id
+    }
+}
+
 impl fmt::Debug for DeliveryClaim {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter

@@ -1,6 +1,6 @@
 //! Exercises Worker's startup verification of Sending Activations through the binary and PostgreSQL.
 
-use std::{env, fs, time::Duration};
+use std::{env, fs, process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use argon2::{Argon2, PasswordHasher};
@@ -161,6 +161,24 @@ async fn wait_for_deferral(registry: &PgPool, job_id: Uuid) -> Result<()> {
     .context("Worker did not defer the Submission in time")?
 }
 
+/// Diagnostics for one attempt are tied together by the ID its checkpoint stores.
+async fn assert_claim_names_the_attempt(registry: &PgPool, job_id: Uuid, log: &[u8]) -> Result<()> {
+    let attempt: Uuid =
+        sqlx::query_scalar("SELECT checkpointed_attempt_id FROM jobs WHERE job_id = $1")
+            .bind(job_id)
+            .fetch_one(registry)
+            .await?;
+    let claimed = std::str::from_utf8(log)?
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|event| {
+            event["event"] == "job.claimed" && event["span"]["job_id"] == job_id.to_string()
+        })
+        .context("Worker did not log the claim")?;
+    assert_eq!(claimed["span"]["attempt_id"], attempt.to_string());
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_restart_with_a_changed_secret_defers_the_queued_submission() -> Result<()> {
     let (Ok(registry_url), Ok(worker_url)) = (
@@ -184,10 +202,16 @@ async fn a_restart_with_a_changed_secret_defers_the_queued_submission() -> Resul
 
     // A restart loads the rotated secret, and the stored digest no longer matches it.
     write_password(&directory, ROTATED_PASSWORD)?;
-    let mut child = worker(&directory, &worker_url).spawn()?;
+    let mut child = worker(&directory, &worker_url)
+        .env("HAKU_LOG_FORMAT", "json")
+        .env("RUST_LOG", "info")
+        .stdout(Stdio::piped())
+        .spawn()?;
     wait_for_readiness(&registry, &mut child, &domain, "secret_mismatch").await?;
     wait_for_deferral(&registry, job_id).await?;
-    child.kill().await?;
+    child.start_kill()?;
+    assert_claim_names_the_attempt(&registry, job_id, &child.wait_with_output().await?.stdout)
+        .await?;
 
     sqlx::query("DELETE FROM jobs WHERE job_id = $1")
         .bind(job_id)

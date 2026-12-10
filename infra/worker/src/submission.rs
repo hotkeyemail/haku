@@ -83,6 +83,7 @@ impl SubmissionDelivery {
             submission_id = %claim.job_id,
             instance_id = %claim.instance_id,
             claim_generation = claim.generation,
+            attempt_id = %claim.attempt_id(),
             queue_age_ms = claim.queue_age_ms,
         );
         let cancellation = CancellationToken::new();
