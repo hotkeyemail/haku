@@ -17,6 +17,10 @@ import { Route as DesignComponentsSeparatorRouteImport } from './routes/design/c
 import { Route as DesignComponentsSkeletonRouteImport } from './routes/design/components/skeleton'
 import { Route as DesignComponentsSparklineRouteImport } from './routes/design/components/sparkline'
 import { Route as DesignComponentsSpinnerRouteImport } from './routes/design/components/spinner'
+import { Route as DesignComponentsStatusRouteImport } from './routes/design/components/status'
+import { Route as DesignComponentsStatusGlyphRouteImport } from './routes/design/components/status-glyph'
+import { Route as DesignComponentsStatusMarkRouteImport } from './routes/design/components/status-mark'
+import { Route as DesignComponentsStepsRouteImport } from './routes/design/components/steps'
 import { Route as DesignComponentsTextRouteImport } from './routes/design/components/text'
 
 const IndexRoute = IndexRouteImport.update({
@@ -62,6 +66,28 @@ const DesignComponentsSpinnerRoute = DesignComponentsSpinnerRouteImport.update({
   path: '/components/spinner',
   getParentRoute: () => DesignRoute,
 } as any)
+const DesignComponentsStatusRoute = DesignComponentsStatusRouteImport.update({
+  id: '/components/status',
+  path: '/components/status',
+  getParentRoute: () => DesignRoute,
+} as any)
+const DesignComponentsStatusGlyphRoute =
+  DesignComponentsStatusGlyphRouteImport.update({
+    id: '/components/status-glyph',
+    path: '/components/status-glyph',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsStatusMarkRoute =
+  DesignComponentsStatusMarkRouteImport.update({
+    id: '/components/status-mark',
+    path: '/components/status-mark',
+    getParentRoute: () => DesignRoute,
+  } as any)
+const DesignComponentsStepsRoute = DesignComponentsStepsRouteImport.update({
+  id: '/components/steps',
+  path: '/components/steps',
+  getParentRoute: () => DesignRoute,
+} as any)
 const DesignComponentsTextRoute = DesignComponentsTextRouteImport.update({
   id: '/components/text',
   path: '/components/text',
@@ -77,6 +103,10 @@ export interface FileRoutesByFullPath {
   '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
   '/design/components/sparkline': typeof DesignComponentsSparklineRoute
   '/design/components/spinner': typeof DesignComponentsSpinnerRoute
+  '/design/components/status': typeof DesignComponentsStatusRoute
+  '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
+  '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
+  '/design/components/steps': typeof DesignComponentsStepsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesByTo {
@@ -87,6 +117,10 @@ export interface FileRoutesByTo {
   '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
   '/design/components/sparkline': typeof DesignComponentsSparklineRoute
   '/design/components/spinner': typeof DesignComponentsSpinnerRoute
+  '/design/components/status': typeof DesignComponentsStatusRoute
+  '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
+  '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
+  '/design/components/steps': typeof DesignComponentsStepsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRoutesById {
@@ -99,6 +133,10 @@ export interface FileRoutesById {
   '/design/components/skeleton': typeof DesignComponentsSkeletonRoute
   '/design/components/sparkline': typeof DesignComponentsSparklineRoute
   '/design/components/spinner': typeof DesignComponentsSpinnerRoute
+  '/design/components/status': typeof DesignComponentsStatusRoute
+  '/design/components/status-glyph': typeof DesignComponentsStatusGlyphRoute
+  '/design/components/status-mark': typeof DesignComponentsStatusMarkRoute
+  '/design/components/steps': typeof DesignComponentsStepsRoute
   '/design/components/text': typeof DesignComponentsTextRoute
 }
 export interface FileRouteTypes {
@@ -112,6 +150,10 @@ export interface FileRouteTypes {
     | '/design/components/skeleton'
     | '/design/components/sparkline'
     | '/design/components/spinner'
+    | '/design/components/status'
+    | '/design/components/status-glyph'
+    | '/design/components/status-mark'
+    | '/design/components/steps'
     | '/design/components/text'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -122,6 +164,10 @@ export interface FileRouteTypes {
     | '/design/components/skeleton'
     | '/design/components/sparkline'
     | '/design/components/spinner'
+    | '/design/components/status'
+    | '/design/components/status-glyph'
+    | '/design/components/status-mark'
+    | '/design/components/steps'
     | '/design/components/text'
   id:
     | '__root__'
@@ -133,6 +179,10 @@ export interface FileRouteTypes {
     | '/design/components/skeleton'
     | '/design/components/sparkline'
     | '/design/components/spinner'
+    | '/design/components/status'
+    | '/design/components/status-glyph'
+    | '/design/components/status-mark'
+    | '/design/components/steps'
     | '/design/components/text'
   fileRoutesById: FileRoutesById
 }
@@ -199,6 +249,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DesignComponentsSpinnerRouteImport
       parentRoute: typeof DesignRoute
     }
+    '/design/components/status': {
+      id: '/design/components/status'
+      path: '/components/status'
+      fullPath: '/design/components/status'
+      preLoaderRoute: typeof DesignComponentsStatusRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/status-glyph': {
+      id: '/design/components/status-glyph'
+      path: '/components/status-glyph'
+      fullPath: '/design/components/status-glyph'
+      preLoaderRoute: typeof DesignComponentsStatusGlyphRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/status-mark': {
+      id: '/design/components/status-mark'
+      path: '/components/status-mark'
+      fullPath: '/design/components/status-mark'
+      preLoaderRoute: typeof DesignComponentsStatusMarkRouteImport
+      parentRoute: typeof DesignRoute
+    }
+    '/design/components/steps': {
+      id: '/design/components/steps'
+      path: '/components/steps'
+      fullPath: '/design/components/steps'
+      preLoaderRoute: typeof DesignComponentsStepsRouteImport
+      parentRoute: typeof DesignRoute
+    }
     '/design/components/text': {
       id: '/design/components/text'
       path: '/components/text'
@@ -216,6 +294,10 @@ interface DesignRouteChildren {
   DesignComponentsSkeletonRoute: typeof DesignComponentsSkeletonRoute
   DesignComponentsSparklineRoute: typeof DesignComponentsSparklineRoute
   DesignComponentsSpinnerRoute: typeof DesignComponentsSpinnerRoute
+  DesignComponentsStatusRoute: typeof DesignComponentsStatusRoute
+  DesignComponentsStatusGlyphRoute: typeof DesignComponentsStatusGlyphRoute
+  DesignComponentsStatusMarkRoute: typeof DesignComponentsStatusMarkRoute
+  DesignComponentsStepsRoute: typeof DesignComponentsStepsRoute
   DesignComponentsTextRoute: typeof DesignComponentsTextRoute
 }
 
@@ -226,6 +308,10 @@ const DesignRouteChildren: DesignRouteChildren = {
   DesignComponentsSkeletonRoute: DesignComponentsSkeletonRoute,
   DesignComponentsSparklineRoute: DesignComponentsSparklineRoute,
   DesignComponentsSpinnerRoute: DesignComponentsSpinnerRoute,
+  DesignComponentsStatusRoute: DesignComponentsStatusRoute,
+  DesignComponentsStatusGlyphRoute: DesignComponentsStatusGlyphRoute,
+  DesignComponentsStatusMarkRoute: DesignComponentsStatusMarkRoute,
+  DesignComponentsStepsRoute: DesignComponentsStepsRoute,
   DesignComponentsTextRoute: DesignComponentsTextRoute,
 }
 

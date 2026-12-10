@@ -1,0 +1,23 @@
+import { Demo } from "../../../design/demo";
+import { StatusStates } from "../../../demos/status/states";
+import statusStatesSource from "../../../demos/status/states.tsx?raw";
+
+# Status
+
+Show a resource's state: a square dot that glows, and a label that says what it is.
+
+## When to use
+
+- For the state of a resource in a list or a header: online, degraded, offline, maintenance.
+- Beside the resource's name, so the state is read with it.
+
+## When not to use
+
+- Not in a sentence or a table cell. Use `StatusMark` for a state inline in text.
+- Not as a bare coloured dot. The label carries the meaning, so a dot never stands alone.
+
+## States
+
+<Demo label="States" source={statusStatesSource}>
+  <StatusStates />
+</Demo>
