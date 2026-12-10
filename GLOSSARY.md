@@ -63,7 +63,7 @@ One **Worker**'s time-limited right to work on a Job, numbered so that a takeove
 _Avoid_: Lease, lock
 
 **Handoff Permission**:
-**Worker**'s authorization to release the bytes that can complete delivery after it durably records the recipients that might receive the **Message**.
+**Worker**'s authorization to release the bytes that can complete delivery after confirming **Domain** ownership and durably recording the recipients that might receive the **Message**.
 
 **Delivery outcome**:
 Where one envelope recipient of a **Submission** stands, one of a closed set that keeps confirmed failure apart from delivery that may have happened.
@@ -86,7 +86,7 @@ A named way for **Worker** to hand off outbound mail, either through an external
 _Avoid_: Smart host, transport, provider config
 
 **Sending Activation**:
-The record of which **Sending Connection** a **Domain** of an **Instance** sends through, changed only by a passing **Test Send**.
+The record of which **Sending Connection** a **Domain**'s owning **Instance** proved through a passing **Test Send**. It ends when the **Instance** loses the **Domain**.
 _Avoid_: Active config, current relay
 
 **Sending readiness**:

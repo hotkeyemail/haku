@@ -110,8 +110,37 @@ pub enum AttemptOutcome {
         /// Stable readiness reason for this deferral.
         reason: &'static str,
     },
+    /// Worker could not confirm the sender Domain still belonged to the Instance.
+    DomainCheckFailed {
+        /// When ownership was checked.
+        stage: ReplyStage,
+        /// Why the check blocked delivery.
+        failure: DomainCheckFailure,
+        /// Any exchange results in claim order. Confirmed rejections still apply.
+        outcomes: Vec<RecipientOutcome>,
+    },
     /// The Relay was at capacity and guaranteed it started no attempt.
     RelaySaturated,
+}
+
+/// Why an ownership check stopped a batch or denied handoff.
+#[derive(Clone, Copy, Debug)]
+pub enum DomainCheckFailure {
+    /// The Registry confirmed the Instance no longer owns the Domain.
+    OwnershipLost,
+    /// The Registry could not confirm whether the Instance still owns the Domain.
+    RegistryUnavailable,
+}
+
+impl DomainCheckFailure {
+    /// The machine-readable reason sent to Compute and written to diagnostics.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OwnershipLost => "domain_ownership_changed",
+            Self::RegistryUnavailable => "registry_unavailable",
+        }
+    }
 }
 
 impl AttemptOutcome {
@@ -126,7 +155,10 @@ impl AttemptOutcome {
                         && failure.reason == DeliveryReason::Rejected
                 }
             }),
-            Self::Failed { .. } | Self::DeferredNotReady { .. } | Self::RelaySaturated => false,
+            Self::Failed { .. }
+            | Self::DeferredNotReady { .. }
+            | Self::DomainCheckFailed { .. }
+            | Self::RelaySaturated => false,
         }
     }
 
@@ -153,6 +185,22 @@ impl AttemptOutcome {
                 reason: Some((*reason).to_owned()),
                 ..Diagnostic::default()
             }),
+            Self::DomainCheckFailed {
+                stage,
+                failure,
+                outcomes,
+            } => {
+                if outcomes.len() == claimed
+                    && let RecipientOutcome::Permanent(rejection) = &outcomes[index]
+                {
+                    return Observation::PermanentFailure(rejection.clone().into());
+                }
+                let diagnostic = Diagnostic::at(*stage, failure.as_str());
+                match failure {
+                    DomainCheckFailure::OwnershipLost => Observation::PermanentFailure(diagnostic),
+                    DomainCheckFailure::RegistryUnavailable => Observation::NotReady(diagnostic),
+                }
+            }
             Self::RelaySaturated => Observation::RelaySaturated,
         }
     }
@@ -161,14 +209,16 @@ impl AttemptOutcome {
     fn attempted(&self) -> bool {
         match self {
             Self::Recipients(_) | Self::Failed { .. } => true,
-            Self::DeferredNotReady { .. } | Self::RelaySaturated => false,
+            Self::DeferredNotReady { .. }
+            | Self::DomainCheckFailed { .. }
+            | Self::RelaySaturated => false,
         }
     }
 
     fn retry_delay(&self, policy: &RetryPolicy, failed_attempts: u32) -> Duration {
         match self {
             Self::Recipients(_) | Self::Failed { .. } => policy.delay_after(failed_attempts),
-            Self::DeferredNotReady { .. } => policy.first_delay,
+            Self::DeferredNotReady { .. } | Self::DomainCheckFailed { .. } => policy.first_delay,
             Self::RelaySaturated => policy.saturation_delay,
         }
     }

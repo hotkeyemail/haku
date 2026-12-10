@@ -20,7 +20,9 @@ mod takeover;
 mod updates;
 
 use checkpoint::DeliveryState;
-pub use checkpoint::{AttemptOutcome, Checkpointed, Completion, ExpiredJob, Retry};
+pub use checkpoint::{
+    AttemptOutcome, Checkpointed, Completion, DomainCheckFailure, ExpiredJob, Retry,
+};
 pub use takeover::RecoveredJob;
 
 /// PostgreSQL notification channel for newly queued delivery Jobs.
@@ -105,6 +107,17 @@ impl fmt::Debug for DeliveryClaim {
             .field("generation", &self.generation)
             .finish_non_exhaustive()
     }
+}
+
+/// What the Registry confirmed at the handoff boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HandoffRecord {
+    /// The possible handoff was committed under a live claim and current Domain ownership.
+    Recorded,
+    /// No new record could be made for this claim and recipient subset.
+    Denied,
+    /// The sending Instance no longer owns the Domain.
+    DomainOwnershipLost,
 }
 
 /// Submission queue operations bound to one Worker, its claim limit and its retry policy.
@@ -309,19 +322,31 @@ impl<'a> DeliveryQueue<'a> {
         &self,
         claim: &DeliveryClaim,
         accepted: &[usize],
-    ) -> Result<bool, JobRegistryError> {
+    ) -> Result<HandoffRecord, JobRegistryError> {
         let Some(positions) = accepted
             .iter()
             .map(|&index| claim.positions.get(index).copied())
             .collect::<Option<Vec<_>>>()
         else {
-            return Ok(false);
+            return Ok(HandoffRecord::Denied);
         };
         let mut tx = self.registry.begin().await?;
-        if !self.lock_claim(&mut tx, claim).await?
-            || !owns_domain(&mut tx, &claim.domain, claim.instance_id).await?
-        {
-            return Ok(false);
+        if !self.lock_claim(&mut tx, claim).await? {
+            return Ok(HandoffRecord::Denied);
+        }
+        if !owns_domain(&mut tx, &claim.domain, claim.instance_id).await? {
+            let live: bool = sqlx::query_scalar(
+                "SELECT claim_expires_at > clock_timestamp() AND possible_handoff IS NULL
+                 FROM jobs WHERE job_id = $1",
+            )
+            .bind(claim.job_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            return Ok(if live {
+                HandoffRecord::DomainOwnershipLost
+            } else {
+                HandoffRecord::Denied
+            });
         }
         let recorded = sqlx::query(
             "UPDATE jobs SET possible_handoff = jsonb_build_object(
@@ -337,6 +362,10 @@ impl<'a> DeliveryQueue<'a> {
         .rows_affected()
             == 1;
         tx.commit().await?;
-        Ok(recorded)
+        Ok(if recorded {
+            HandoffRecord::Recorded
+        } else {
+            HandoffRecord::Denied
+        })
     }
 }

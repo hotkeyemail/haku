@@ -166,6 +166,8 @@ struct ActivationKey {
     domain: String,
     instance_id: Uuid,
     generation: i64,
+    // A replacement after removal or a Domain move can start again at generation one.
+    salt: String,
 }
 
 /// Compares stored Sending Activations with the connections Worker loaded.
@@ -198,8 +200,7 @@ impl ActivationVerifier {
     /// Verifies every active activation, then records each verdict with a fresh `verified_at`.
     ///
     /// The returned verdicts are the ones made by this call, so the caller can report them.
-    /// The write for a generation is guarded on that generation, so a newer activation keeps its
-    /// own verdict.
+    /// The write is guarded on the generation and salt, so a newer activation keeps its verdict.
     ///
     /// # Errors
     ///
@@ -320,13 +321,15 @@ impl ActivationVerifier {
                 "UPDATE sending_activations SET verified_generation = $3,
                      verified_status = $4::text::sending_verification_status,
                      verified_at = clock_timestamp(), verified_worker_id = $5
-                 WHERE domain = $1 AND instance_id = $2 AND activation_generation = $3",
+                 WHERE domain = $1 AND instance_id = $2 AND activation_generation = $3
+                   AND credential_salt = $6",
             )
             .bind(&key.domain)
             .bind(key.instance_id)
             .bind(key.generation)
             .bind(verification.as_str())
             .bind(self.worker)
+            .bind(&key.salt)
             .execute(&mut *tx)
             .await?
             .rows_affected();
@@ -377,6 +380,7 @@ impl Activation {
             domain: self.domain.clone(),
             instance_id: self.instance_id,
             generation: self.generation,
+            salt: self.salt.clone(),
         }
     }
 }

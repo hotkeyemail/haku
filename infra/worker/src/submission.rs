@@ -12,8 +12,8 @@ use haku_jobs::{
     authority::ClaimAuthority,
     progress::{RecipientProgress, stage_name},
     submission::{
-        AttemptOutcome, Checkpointed, Completion, DeliveryClaim, DeliveryQueue, QUEUE_CHANNEL,
-        RecoveredJob, Retry,
+        AttemptOutcome, Checkpointed, Completion, DeliveryClaim, DeliveryQueue, DomainCheckFailure,
+        HandoffRecord, QUEUE_CHANNEL, RecoveredJob, Retry,
     },
     test_send::JobRegistryError,
 };
@@ -141,7 +141,7 @@ impl SubmissionDelivery {
             () = authority.cancellation().cancelled() => return failed(ReplyStage::Connect, "claim_lost"),
             result = self.batch_connection(queue, claim) => match result {
                 Ok(connection) => connection,
-                Err(reason) => return AttemptOutcome::DeferredNotReady { reason },
+                Err(outcome) => return outcome,
             },
         };
         let Some(connection) = sending.connection(&connection) else {
@@ -180,11 +180,18 @@ impl SubmissionDelivery {
         &self,
         queue: &DeliveryQueue<'_>,
         claim: &DeliveryClaim,
-    ) -> Result<String, &'static str> {
-        match queue.owns_domain(claim).await {
-            Ok(true) => {}
-            Ok(false) => return Err("domain_ownership_changed"),
-            Err(_error) => return Err("registry_unavailable"),
+    ) -> Result<String, AttemptOutcome> {
+        let failure = match queue.owns_domain(claim).await {
+            Ok(true) => None,
+            Ok(false) => Some(DomainCheckFailure::OwnershipLost),
+            Err(_error) => Some(DomainCheckFailure::RegistryUnavailable),
+        };
+        if let Some(failure) = failure {
+            return Err(AttemptOutcome::DomainCheckFailed {
+                stage: ReplyStage::Connect,
+                failure,
+                outcomes: Vec::new(),
+            });
         }
         let (decision, verdict) = self
             .verifier
@@ -192,13 +199,17 @@ impl SubmissionDelivery {
             .await
             .for_batch(&claim.domain, claim.instance_id)
             .await
-            .map_err(|_error| "registry_unavailable")?;
+            .map_err(|_error| AttemptOutcome::DeferredNotReady {
+                reason: "registry_unavailable",
+            })?;
         if let Some(verdict) = verdict {
             activation::log_verdict(&verdict);
         }
         match decision {
             BatchActivation::Ready(connection) => Ok(connection),
-            BatchActivation::NotReady(reason) => Err(reason.as_str()),
+            BatchActivation::NotReady(reason) => Err(AttemptOutcome::DeferredNotReady {
+                reason: reason.as_str(),
+            }),
         }
     }
 
@@ -230,6 +241,8 @@ impl SubmissionDelivery {
         let Ok(mut message) = tokio::fs::File::open(path).await else {
             return failed(ReplyStage::Data, "message_object_unavailable");
         };
+        let mut domain_check_failure = None;
+        let failure = &mut domain_check_failure;
         let batch = DeliveryBatch {
             envelope_sender: Some(&sender),
             recipients: &recipients,
@@ -239,14 +252,29 @@ impl SubmissionDelivery {
             handoff_permission: Box::new(|indices| {
                 Box::pin(async move {
                     authority
-                        .authorize_handoff(record_handoff(queue, claim, &indices))
+                        .authorize_handoff(async {
+                            match record_handoff(queue, claim, &indices).await {
+                                Ok(recorded) => recorded,
+                                Err(reason) => {
+                                    *failure = Some(reason);
+                                    false
+                                }
+                            }
+                        })
                         .await
                 })
             }),
             cancellation: authority.cancellation(),
         };
         match adapter.deliver(batch).await {
-            BatchOutcome::Recipients(outcomes) => AttemptOutcome::Recipients(outcomes),
+            BatchOutcome::Recipients(outcomes) => match domain_check_failure {
+                Some(failure) => AttemptOutcome::DomainCheckFailed {
+                    stage: ReplyStage::Data,
+                    failure,
+                    outcomes,
+                },
+                None => AttemptOutcome::Recipients(outcomes),
+            },
             BatchOutcome::RelaySaturated => AttemptOutcome::RelaySaturated,
         }
     }
@@ -290,16 +318,18 @@ async fn record_handoff(
     queue: &DeliveryQueue<'_>,
     claim: &DeliveryClaim,
     indices: &[usize],
-) -> bool {
+) -> Result<bool, DomainCheckFailure> {
     match queue.record_handoff(claim, indices).await {
-        Ok(recorded) => recorded,
+        Ok(HandoffRecord::Recorded) => Ok(true),
+        Ok(HandoffRecord::Denied) => Ok(false),
+        Ok(HandoffRecord::DomainOwnershipLost) => Err(DomainCheckFailure::OwnershipLost),
         Err(error) => {
             tracing::warn!(
                 event = "job.handoff_record_failed",
                 sqlstate = error.sqlstate().as_deref(),
                 "could not confirm possible handoff"
             );
-            false
+            Err(DomainCheckFailure::RegistryUnavailable)
         }
     }
 }
@@ -377,13 +407,23 @@ pub(crate) async fn expire(queue: &DeliveryQueue<'_>) {
 /// Reports an exchange as one event for each distinct result, however many recipients share it.
 fn log_attempt(claim: &DeliveryClaim, outcome: &AttemptOutcome) {
     match outcome {
-        AttemptOutcome::Recipients(_) | AttemptOutcome::Failed { .. } => {
+        AttemptOutcome::Recipients(_)
+        | AttemptOutcome::Failed { .. }
+        | AttemptOutcome::DomainCheckFailed {
+            failure: DomainCheckFailure::OwnershipLost,
+            ..
+        } => {
             for (progress, recipient_count) in groups(claim.assess(outcome)) {
                 log_group(&progress, recipient_count);
             }
         }
-        // No exchange ran. The checkpoint reports these as deferrals.
-        AttemptOutcome::DeferredNotReady { .. } | AttemptOutcome::RelaySaturated => {}
+        // The checkpoint reports these as deferrals.
+        AttemptOutcome::DeferredNotReady { .. }
+        | AttemptOutcome::DomainCheckFailed {
+            failure: DomainCheckFailure::RegistryUnavailable,
+            ..
+        }
+        | AttemptOutcome::RelaySaturated => {}
     }
 }
 
@@ -472,6 +512,9 @@ fn log_deferred(outcome: &AttemptOutcome, retry: &Retry) {
     // A deferral applies to the whole batch. Attempt results are reported by `delivery.attempt`.
     let (deferral, reason) = match outcome {
         AttemptOutcome::DeferredNotReady { reason } => (Some("deferred_not_ready"), Some(*reason)),
+        AttemptOutcome::DomainCheckFailed { failure, .. } => {
+            (Some("deferred_not_ready"), Some(failure.as_str()))
+        }
         AttemptOutcome::RelaySaturated => (Some("relay_saturated"), None),
         AttemptOutcome::Recipients(_) | AttemptOutcome::Failed { .. } => (None, None),
     };

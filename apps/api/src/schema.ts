@@ -70,11 +70,11 @@ export const sendingCatalog = pgTable(
   (table) => [check("sending_catalog_singleton", sql`${table.singleton}`)],
 );
 
-/** A Domain's last passing Test Send and verification of that generation. */
+/** A Domain's last passing Test Send for its current owner and verification of that generation. */
 export const sendingActivations = pgTable(
   "sending_activations",
   {
-    // A removed Domain loses its activation, so adding it back requires a new Test Send.
+    // Deletion cascades here. The Domain move trigger handles ownership changes.
     domain: text("domain")
       .notNull()
       .references(() => domains.name, { onDelete: "cascade" }),

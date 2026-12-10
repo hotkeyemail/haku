@@ -8,7 +8,7 @@ use haku_delivery::{DeliveryFailure, DeliveryReason, RecipientOutcome};
 use haku_jobs::{
     progress::RecipientProgress,
     retry::RetryPolicy,
-    submission::{AttemptOutcome, Checkpointed, DeliveryClaim, DeliveryQueue},
+    submission::{AttemptOutcome, Checkpointed, DeliveryClaim, DeliveryQueue, HandoffRecord},
     test_send::DEFAULT_INSTANCE_CLAIM_LIMIT,
 };
 use haku_telemetry::redact::ReplyStage;
@@ -32,7 +32,10 @@ async fn a_status_update_is_pending_until_acknowledged_and_names_envelope_positi
     let start = fixture.submitted;
     assert_eq!(fixture.queue(start).due_updates().await?, []);
     let claim = fixture.claim(start).await?;
-    assert!(fixture.queue(start).record_handoff(&claim, &[0]).await?);
+    assert_eq!(
+        fixture.queue(start).record_handoff(&claim, &[0]).await?,
+        HandoffRecord::Recorded
+    );
     fixture
         .queue(start)
         .checkpoint(
@@ -96,7 +99,10 @@ async fn a_refused_status_update_waits_without_causing_another_delivery() -> Res
     };
     let start = fixture.submitted;
     let claim = fixture.claim(start).await?;
-    assert!(fixture.queue(start).record_handoff(&claim, &[0]).await?);
+    assert_eq!(
+        fixture.queue(start).record_handoff(&claim, &[0]).await?,
+        HandoffRecord::Recorded
+    );
     let accepted = AttemptOutcome::Recipients(vec![RecipientOutcome::Accepted]);
     fixture.queue(start).checkpoint(&claim, &accepted).await?;
     let pending = fixture.queue(start).due_updates().await?;
@@ -190,7 +196,10 @@ async fn only_recipients_without_a_final_outcome_are_retried() -> Result<()> {
     };
     let start = fixture.submitted;
     let claim = fixture.claim(start).await?;
-    assert!(fixture.queue(start).record_handoff(&claim, &[0, 3]).await?);
+    assert_eq!(
+        fixture.queue(start).record_handoff(&claim, &[0, 3]).await?,
+        HandoffRecord::Recorded
+    );
     fixture
         .queue(start)
         .checkpoint(
@@ -207,7 +216,10 @@ async fn only_recipients_without_a_final_outcome_are_retried() -> Result<()> {
     let retry_at = start + 30 * MINUTE + SLACK;
     let retry = fixture.claim(retry_at).await?;
     assert_eq!(retry.recipients, ["later@example.net", "lost@example.net"]);
-    assert!(fixture.queue(retry_at).record_handoff(&retry, &[1]).await?);
+    assert_eq!(
+        fixture.queue(retry_at).record_handoff(&retry, &[1]).await?,
+        HandoffRecord::Recorded
+    );
     // A takeover has to know which envelope recipients the record names, not their place in a batch.
     let recorded: Json<Vec<usize>> =
         sqlx::query_scalar("SELECT possible_handoff -> 'recipients' FROM jobs WHERE job_id = $1")
@@ -258,7 +270,10 @@ async fn a_possible_handoff_keeps_a_later_failure_unconfirmed() -> Result<()> {
     };
     let start = fixture.submitted;
     let claim = fixture.claim(start).await?;
-    assert!(fixture.queue(start).record_handoff(&claim, &[0, 1]).await?);
+    assert_eq!(
+        fixture.queue(start).record_handoff(&claim, &[0, 1]).await?,
+        HandoffRecord::Recorded
+    );
     let lost = AttemptOutcome::Recipients(vec![
         RecipientOutcome::Unconfirmed(lost_reply()),
         RecipientOutcome::Unconfirmed(lost_reply()),

@@ -56,6 +56,82 @@ async fn a_domain_without_an_activation_is_not_ready() -> Result<()> {
 }
 
 #[tokio::test]
+async fn moving_a_domain_voids_its_activation_even_if_it_returns() -> Result<()> {
+    let Ok(url) = std::env::var("HAKU_TEST_REGISTRY_URL") else {
+        return Ok(());
+    };
+    let registry = PgPool::connect(&url).await?;
+    // Use the migrated Registry's trigger. The fixture stays invisible to other Workers.
+    let mut tx = registry.begin().await?;
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    let domain = format!("move-{}.example.test", Uuid::new_v4().simple());
+    sqlx::query("INSERT INTO instances (id) VALUES ($1), ($2)")
+        .bind(first)
+        .bind(second)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO domains (name, instance_id) VALUES ($1, $2)")
+        .bind(&domain)
+        .bind(first)
+        .execute(&mut *tx)
+        .await?;
+    let (digest, salt) = credential(PASSWORD)?;
+    sqlx::query(
+        "INSERT INTO sending_activations (domain, instance_id, connection_name, connection_kind,
+             connection_settings, credential_fingerprint, credential_salt, activation_generation,
+             verified_generation, verified_status)
+         VALUES ($1, $2, 'provider', 'external_smtp', $3, $4, $5, 1, 1, 'ready')",
+    )
+    .bind(&domain)
+    .bind(first)
+    .bind(sqlx::types::Json(settings()))
+    .bind(digest)
+    .bind(salt)
+    .execute(&mut *tx)
+    .await?;
+
+    for (owner, expected) in [(first, Some("ready")), (second, None), (first, None)] {
+        sqlx::query("UPDATE domains SET instance_id = $1 WHERE name = $2")
+            .bind(owner)
+            .bind(&domain)
+            .execute(&mut *tx)
+            .await?;
+        let readiness: Option<String> = sqlx::query_scalar(
+            "SELECT s.readiness FROM domain_routes r JOIN sending_readiness s
+               USING (domain, instance_id) WHERE r.domain = $1",
+        )
+        .bind(&domain)
+        .fetch_optional(&mut *tx)
+        .await?;
+        assert_eq!(readiness.as_deref(), expected, "owner {owner}");
+    }
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_recreated_activation_does_not_inherit_the_previous_verdict() -> Result<()> {
+    let Some(fixture) = Fixture::new().await? else {
+        return Ok(());
+    };
+    fixture.insert_activation(1, PASSWORD).await?;
+    let mut verifier = fixture.verifier(loaded(PASSWORD));
+    verifier.refresh().await?;
+    sqlx::query("DELETE FROM sending_activations")
+        .execute(&fixture.registry)
+        .await?;
+    fixture
+        .insert_activation(1, "rotated-smtp-password")
+        .await?;
+    let (decision, _) = verifier.for_batch(DOMAIN, fixture.instance).await?;
+    assert_eq!(
+        decision,
+        BatchActivation::NotReady(Readiness::SecretMismatch)
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn an_activation_is_not_verified_until_its_current_generation_is_verified() -> Result<()> {
     let Some(fixture) = Fixture::new().await? else {
         return Ok(());

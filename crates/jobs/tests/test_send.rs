@@ -16,7 +16,7 @@ async fn submission_completion_requires_handoff_and_releases_the_object_with_a_t
     use haku_delivery::RecipientOutcome;
     use haku_jobs::{
         retry::RetryPolicy,
-        submission::{AttemptOutcome, Checkpointed, DeliveryQueue},
+        submission::{AttemptOutcome, Checkpointed, DeliveryQueue, HandoffRecord},
     };
 
     let Some(fixture) = Fixture::new().await? else {
@@ -47,8 +47,14 @@ async fn submission_completion_requires_handoff_and_releases_the_object_with_a_t
     assert_eq!(claim.recipients, ["one@example.net", "two@example.net"]);
     let delivered = AttemptOutcome::Recipients(vec![RecipientOutcome::Accepted; 2]);
     assert!(queue.checkpoint(&claim, &delivered).await?.is_none());
-    assert!(queue.record_handoff(&claim, &[0, 1]).await?);
-    assert!(!queue.record_handoff(&claim, &[0]).await?);
+    assert_eq!(
+        queue.record_handoff(&claim, &[0, 1]).await?,
+        HandoffRecord::Recorded
+    );
+    assert_eq!(
+        queue.record_handoff(&claim, &[0]).await?,
+        HandoffRecord::Denied
+    );
     sqlx::query("UPDATE jobs SET claim_expires_at = clock_timestamp() WHERE job_id = $1")
         .bind(id)
         .execute(&fixture.registry)

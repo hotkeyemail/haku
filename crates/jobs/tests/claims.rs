@@ -10,7 +10,7 @@ use haku_delivery::{DeliveryFailure, DeliveryReason, RecipientOutcome};
 use haku_jobs::{
     progress::RecipientProgress,
     retry::RetryPolicy,
-    submission::{AttemptOutcome, Checkpointed, DeliveryClaim, DeliveryQueue},
+    submission::{AttemptOutcome, Checkpointed, DeliveryClaim, DeliveryQueue, HandoffRecord},
     test_send::{
         CredentialFingerprint, DEFAULT_INSTANCE_CLAIM_LIMIT, JobRegistryError, TestClaim,
         TestOutcome, TestQueue,
@@ -60,10 +60,16 @@ async fn a_takeover_before_the_handoff_record_adds_no_uncertainty() -> Result<()
     assert_eq!(retry.generation, old.generation + 2);
     assert_eq!(retry.recipients, ["one@example.net"]);
     assert!(!old_queue.renew(&old).await?);
-    assert!(!old_queue.record_handoff(&old, &[0]).await?);
+    assert_eq!(
+        old_queue.record_handoff(&old, &[0]).await?,
+        HandoffRecord::Denied
+    );
     assert!(old_queue.checkpoint(&old, &failed()).await?.is_none());
     assert_eq!(fixture.progress(job).await?, [None]);
-    assert!(old_queue.record_handoff(&retry, &[0]).await?);
+    assert_eq!(
+        old_queue.record_handoff(&retry, &[0]).await?,
+        HandoffRecord::Recorded
+    );
     fixture.cleanup().await
 }
 
@@ -83,7 +89,10 @@ async fn a_takeover_marks_only_the_recorded_recipients_unconfirmed_and_backs_off
     let start = SystemTime::now();
     let first_queue = fixture.queue(worker).at(start);
     let first = first_queue.claim().await?.ok_or("the Job is not due")?;
-    assert!(first_queue.record_handoff(&first, &[0]).await?);
+    assert_eq!(
+        first_queue.record_handoff(&first, &[0]).await?,
+        HandoffRecord::Recorded
+    );
     let refused = RecipientOutcome::Temporary(DeliveryFailure {
         stage: ReplyStage::Rcpt,
         reason: DeliveryReason::Rejected,
@@ -113,7 +122,10 @@ async fn a_takeover_marks_only_the_recorded_recipients_unconfirmed_and_backs_off
         ["refused@example.net", "accepted@example.net"]
     );
     // The server refused the first at RCPT, so only the second could receive the Message.
-    assert!(old_queue.record_handoff(&old, &[1]).await?);
+    assert_eq!(
+        old_queue.record_handoff(&old, &[1]).await?,
+        HandoffRecord::Recorded
+    );
     fixture.expire_claim(job).await?;
 
     let recovering = fixture.queue(Uuid::new_v4()).at(now);
@@ -162,7 +174,10 @@ async fn a_takeover_marks_only_the_recorded_recipients_unconfirmed_and_backs_off
         ["refused@example.net", "accepted@example.net"]
     );
     // The record was closed, so this attempt can write its own.
-    assert!(later.record_handoff(&claim, &[0, 1]).await?);
+    assert_eq!(
+        later.record_handoff(&claim, &[0, 1]).await?,
+        HandoffRecord::Recorded
+    );
     fixture.cleanup().await
 }
 
@@ -176,7 +191,10 @@ async fn a_takeover_after_the_retry_window_ends_the_job_unconfirmed() -> Result<
         .await?;
     let worker = Uuid::new_v4();
     let old = fixture.claim(worker).await?;
-    assert!(fixture.queue(worker).record_handoff(&old, &[0]).await?);
+    assert_eq!(
+        fixture.queue(worker).record_handoff(&old, &[0]).await?,
+        HandoffRecord::Recorded
+    );
     fixture.expire_claim(job).await?;
 
     let past_window = SystemTime::now() + RetryPolicy::default().window + MINUTE;
@@ -279,7 +297,10 @@ async fn a_live_claim_is_not_taken_over_and_a_renewal_keeps_it_live() -> Result<
     assert!(fixture.queue(Uuid::new_v4()).recover().await?.is_empty());
 
     // A final reply is still saved after expiry, while nobody has taken over.
-    assert!(fixture.queue(worker).record_handoff(&claim, &[0]).await?);
+    assert_eq!(
+        fixture.queue(worker).record_handoff(&claim, &[0]).await?,
+        HandoffRecord::Recorded
+    );
     fixture.expire_claim(job).await?;
     assert!(!fixture.queue(worker).renew(&claim).await?);
     let cancelled =
@@ -329,7 +350,12 @@ async fn expiry_during_a_row_lock_wait_rejects_submission_writes() -> Result<()>
         let recorded = fixture
             .behind_a_row_lock(job, expires, queue.record_handoff(&claim, &[0]))
             .await??;
-        assert_eq!(recorded, !expires, "possible handoff");
+        let expected = if expires {
+            HandoffRecord::Denied
+        } else {
+            HandoffRecord::Recorded
+        };
+        assert_eq!(recorded, expected, "possible handoff");
 
         let job = fixture.submission(&["one@example.net"]).await?;
         let claim = fixture.claim(worker).await?;
