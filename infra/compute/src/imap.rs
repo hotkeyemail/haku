@@ -554,6 +554,7 @@ mod tests {
         let (mail_changes, _) = broadcast::channel(8);
         let compute = Arc::new(Compute {
             sending_limits: haku_storage::SendingLimits::default(),
+            submission_retention: 30 * crate::config::SECONDS_PER_DAY,
             outbox: crate::outbox::OutboxPublisher::default(),
             credential_cache: crate::jmap::CredentialCache::new(
                 &[0; crate::jmap::CREDENTIAL_CACHE_KEY_LENGTH],

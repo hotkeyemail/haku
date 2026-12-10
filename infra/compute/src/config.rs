@@ -16,6 +16,10 @@ use sqlx::postgres::PgConnectOptions;
 /// overridden by `HAKU_DKIM_TRANSIT_MARGIN_DAYS`.
 const DEFAULT_DKIM_TRANSIT_MARGIN_DAYS: u32 = 7;
 
+/// Days a Submission's record is kept after its delivery ends, overridden by
+/// `HAKU_SUBMISSION_RETENTION_DAYS`.
+const DEFAULT_SUBMISSION_RETENTION_DAYS: u32 = 30;
+
 pub(crate) const SECONDS_PER_DAY: i64 = 86_400;
 
 /// Compute's deployment settings.
@@ -28,6 +32,8 @@ pub(crate) struct Config {
     pub(crate) worker_secret: SecretString,
     pub(crate) max_message_size: u64,
     pub(crate) sending_limits: SendingLimits,
+    /// Seconds a Submission's record is kept after Compute applies its terminal status.
+    pub(crate) submission_retention: i64,
     pub(crate) key_encryption_key: Option<KeyEncryptionKey>,
     pub(crate) dns_server: Option<SocketAddr>,
     /// Days since Submission acceptance during which Worker can start delivery.
@@ -84,6 +90,8 @@ impl Config {
             optional_setting(MAIL_ACCOUNT_RECIPIENT_LIMIT)?,
             optional_setting(INSTANCE_RECIPIENT_LIMIT)?,
         )?;
+        let submission_retention =
+            submission_retention(optional_setting("HAKU_SUBMISSION_RETENTION_DAYS")?)?;
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
             optional_setting("RUST_LOG")?.as_deref(),
@@ -97,6 +105,7 @@ impl Config {
             worker_secret,
             max_message_size,
             sending_limits,
+            submission_retention,
             key_encryption_key,
             dns_server,
             retry_window_days,
@@ -168,6 +177,17 @@ fn sending_retention(
     Ok((retry_window, retention))
 }
 
+/// How long a finished Submission's record is kept, in seconds.
+fn submission_retention(days_setting: Option<String>) -> Result<i64> {
+    let days = days(
+        "HAKU_SUBMISSION_RETENTION_DAYS",
+        days_setting,
+        DEFAULT_SUBMISSION_RETENTION_DAYS,
+        u32::MAX,
+    )?;
+    Ok(i64::from(days) * SECONDS_PER_DAY)
+}
+
 /// Reads an optional whole number of days from 1 to `limit`.
 fn days(name: &str, value: Option<String>, default: u32, limit: u32) -> Result<u32> {
     let Some(value) = value else {
@@ -221,7 +241,7 @@ fn setting(name: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_encryption_key, sending_limits, sending_retention};
+    use super::{key_encryption_key, sending_limits, sending_retention, submission_retention};
 
     const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
@@ -307,6 +327,22 @@ mod tests {
                 "{invalid:?}"
             );
         }
+    }
+
+    #[test]
+    fn finished_submissions_are_kept_for_30_days_unless_set_otherwise() -> anyhow::Result<()> {
+        assert_eq!(submission_retention(None)?, 30 * DAY);
+        assert_eq!(submission_retention(Some("2".to_owned()))?, 2 * DAY);
+        // No history shorter than the quota window can be configured.
+        for invalid in ["0", "-1", "1.5", "30d"] {
+            assert!(
+                submission_retention(Some(invalid.to_owned())).is_err_and(|error| error
+                    .to_string()
+                    .contains("HAKU_SUBMISSION_RETENTION_DAYS")),
+                "{invalid:?}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

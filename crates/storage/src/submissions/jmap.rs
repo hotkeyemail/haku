@@ -1,11 +1,12 @@
 //! Atomic JMAP Submission batches and their client-visible records.
 
 use haku_core::{
+    delivery::RecipientDelivery,
     email_address::EmailAddress,
     message::{MessageId, ThreadId},
     submission::SubmissionId,
 };
-use sqlx::{Connection, SqliteConnection, Transaction};
+use sqlx::{Connection, SqliteConnection, Transaction, types::Json};
 
 use super::{
     NewSubmission, RecordSubmissionError, SendingLimits, check_flag, record_prepared_submission,
@@ -58,8 +59,8 @@ pub struct JmapSubmissionRow {
     pub accepted_at: i64,
     /// The canonical MAIL FROM address.
     pub sender: EmailAddress,
-    /// The canonical RCPT TO addresses, in envelope order.
-    pub recipients: Vec<EmailAddress>,
+    /// The canonical RCPT TO addresses in envelope order, each with the newest status applied.
+    pub recipients: Vec<(EmailAddress, Option<RecipientDelivery>)>,
 }
 
 impl std::fmt::Debug for JmapSubmissionRow {
@@ -279,8 +280,9 @@ async fn read_submission(
     let Some((email, thread, accepted_at, sender)) = row else {
         return Ok(None);
     };
-    let recipients: Vec<String> = sqlx::query_scalar(
-        "SELECT address FROM submission_recipients WHERE submission_id = ? ORDER BY position",
+    let recipients: Vec<(String, Option<Json<RecipientDelivery>>)> = sqlx::query_as(
+        "SELECT address, delivery FROM submission_recipients
+         WHERE submission_id = ? ORDER BY position",
     )
     .bind(id.to_string())
     .fetch_all(tx)
@@ -294,10 +296,46 @@ async fn read_submission(
         accepted_at,
         sender: sender.parse().map_err(decode)?,
         recipients: recipients
-            .iter()
-            .map(|recipient| recipient.parse().map_err(decode))
-            .collect::<Result<_, _>>()?,
+            .into_iter()
+            .map(|(address, delivery)| {
+                let address = address.parse().map_err(decode)?;
+                Ok((address, delivery.map(|Json(delivery)| delivery)))
+            })
+            .collect::<Result<_, sqlx::Error>>()?,
     }))
+}
+
+/// Records a change to a JMAP Submission at its Mail Account's next change. An SMTP Submission,
+/// and one whose Mail Account was removed, has no client to tell.
+pub(super) async fn log_submission_change(
+    tx: &mut Transaction<'_, sqlx::Sqlite>,
+    submission_id: &str,
+    kind: &str,
+) -> Result<bool, sqlx::Error> {
+    let account: Option<(String, i64)> = sqlx::query_as(
+        "SELECT a.id, a.change_counter FROM submissions s
+         JOIN jmap_submissions j ON j.submission_id = s.id
+         JOIN mail_accounts a ON a.id = s.mail_account_id
+         WHERE s.id = ?",
+    )
+    .bind(submission_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((account, counter)) = account else {
+        return Ok(false);
+    };
+    crate::delivery::increment_change_counter(tx, &account, counter).await?;
+    sqlx::query(
+        "INSERT INTO changes (mail_account_id, change, data_type, entity_id, kind)
+         VALUES (?, ?, 'EmailSubmission', ?, ?)",
+    )
+    .bind(account)
+    .bind(counter + 1)
+    .bind(submission_id)
+    .bind(kind)
+    .execute(&mut **tx)
+    .await?;
+    Ok(true)
 }
 
 fn decode(error: impl std::error::Error + Send + Sync + 'static) -> sqlx::Error {
@@ -321,11 +359,12 @@ mod tests {
             sender: "private-sender@example.test"
                 .parse()
                 .expect("valid address"),
-            recipients: vec![
+            recipients: vec![(
                 "private-recipient@example.test"
                     .parse()
                     .expect("valid address"),
-            ],
+                None,
+            )],
         };
 
         let output = format!("{row:?}");

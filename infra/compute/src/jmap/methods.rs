@@ -135,9 +135,11 @@ impl Using {
         // RFC 8620 section 3.6.2: a method whose capability is not in `using` is unknown.
         match name {
             "Core/echo" => self.core,
-            "Identity/get" | "Identity/set" | "Identity/changes" | "EmailSubmission/get" => {
-                self.submission
-            }
+            "Identity/get"
+            | "Identity/set"
+            | "Identity/changes"
+            | "EmailSubmission/get"
+            | "EmailSubmission/changes" => self.submission,
             "Mailbox/get"
             | "Mailbox/changes"
             | "Mailbox/query"
@@ -175,6 +177,14 @@ impl Reader<'_> {
             "EmailSubmission/get" => {
                 self.submission_get(decode_arguments(arguments)?, created_ids)
                     .await
+            }
+            "EmailSubmission/changes" => {
+                self.changes(
+                    &decode_arguments(arguments)?,
+                    DataType::EmailSubmission,
+                    None,
+                )
+                .await
             }
             "Mailbox/get" => {
                 self.mailbox_get(decode_arguments(arguments)?, created_ids)

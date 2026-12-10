@@ -45,8 +45,8 @@ pub use read::{
 };
 
 pub use submissions::{
-    NewSubmission, RecordSubmissionError, SendingLimits, StatusChange, SubmissionQuota,
-    SubmissionRecipient, SubmissionStatus,
+    ExpiredSubmissions, NewSubmission, RecordSubmissionError, SendingLimits, StatusChange,
+    SubmissionQuota, SubmissionRecipient, SubmissionStatus,
     jmap::{
         JmapSubmissionCommit, JmapSubmissionRow, NewJmapSubmission, SubmissionGuard,
         SubmissionSource,
@@ -235,6 +235,30 @@ impl InstanceDatabases {
         .fetch_one(&mut connection)
         .await?;
         Ok(exists)
+    }
+
+    /// Lists the Instances that have a database here.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the directory cannot be read.
+    pub async fn instance_ids(&self) -> std::io::Result<Vec<InstanceId>> {
+        let mut entries = tokio::fs::read_dir(&self.directory).await?;
+        let mut instances = Vec::new();
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "sqlite3")
+                && let Some(id) = path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .and_then(|stem| stem.parse::<uuid::Uuid>().ok())
+            {
+                instances.push(InstanceId::from(id));
+            }
+        }
+        Ok(instances)
     }
 
     /// Opens the instance database, applying pending migrations.

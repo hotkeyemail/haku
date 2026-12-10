@@ -93,12 +93,19 @@ When Worker stops trying a recipient without a confirmed acceptance, the sender 
 failure notice in their INBOX. Compute applies it, so while Compute is down delivery
 continues and notices arrive once it returns.
 
+JMAP clients read each recipient's progress from `deliveryStatus`. Compute keeps a
+Submission while delivery is under way and then for 30 days. Set
+`HAKU_SUBMISSION_RETENTION_DAYS` in `.env` to a positive whole number of days to
+change that; Compute does not start with any other value. [Client outcomes](../../docs/architecture.md#client-outcomes)
+describes what is removed.
+
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project
 name. It activates external SMTP over implicit TLS and STARTTLS against a
 local scripted receiver, and submits mail whose retries follow a partial
-rejection, a temporary failure and a lost final reply. It also sends a message through Edge, waits for
+rejection, a temporary failure and a lost final reply, and reads `deliveryStatus`
+over JMAP. It also sends a message through Edge, waits for
 an IMAP IDLE update and reads the message over IMAP. The script removes its
 containers and volumes afterwards. It needs Docker, OpenSSL and Python 3.
 

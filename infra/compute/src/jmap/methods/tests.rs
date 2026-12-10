@@ -543,6 +543,7 @@ async fn blob_upload_email_import_and_email_set_update_and_destroy() -> Result<(
 mod draft;
 mod query_changes;
 mod submission;
+mod submission_status;
 
 #[tokio::test]
 async fn client_creates_a_seven_bit_draft_and_reads_its_identity() -> Result<()> {

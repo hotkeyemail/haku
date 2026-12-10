@@ -30,64 +30,76 @@ pub(crate) async fn apply(
     request: Result<Json<SubmissionStatusUpdate>, JsonRejection>,
 ) -> Result<StatusCode, StatusCode> {
     let Json(update) = request.map_err(|rejection| rejection.status())?;
-    let instance_id = InstanceId::from(update.instance_id);
-    let Some(submission) = compute
-        .databases
-        .submission_status(instance_id, update.submission_id)
-        .await
-        .map_err(|cause| internal_error_caused_by("cannot read a Submission's status", cause))?
-    else {
-        // Its history is gone, and a replay must not bring any of it back.
-        return Ok(StatusCode::NO_CONTENT);
-    };
-    if update.version <= submission.version {
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    let recipients: Vec<(u32, RecipientDelivery)> = update
-        .recipients
-        .into_iter()
-        .map(|recipient| (recipient.position, recipient.delivery))
-        .collect();
-    let now =
-        received_at().ok_or_else(|| internal_error("system clock is before the Unix epoch"))?;
-    let notices = compute
-        .write_notices(
-            instance_id,
-            update.submission_id,
-            &submission,
-            &recipients,
-            now,
-        )
-        .await?;
-    let change = StatusChange {
-        version: update.version,
-        applied_at: now,
-        recipients: &recipients,
-        notices: &notices,
-    };
-    let applied = compute
-        .databases
-        .apply_submission_status(instance_id, update.submission_id, &change)
-        .await
-        .map_err(|cause| internal_error_caused_by("cannot apply a Submission's status", cause))?;
-    if let Some(stored) = applied {
-        if !stored.is_empty() {
-            crate::changes::publish(&compute.registry, instance_id).await;
-        }
-        tracing::info!(
-            event = "submission.status_applied",
-            %instance_id,
-            submission_id = %update.submission_id,
-            job_id = %update.submission_id,
-            version = update.version,
-            notice_count = stored.len(),
-            "applied the Submission status"
-        );
-    }
+    compute.apply_status(update).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 impl Compute {
+    /// Applies the status of a Submission, once for each version.
+    pub(crate) async fn apply_status(
+        &self,
+        update: SubmissionStatusUpdate,
+    ) -> Result<(), StatusCode> {
+        let instance_id = InstanceId::from(update.instance_id);
+        let Some(submission) = self
+            .databases
+            .submission_status(instance_id, update.submission_id)
+            .await
+            .map_err(|cause| {
+                internal_error_caused_by("cannot read a Submission's status", cause)
+            })?
+        else {
+            // Its history is gone, and a replay must not bring any of it back.
+            return Ok(());
+        };
+        if update.version <= submission.version {
+            return Ok(());
+        }
+        let recipients: Vec<(u32, RecipientDelivery)> = update
+            .recipients
+            .into_iter()
+            .map(|recipient| (recipient.position, recipient.delivery))
+            .collect();
+        let now =
+            received_at().ok_or_else(|| internal_error("system clock is before the Unix epoch"))?;
+        let notices = self
+            .write_notices(
+                instance_id,
+                update.submission_id,
+                &submission,
+                &recipients,
+                now,
+            )
+            .await?;
+        let change = StatusChange {
+            version: update.version,
+            applied_at: now,
+            recipients: &recipients,
+            notices: &notices,
+        };
+        let applied = self
+            .databases
+            .apply_submission_status(instance_id, update.submission_id, &change)
+            .await
+            .map_err(|cause| {
+                internal_error_caused_by("cannot apply a Submission's status", cause)
+            })?;
+        if let Some(stored) = applied {
+            // The status, a notice or both may be new to the sender's clients.
+            crate::changes::publish(&self.registry, instance_id).await;
+            tracing::info!(
+                event = "submission.status_applied",
+                %instance_id,
+                submission_id = %update.submission_id,
+                job_id = %update.submission_id,
+                version = update.version,
+                notice_count = stored.len(),
+                "applied the Submission status"
+            );
+        }
+        Ok(())
+    }
+
     /// Stores a Message Object for each notice that has yet to be written. The guarded write
     /// that follows decides which of them reach the INBOX.
     async fn write_notices(
@@ -417,6 +429,44 @@ mod tests {
             fixture.send(1, &[Outcome::ConfirmedFailed]).await,
             Ok(StatusCode::NO_CONTENT)
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_expired_smtp_submission_is_removed_without_a_change_or_a_second_notice()
+    -> Result<()> {
+        let fixture = Fixture::new(&["bad@remote.test"]).await?;
+        fixture
+            .send(1, &[Outcome::ConfirmedFailed])
+            .await
+            .map_err(|status| anyhow::anyhow!("{status}"))?;
+        let mut sqlite = fixture.sqlite().await?;
+        sqlx::query("DELETE FROM outbox")
+            .execute(&mut sqlite)
+            .await?;
+        let counter = "SELECT change_counter FROM mail_accounts";
+        let before: i64 = sqlx::query_scalar(counter).fetch_one(&mut sqlite).await?;
+
+        let now = received_at().context("system clock")?;
+        fixture
+            .compute
+            .expire_submissions(now + 31 * crate::config::SECONDS_PER_DAY)
+            .await?;
+
+        let (records, recipients): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM submissions),
+                    (SELECT count(*) FROM submission_recipients)",
+        )
+        .fetch_one(&mut sqlite)
+        .await?;
+        assert_eq!((records, recipients), (0, 0));
+        let after: i64 = sqlx::query_scalar(counter).fetch_one(&mut sqlite).await?;
+        assert_eq!(after, before);
+        assert_eq!(
+            fixture.send(2, &[Outcome::ConfirmedFailed]).await,
+            Ok(StatusCode::NO_CONTENT)
+        );
+        assert_eq!(fixture.inbox().await?.len(), 1);
         Ok(())
     }
 

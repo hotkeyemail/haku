@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use haku_core::{
+    delivery::RecipientDelivery,
     message::MessageId,
     submission::{MAX_SUBMISSION_RECIPIENTS, SubmissionId, SubmissionRejection},
 };
@@ -714,7 +715,11 @@ fn created_object(
         source,
         accepted_at: record.accepted_at,
         sender: record.sender.clone(),
-        recipients: record.recipients.to_vec(),
+        recipients: record
+            .recipients
+            .iter()
+            .map(|recipient| (recipient.clone(), None))
+            .collect(),
     };
     let mut object = submission_object(account, &row);
     if let Value::Object(properties) = &mut object {
@@ -772,15 +777,16 @@ fn submission_object(account: &str, row: &JmapSubmissionRow) -> Value {
     let recipients = row
         .recipients
         .iter()
-        .map(|address| json!({"email": address, "parameters": null}))
+        .map(|(address, _)| json!({"email": address, "parameters": null}))
         .collect::<Vec<_>>();
     let status: Map<String, Value> = row
         .recipients
         .iter()
-        .map(|address| {
+        .map(|(address, delivery)| {
+            let (delivered, smtp_reply) = RecipientDelivery::client_status(delivery.as_ref());
             (
                 address.to_string(),
-                json!({"smtpReply": "", "delivered": "queued", "displayed": "unknown"}),
+                json!({"smtpReply": smtp_reply, "delivered": delivered, "displayed": "unknown"}),
             )
         })
         .collect();

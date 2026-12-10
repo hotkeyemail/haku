@@ -5,6 +5,7 @@ mod changes;
 mod config;
 mod delivery;
 mod dkim;
+mod expiry;
 mod imap;
 mod jmap;
 mod outbox;
@@ -62,6 +63,8 @@ struct Compute {
     test_message_storage: MessageStorage,
     max_message_size: u64,
     sending_limits: haku_storage::SendingLimits,
+    /// Seconds a Submission's record is kept after Compute applies its terminal status.
+    submission_retention: i64,
     outbox: outbox::OutboxPublisher,
     /// Checked when a sign-in names no mail account, so that takes as long as a wrong password.
     stand_in_password_hash: String,
@@ -98,6 +101,7 @@ async fn main() -> Result<()> {
     }?;
     let compute = Arc::new(Compute {
         sending_limits: config.sending_limits,
+        submission_retention: config.submission_retention,
         outbox: outbox::OutboxPublisher::new(config.retry_window_days),
         credential_cache: jmap::CredentialCache::new(&credential_cache_key),
         dkim: dkim::DkimService::new(
@@ -121,6 +125,7 @@ async fn main() -> Result<()> {
         jmap_concurrency: jmap::ConcurrencyLimits::new(&jmap::LIMITS),
     });
     tokio::spawn(outbox::publish(Arc::clone(&compute)));
+    tokio::spawn(expiry::run(Arc::clone(&compute)));
     let application = router(
         compute,
         config.control_plane_secret,

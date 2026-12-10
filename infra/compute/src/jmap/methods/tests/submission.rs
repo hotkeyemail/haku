@@ -16,7 +16,11 @@ use crate::submission::tests::Fixture;
 const ADDRESS: &str = "reader@example.test";
 
 /// Runs one request as the Mail Account and returns the method responses.
-async fn request(fixture: &Fixture, account: &MailAccountId, calls: Value) -> Result<Vec<Value>> {
+pub(super) async fn request(
+    fixture: &Fixture,
+    account: &MailAccountId,
+    calls: Value,
+) -> Result<Vec<Value>> {
     let body = json!({
         "using": [
             "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail",
@@ -42,7 +46,11 @@ async fn request(fixture: &Fixture, account: &MailAccountId, calls: Value) -> Re
 }
 
 /// Saves a draft to one recipient and returns its Email ID and Mailbox ID.
-async fn draft(fixture: &Fixture, account: &MailAccountId, from: &str) -> Result<(String, String)> {
+pub(super) async fn draft(
+    fixture: &Fixture,
+    account: &MailAccountId,
+    from: &str,
+) -> Result<(String, String)> {
     let mailbox = fixture
         .compute
         .databases

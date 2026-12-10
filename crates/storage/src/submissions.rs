@@ -7,8 +7,10 @@ use sqlx::{Connection, SqliteConnection};
 
 use crate::{InstanceDatabases, InstanceId, MailAccountId, MessageObjectKey};
 
+mod expiry;
 mod status;
 
+pub use expiry::ExpiredSubmissions;
 pub use status::{StatusChange, SubmissionRecipient, SubmissionStatus};
 
 /// Length of the rolling recipient quota window, in seconds.

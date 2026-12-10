@@ -2,9 +2,13 @@
 
 use std::fmt;
 
-use haku_core::{delivery::RecipientDelivery, submission::SubmissionId};
+use haku_core::{
+    delivery::{Delivered, RecipientDelivery},
+    submission::SubmissionId,
+};
 use sqlx::{Connection, SqliteConnection, types::Json};
 
+use super::jmap::log_submission_change;
 use crate::{
     InstanceDatabases, InstanceId, NewMessage, RecordSubmissionError, StoredMessage,
     delivery::{insert_into_inbox, read_snapshot},
@@ -126,7 +130,8 @@ impl InstanceDatabases {
         }))
     }
 
-    /// Applies a newer status and stores its notices, in one write.
+    /// Applies a newer status and stores its notices, in one write. A difference a JMAP client
+    /// can see is recorded as a change to the `EmailSubmission`.
     ///
     /// Returns the stored notices, or `None` when the version is not newer than the applied one
     /// or the Submission is gone, which leaves everything as it was.
@@ -157,6 +162,7 @@ impl InstanceDatabases {
         let Some((mail_account,)) = mail_account else {
             return Ok(None);
         };
+        let before = deliveries(&mut tx, &id).await?;
         for (position, delivery) in change.recipients {
             sqlx::query(
                 "UPDATE submission_recipients SET delivery = ?
@@ -178,7 +184,11 @@ impl InstanceDatabases {
                 }
             }
         }
-        finish(&mut tx, &id, version, change.applied_at).await?;
+        let after = deliveries(&mut tx, &id).await?;
+        if visible(&before) != visible(&after) {
+            log_submission_change(&mut tx, &id, "updated").await?;
+        }
+        finish(&mut tx, &id, &after, version, change.applied_at).await?;
         tx.commit().await.map_err(RecordSubmissionError::Commit)?;
         Ok(Some(stored))
     }
@@ -215,18 +225,36 @@ async fn store_notice(
         .map(Some)
 }
 
+/// The statuses of a Submission's recipients, in envelope order.
+async fn deliveries(
+    tx: &mut SqliteConnection,
+    id: &str,
+) -> Result<Vec<Option<Json<RecipientDelivery>>>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT delivery FROM submission_recipients WHERE submission_id = ? ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(tx)
+    .await
+}
+
+fn visible(deliveries: &[Option<Json<RecipientDelivery>>]) -> Vec<(Delivered, String)> {
+    deliveries
+        .iter()
+        .map(|delivery| {
+            RecipientDelivery::client_status(delivery.as_ref().map(|Json(delivery)| delivery))
+        })
+        .collect()
+}
+
 /// Records the applied version, and when every recipient has a final outcome, when that happened.
 async fn finish(
     tx: &mut SqliteConnection,
     id: &str,
+    recipients: &[Option<Json<RecipientDelivery>>],
     version: i64,
     applied_at: i64,
 ) -> Result<(), sqlx::Error> {
-    let recipients: Vec<Option<Json<RecipientDelivery>>> =
-        sqlx::query_scalar("SELECT delivery FROM submission_recipients WHERE submission_id = ?")
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await?;
     let ended = recipients.iter().all(|delivery| {
         delivery
             .as_ref()
