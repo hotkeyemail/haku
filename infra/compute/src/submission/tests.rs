@@ -1183,7 +1183,7 @@ impl Fixture {
     }
 
     /// Activates the selector `mail` and returns its key-encryption key and public key.
-    async fn activate_signing_selector(
+    pub(crate) async fn activate_signing_selector(
         &self,
     ) -> Result<(haku_auth::dkim::KeyEncryptionKey, Vec<u8>)> {
         use haku_auth::dkim::{KeyBinding, KeyEncryptionKey, generate_rsa_2048, seal_private_key};

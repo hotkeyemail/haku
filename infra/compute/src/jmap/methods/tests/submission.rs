@@ -352,3 +352,48 @@ async fn a_send_changes_nothing_the_client_did_not_ask_for() -> Result<()> {
     assert_eq!(responses[1][1]["list"][0]["id"], submission);
     fixture.cleanup().await
 }
+
+#[tokio::test]
+async fn a_jmap_send_stores_the_signed_copy_when_haku_signs() -> Result<()> {
+    use haku_auth::dkim::testing::{DkimResult, verify};
+
+    let Some(mut fixture) = Fixture::new(SendingLimits::default()).await? else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    // Mail through the Haku relay is always signed.
+    sqlx::query("UPDATE sending_activations SET connection_kind = 'haku_relay'")
+        .execute(&fixture.compute.registry)
+        .await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let (email, _) = draft(&fixture, &account, ADDRESS).await?;
+
+    let reply = send(&fixture, &account, &email, &["a"]).await?;
+    assert_eq!(
+        reply[1]["notCreated"]["a"],
+        json!({"type": "forbiddenToSend", "description": "dkim_no_active_selector"}),
+        "{reply}"
+    );
+
+    let (kek, public_key) = fixture.activate_signing_selector().await?;
+    fixture.compute.dkim = crate::dkim::configured_for_test(Some(kek));
+    let reply = send(&fixture, &account, &email, &["a"]).await?;
+    assert!(reply[1]["created"]["a"]["id"].is_string(), "{reply}");
+
+    let (key, size): (String, i64) =
+        sqlx::query_as("SELECT message_object, message_size FROM submissions")
+            .fetch_one(&mut fixture.sqlite().await?)
+            .await?;
+    let bytes = fixture
+        .compute
+        .message_storage
+        .get(fixture.instance, &key.parse()?)
+        .await?;
+    assert_eq!(size, i64::try_from(bytes.len())?);
+    assert!(bytes.starts_with(b"DKIM-Signature: "));
+    let verification = verify(&bytes, "mail", "example.test", &public_key)
+        .await
+        .map_err(|error| anyhow::anyhow!(error))?;
+    assert_eq!(verification.result, DkimResult::Pass);
+    fixture.cleanup().await
+}
