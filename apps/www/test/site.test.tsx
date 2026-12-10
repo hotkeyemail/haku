@@ -53,9 +53,6 @@ const components = readdirSync(componentsDir)
   .map((file) => basename(file, ".tsx"))
   .sort();
 
-/** Components that still wait for a page under /design/components. Each migration ticket removes its entries. */
-const waitingForPage: string[] = [];
-
 /** The module names of the component pages, in sidebar order, as the nav config lists them. */
 const componentPages = designNav
   .filter((group) => group.title === "Components")
@@ -337,14 +334,9 @@ describe("component coverage", () => {
   const routePaths = new Set(Object.keys(getRouter().routesByPath));
   const hasPage = (name: string) => routePaths.has(`/design/components/${name}`);
 
-  it("gives every @haku/ui component a page or a place on the waiting list", () => {
-    const uncovered = components.filter((name) => !hasPage(name) && !waitingForPage.includes(name));
+  it("gives every @haku/ui component a page", () => {
+    const uncovered = components.filter((name) => !hasPage(name));
     expect(uncovered).toEqual([]);
-  });
-
-  it("keeps the waiting list to components that exist and have no page yet", () => {
-    const stale = waitingForPage.filter((name) => !components.includes(name) || hasPage(name));
-    expect(stale).toEqual([]);
   });
 
   it("gives every example a page", () => {

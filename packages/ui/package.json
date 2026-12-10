@@ -14,10 +14,9 @@
     "./hooks/*": "./src/hooks/*.ts"
   },
   "scripts": {
-    "dev": "vite preview-app --config preview-app/vite.config.ts",
     "typecheck": "tsc --noEmit",
-    "format:check": "oxfmt --check src preview-app test package.json .oxlintrc.json lint-scoped-classes.js vitest.config.ts tsconfig.json components.json",
-    "lint": "oxlint --type-aware --ignore-pattern test/lint-fixtures src preview-app test",
+    "format:check": "oxfmt --check src test package.json .oxlintrc.json lint-scoped-classes.js vitest.config.ts tsconfig.json components.json",
+    "lint": "oxlint --type-aware --ignore-pattern test/lint-fixtures src test",
     "test": "vitest run"
   },
   "dependencies": {
