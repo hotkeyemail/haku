@@ -81,7 +81,7 @@ Constraints:
 | SMTP protocol | Haku's own copy of `smtp-proto` 0.2.5, keeping its notices | Direction |
 | JMAP | Built in this repository | Direction |
 | MIME parsing | `mail-parser` | Direction |
-| Mail composition | `mail-builder` 0.4, with default features disabled | Decided |
+| Mail composition | `mail-builder` 0.4, with default features disabled | Direction |
 | Unicode normalization | `unicode-normalization` | Direction; NFC for JMAP header text |
 | SPF, DKIM, DMARC, ARC and iprev | `mail-auth` (`aws-lc-rs`, `arc`) in `crates/auth`, paired directly with `aws-lc-rs` for RSA key generation and RFC 5280 SPKI export and `rustls-pki-types` for PEM/DER decoding | Direction ([native DKIM trial](https://github.com/hotkeyemail/haku/issues/64#issuecomment-7542463803)) |
 | Unix signals | rustix for Edge to raise SIGHUP in its own process | Direction |
