@@ -1,0 +1,3 @@
+CREATE INDEX "jobs_diagnostics_prune" ON "jobs" ("completed_at") WHERE "submission_id" IS NOT NULL AND "completed_at" IS NOT NULL AND "pending_compute_updates" = '[]'::jsonb;--> statement-breakpoint
+CREATE INDEX "jobs_sending_active" ON "jobs" ("created_at" DESC NULLS LAST) WHERE "submission_id" IS NOT NULL AND "completed_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "jobs_sending_completed" ON "jobs" ("completed_at","created_at" DESC NULLS LAST) WHERE "submission_id" IS NOT NULL AND "completed_at" IS NOT NULL;

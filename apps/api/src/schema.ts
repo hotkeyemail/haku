@@ -222,6 +222,17 @@ export const jobs = pgTable(
       .on(table.claimExpiresAt)
       .where(sql`${table.claimExpiresAt} IS NOT NULL AND ${table.completedAt} IS NULL`),
     index("jobs_submission_id").on(table.submissionId),
+    index("jobs_diagnostics_prune")
+      .on(table.completedAt)
+      .where(
+        sql`${table.submissionId} IS NOT NULL AND ${table.completedAt} IS NOT NULL AND ${table.pendingComputeUpdates} = '[]'::jsonb`,
+      ),
+    index("jobs_sending_active")
+      .on(table.createdAt.desc())
+      .where(sql`${table.submissionId} IS NOT NULL AND ${table.completedAt} IS NULL`),
+    index("jobs_sending_completed")
+      .on(table.completedAt, table.createdAt.desc())
+      .where(sql`${table.submissionId} IS NOT NULL AND ${table.completedAt} IS NOT NULL`),
     uniqueIndex("jobs_test_id").on(table.testId),
     // Worker reads the status updates Compute has not acknowledged on every poll.
     index("jobs_pending_compute_updates")

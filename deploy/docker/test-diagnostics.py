@@ -11,7 +11,11 @@ import time
 FIXTURES = Path(os.environ["HAKU_SMTP_FIXTURES"])
 SENTINELS = ["sentinel-body-164", "sentinel-subject-164", "sentinel-rcpt-164",
              "sentinel-lost-164", (FIXTURES / "password").read_text().strip(),
-             os.environ["HAKU_SEED_MAIL_PASSWORD"]]
+             *[os.environ[name] for name in (
+                 "HAKU_SEED_MAIL_PASSWORD", "HAKU_POSTGRES_PASSWORD", "HAKU_WORKER_SECRET",
+                 "HAKU_RELAY_SECRET", "HAKU_EDGE_SECRET", "HAKU_CONTROL_PLANE_SECRET",
+                 "HAKU_DKIM_KEY_ENCRYPTION_KEY", "HAKU_COMPUTE_REGISTRY_PASSWORD",
+                 "HAKU_WORKER_REGISTRY_PASSWORD")]]
 
 
 def clean(output):
@@ -71,7 +75,7 @@ for submission in submissions:
 
 first, second = (item["outcomes"][0] for item in results)
 assert first["outcome"] == "confirmed_failed" and first["delivery_uncertain"] is False
-assert first["destination_domain"] == "recipient.test" and "[redacted]" in first["smtp_reply_summary"]
+assert first["destination_domain"] == "recipient.test" and "[redacted]@recipient.test" in first["smtp_reply_summary"]
 assert second["outcome"] == "unconfirmed" and second["delivery_uncertain"] is True
 assert second["destination_domain"] == "recipient.test"
 status = cli("status")

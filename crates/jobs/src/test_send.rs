@@ -50,6 +50,8 @@ pub struct TestClaim {
     pub domain: String,
     /// The claim generation returned by PostgreSQL.
     pub generation: i64,
+    /// Job age in milliseconds at claim time.
+    pub queue_age_ms: i64,
     /// The candidate connection name.
     pub connection: String,
     /// The non-secret settings from the catalog when the Job was queued.

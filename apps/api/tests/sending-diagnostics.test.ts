@@ -6,6 +6,7 @@ if (!url) throw new Error("HAKU_REGISTRY_URL is required");
 const instance = crypto.randomUUID();
 const stalled = crypto.randomUUID();
 const failed = crypto.randomUUID();
+const deferred = crypto.randomUUID();
 const succeeded = crypto.randomUUID();
 const submission = crypto.randomUUID();
 const address = "private-recipient@example.test";
@@ -16,7 +17,7 @@ const progress = {
 };
 const recipients = JSON.stringify({
   addresses: [address, `other@example.test`],
-  progress: [progress, progress],
+  progress: [progress, { ...progress, smtp_reply_summary: "550 <other@example.test> rejected" }],
 });
 const sql = (query: string) => {
   const result = Bun.spawnSync(["psql", url, "-v", "ON_ERROR_STOP=1", "-c", query]);
@@ -36,6 +37,7 @@ beforeAll(() => {
     INSERT INTO instance_outbox_flags(instance_id, flagged_at) VALUES ('${instance}', now() - interval '1 minute');
     INSERT INTO jobs(job_id, instance_id, domain, mail_account_id, submission_id, message_object, message_size, envelope_sender, recipients, expires_at, created_at, due_at, claimed_by, claim_expires_at, claim_generation, pending_compute_updates)
     VALUES ('${stalled}', '${instance}', 'sender.test', 'account', '${submission}', 'object', 1, 'sender@sender.test', '${recipients}', now() + interval '1 day', now() - interval '1 hour', now() - interval '1 minute', '${crypto.randomUUID()}', now() - interval '1 second', 3, '[{"retry_at":1}]');
+    INSERT INTO jobs(job_id, instance_id, domain, mail_account_id, submission_id, message_object, message_size, envelope_sender, recipients, expires_at, due_at) VALUES ('${deferred}', '${instance}', 'sender.test', 'account', '${crypto.randomUUID()}', 'object', 1, 'sender@sender.test', '${recipients}', now() + interval '1 day', now() + interval '1 hour');
     INSERT INTO jobs(job_id, instance_id, domain, mail_account_id, submission_id, recipients, expires_at, completed_at)
     VALUES ('${failed}', '${instance}', 'sender.test', 'account', '${crypto.randomUUID()}', '${JSON.stringify({ destination_domains: ["example.test"], progress: [progress] })}', now(), now()),
       ('${succeeded}', '${instance}', 'sender.test', 'account', '${crypto.randomUUID()}', '{"progress":[{"outcome":"accepted_by_remote"}]}', now(), now());`);
@@ -68,7 +70,10 @@ test("queue and inspection classify and redact registry jobs", () => {
       smtp_reply_summary: "550 <[redacted]> rejected",
     });
   }
-  expect(records(run("inspect", succeeded).output)[0].state).toBe("completed");
+  const oldSucceeded = records(run("inspect", succeeded).output)[0];
+  expect(oldSucceeded.state).toBe("completed");
+  expect(oldSucceeded.outcomes[0].destination_domain).toBeNull();
+  expect(run("inspect", "not-a-uuid").code).toBe(1);
   const missing = run("inspect", crypto.randomUUID());
   expect(missing.code).toBe(1);
   expect(missing.output).toContain("No sending Job found");
@@ -81,7 +86,7 @@ test("status summarizes the instance queue and flag", () => {
   expect(summary).toMatchObject({
     due: 1,
     claimed: 0,
-    deferred: 0,
+    deferred: 1,
     pending_compute_updates: 1,
     outbox_flag_set: true,
   });

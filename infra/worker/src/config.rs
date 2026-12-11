@@ -84,16 +84,9 @@ impl Config {
             .map_or(Ok(DEFAULT_INSTANCE_CLAIM_LIMIT), |limit| limit.parse())
             .context("HAKU_WORKER_INSTANCE_CLAIM_LIMIT must be a positive integer")?;
         let retry = retry_policy(optional_setting)?;
-        let retention = optional_setting("HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS")?
-            .map_or(Ok(DEFAULT_DIAGNOSTIC_RETENTION_DAYS), |value| {
-                value.parse::<u32>()
-            })
-            .context("HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS must be a whole number from 1 to 365")?;
-        ensure!(
-            (1..=MAX_DIAGNOSTIC_RETENTION_DAYS).contains(&retention),
-            "HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS must be a whole number from 1 to 365"
-        );
-        let diagnostic_retention = Duration::from_secs(u64::from(retention) * SECONDS_PER_DAY);
+        let diagnostic_retention = diagnostic_retention(
+            optional_setting("HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS")?.as_deref(),
+        )?;
         let relay = relay_client()?;
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
@@ -114,6 +107,20 @@ impl Config {
             logging,
         ))
     }
+}
+
+fn diagnostic_retention(value: Option<&str>) -> Result<Duration> {
+    let days = match value {
+        None => DEFAULT_DIAGNOSTIC_RETENTION_DAYS,
+        Some(value) => value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| value.parse::<u32>().ok())
+            .flatten()
+            .filter(|days| (1..=MAX_DIAGNOSTIC_RETENTION_DAYS).contains(days))
+            .context("HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS must be a whole number from 1 to 365")?,
+    };
+    Ok(Duration::from_secs(u64::from(days) * SECONDS_PER_DAY))
 }
 
 /// Relay uses a dedicated credential and a private HTTP listener.
@@ -418,7 +425,21 @@ mod tests {
 
     use haku_jobs::retry::RetryPolicy;
 
-    use super::retry_policy;
+    use super::{diagnostic_retention, retry_policy};
+
+    #[test]
+    fn diagnostic_retention_accepts_only_days_in_range() -> anyhow::Result<()> {
+        for (value, days) in [(None, 7), (Some("1"), 1), (Some("365"), 365)] {
+            assert_eq!(
+                diagnostic_retention(value)?,
+                Duration::from_secs(days * 86400)
+            );
+        }
+        for value in ["+7", "-1", "7d", "0", "366", ""] {
+            assert!(diagnostic_retention(Some(value)).is_err());
+        }
+        Ok(())
+    }
 
     fn read(settings: &[(&str, &str)]) -> anyhow::Result<RetryPolicy> {
         retry_policy(|name| {

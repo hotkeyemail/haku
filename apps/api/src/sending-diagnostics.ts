@@ -36,7 +36,14 @@ export const queueSummary = Effect.fn("queueSummary")(function* () {
   )::text`,
     })
     .from(instances)
-    .leftJoin(jobs, and(eq(jobs.instanceId, instances.id), isNotNull(jobs.submissionId)))
+    .leftJoin(
+      jobs,
+      and(
+        eq(jobs.instanceId, instances.id),
+        isNotNull(jobs.submissionId),
+        or(sql`${jobs.completedAt} IS NULL`, sql`${jobs.pendingComputeUpdates} <> '[]'::jsonb`),
+      ),
+    )
     .leftJoin(instanceOutboxFlags, eq(instanceOutboxFlags.instanceId, instances.id))
     .groupBy(instances.id, instanceOutboxFlags.flaggedAt)
     .orderBy(instances.id)
@@ -65,10 +72,10 @@ export const inspectQueue = Effect.fn("inspectQueue")(function* (id: string | nu
         'outcome', progress ->> 'outcome', 'delivery_uncertain', progress -> 'delivery_uncertain',
         'stage', progress ->> 'stage', 'reason', progress ->> 'reason',
         'smtp_code', progress -> 'smtp_code', 'enhanced_status', progress ->> 'enhanced_status',
-        'smtp_reply_summary', regexp_replace(progress ->> 'smtp_reply_summary',
-          '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+', '[redacted]', 'g'), 'count', count(*)
+        'smtp_reply_summary', scrubbed_summary, 'count', count(*)
       ) AS item FROM (
-        SELECT entry.progress, CASE
+        SELECT entry.progress, regexp_replace(entry.progress ->> 'smtp_reply_summary',
+          '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+', '[redacted]', 'g') AS scrubbed_summary, CASE
           WHEN candidate.domain ~ '^[A-Za-z0-9.-]+$' THEN lower(candidate.domain)
           ELSE NULL END AS destination_domain
         FROM jsonb_array_elements(coalesce(${jobs.recipients} -> 'progress', '[]'::jsonb))
@@ -81,22 +88,35 @@ export const inspectQueue = Effect.fn("inspectQueue")(function* (id: string | nu
       ) AS recipient
       GROUP BY destination_domain, progress ->> 'outcome', progress -> 'delivery_uncertain',
         progress ->> 'stage', progress ->> 'reason', progress -> 'smtp_code',
-        progress ->> 'enhanced_status', progress ->> 'smtp_reply_summary') AS grouped), '[]'::jsonb)
+        progress ->> 'enhanced_status', scrubbed_summary) AS grouped), '[]'::jsonb)
   )::text`;
-  const filter =
-    id === null
-      ? or(
-          sql`${jobs.completedAt} IS NULL`,
-          sql`(${jobs.completedAt} >= clock_timestamp() - interval '7 days' AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(${jobs.recipients} -> 'progress', '[]'::jsonb)) AS p WHERE p ->> 'outcome' IN ('confirmed_failed', 'unconfirmed', 'retry_exhausted')))`,
-        )
-      : or(eq(jobs.submissionId, id), sql`${jobs.jobId}::text = ${id}`);
-  const result = yield* registry
-    .select({ diagnostic })
-    .from(jobs)
-    .where(and(isNotNull(jobs.submissionId), filter))
-    .orderBy(sql`(${jobs.completedAt} IS NULL) DESC`, sql`${jobs.createdAt} DESC`)
-    .limit(QUEUE_LIMIT)
-    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(rows)), Effect.mapError(failed));
+  const query = (filter: ReturnType<typeof sql>, limit: number) =>
+    registry
+      .select({ diagnostic })
+      .from(jobs)
+      .where(and(isNotNull(jobs.submissionId), filter))
+      .orderBy(sql`${jobs.createdAt} DESC`)
+      .limit(limit)
+      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(rows)), Effect.mapError(failed));
+  let result;
+  if (id === null) {
+    const active = yield* query(sql`${jobs.completedAt} IS NULL`, QUEUE_LIMIT);
+    const recent = yield* query(
+      sql`${jobs.completedAt} IS NOT NULL AND ${jobs.completedAt} >= statement_timestamp() - interval '7 days' AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(${jobs.recipients} -> 'progress', '[]'::jsonb)) AS p WHERE p ->> 'outcome' IN ('confirmed_failed', 'unconfirmed', 'retry_exhausted'))`,
+      QUEUE_LIMIT - active.length,
+    );
+    result = [...active, ...recent];
+  } else {
+    const valid = yield* Schema.decodeUnknownEffect(Schema.String.check(Schema.isUUID()))(id).pipe(
+      Effect.mapError(
+        () => new DiagnosticsNotFound({ message: "No sending Job found for that ID" }),
+      ),
+    );
+    result = yield* query(
+      sql`(${jobs.submissionId} = ${valid} OR ${jobs.jobId} = ${valid}::uuid)`,
+      QUEUE_LIMIT,
+    );
+  }
   if (id !== null && result.length === 0) {
     return yield* new DiagnosticsNotFound({ message: "No sending Job found for that ID" });
   }

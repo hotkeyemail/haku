@@ -142,7 +142,6 @@ impl Worker {
                     break;
                 }
             };
-            log_claimed(&claim);
             let worker = Arc::clone(self);
             attempts.spawn(async move { worker.attempt(claim, claiming_at).await });
         }
@@ -203,6 +202,7 @@ impl Worker {
             destination_domain = claim.recipients.first().and_then(|address| address.parse::<EmailAddress>().ok()).map(|address| address.domain().to_owned()),
         );
         async {
+            log_claimed(&claim);
             let queue = self.queue();
             let authority = ClaimAuthority::new(claiming_at);
             let outcome = authority
@@ -221,7 +221,7 @@ impl Worker {
                 }
             }
             log_attempt(&outcome);
-            let save = checkpoint(&queue, &claim, outcome);
+            let save = checkpoint(&queue, &claim, outcome, claiming_at);
             let saved = if crossed_handoff {
                 save.await
             } else {
@@ -366,13 +366,24 @@ async fn next_poll(tick: &mut tokio::time::Interval, wake: &tokio::sync::Notify)
 }
 
 /// Says false when the claim no longer held the Job, so nothing was saved.
-async fn checkpoint(queue: &TestQueue<'_>, claim: &TestClaim, outcome: TestOutcome) -> bool {
+async fn checkpoint(
+    queue: &TestQueue<'_>,
+    claim: &TestClaim,
+    outcome: TestOutcome,
+    claiming_at: Instant,
+) -> bool {
     // A lost checkpoint reply can be retried with the same outcome, never by redelivering.
     for _ in 0..2 {
         match queue.checkpoint(claim, outcome.clone()).await {
             Ok(true) => {
                 log_checkpointed(claim);
-                tracing::info!(event = "job.completed", "completed Test Send");
+                tracing::info!(
+                    event = "job.completed",
+                    queue_age_ms = claim.queue_age_ms.saturating_add(
+                        i64::try_from(claiming_at.elapsed().as_millis()).unwrap_or(i64::MAX)
+                    ),
+                    "completed Test Send"
+                );
                 break;
             }
             Ok(false) => return false,
@@ -594,6 +605,7 @@ mod tests {
             instance_id: Uuid::from_u128(3),
             domain: "example.test".to_owned(),
             generation: 4,
+            queue_age_ms: 0,
             connection: "provider".to_owned(),
             settings: serde_json::Value::Null,
             message_object: String::new(),

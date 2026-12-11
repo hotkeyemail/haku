@@ -74,7 +74,9 @@ impl TestQueue<'_> {
                AND j.expires_at > clock_timestamp()
                AND (SELECT count(*) FROM jobs AS live WHERE live.instance_id = $4
                      AND live.completed_at IS NULL AND live.claim_expires_at > clock_timestamp()) < $5
-             RETURNING j.test_id, j.domain, j.claim_generation, t.connection_name, t.connection_settings,
+             RETURNING j.test_id, j.domain, j.claim_generation,
+                       (extract(epoch FROM clock_timestamp() - j.created_at) * 1000)::bigint AS queue_age_ms,
+                       t.connection_name, t.connection_settings,
                        j.message_object, j.message_size, j.requires_8bit_mime, j.envelope_sender, j.recipients",
         )
         .bind(job)
@@ -90,6 +92,7 @@ impl TestQueue<'_> {
             instance_id: instance,
             domain: row.try_get("domain")?,
             generation: row.try_get("claim_generation")?,
+            queue_age_ms: row.try_get("queue_age_ms")?,
             connection: row.try_get("connection_name")?,
             settings: row.try_get("connection_settings")?,
             message_object: row.try_get("message_object")?,
