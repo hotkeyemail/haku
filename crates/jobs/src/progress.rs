@@ -24,7 +24,7 @@ impl Diagnostic {
     /// A failure Worker found itself, at the given stage.
     pub(crate) fn at(stage: ReplyStage, reason: &str) -> Self {
         Self {
-            stage: Some(stage_name(stage).to_owned()),
+            stage: Some(stage.as_str().to_owned()),
             reason: Some(reason.to_owned()),
             ..Self::default()
         }
@@ -39,8 +39,8 @@ impl From<DeliveryFailure> for Diagnostic {
             failure.smtp_reply_summary
         };
         Self {
-            stage: Some(stage_name(failure.stage).to_owned()),
-            reason: Some(reason_name(failure.reason).to_owned()),
+            stage: Some(failure.stage.as_str().to_owned()),
+            reason: Some(failure.reason.as_str().to_owned()),
             smtp_code: failure.smtp_code,
             enhanced_status: failure
                 .enhanced_status
@@ -156,48 +156,5 @@ impl RecipientProgress {
             terminal_reason,
             diagnostic,
         }
-    }
-}
-
-/// The name of a delivery stage, as stored in the Platform Registry and written to diagnostics.
-#[must_use]
-pub fn stage_name(stage: ReplyStage) -> &'static str {
-    match stage {
-        ReplyStage::Connect => "connect",
-        ReplyStage::Tls => "tls",
-        ReplyStage::Auth => "auth",
-        ReplyStage::Mail => "mail",
-        ReplyStage::Rcpt => "rcpt",
-        ReplyStage::Data => "data",
-        ReplyStage::FinalReply => "final_reply",
-    }
-}
-
-fn reason_name(reason: DeliveryReason) -> &'static str {
-    match reason {
-        DeliveryReason::DnsUnavailable => "dns_unavailable",
-        DeliveryReason::NoSuchDomain => "no_such_domain",
-        DeliveryReason::NullMx => "null_mx",
-        DeliveryReason::NoUsableAddress => "no_usable_address",
-        DeliveryReason::NoAddressForFamily => "no_address_for_family",
-        DeliveryReason::DestinationNotPublic => "destination_not_public",
-        DeliveryReason::AllCandidatesFailed => "all_candidates_failed",
-        DeliveryReason::Rejected => "rejected",
-        DeliveryReason::InvalidReply => "invalid_reply",
-        DeliveryReason::Io => "io",
-        DeliveryReason::Timeout => "timeout",
-        DeliveryReason::StartTlsUnavailable => "starttls_unavailable",
-        DeliveryReason::CertificateNameMismatch => "certificate_name_mismatch",
-        DeliveryReason::CertificateInvalid => "certificate_invalid",
-        DeliveryReason::TlsFailed => "tls_failed",
-        DeliveryReason::AuthenticationFailed => "authentication_failed",
-        DeliveryReason::AuthenticationUnavailable => "authentication_unavailable",
-        DeliveryReason::SizeLimit(_) => "size_limit",
-        DeliveryReason::EightBitMimeUnavailable => "8bitmime_unavailable",
-        DeliveryReason::MessageLengthMismatch => "message_length_mismatch",
-        DeliveryReason::MessageMissingFinalCrlf => "message_missing_final_crlf",
-        DeliveryReason::MessageBareLineEnding => "message_bare_line_ending",
-        DeliveryReason::HandoffDenied => "handoff_denied",
-        DeliveryReason::Cancelled => "cancelled",
     }
 }

@@ -11,7 +11,6 @@ use haku_delivery::{
 };
 use haku_jobs::{
     authority::ClaimAuthority,
-    progress::stage_name,
     test_send::{
         CredentialFingerprint, JobRegistryError, RecoveredTest, TestClaim, TestOutcome, TestQueue,
     },
@@ -413,13 +412,14 @@ async fn record_handoff(queue: &TestQueue<'_>, claim: &TestClaim, recipients: &[
 /// Where the exchange stood when authority was lost.
 fn lost_stage(crossed_handoff: bool, outcome: &TestOutcome) -> &'static str {
     if crossed_handoff {
-        return stage_name(ReplyStage::FinalReply);
+        return ReplyStage::FinalReply.as_str();
     }
-    stage_name(match outcome {
+    (match outcome {
         TestOutcome::DeliveryFailed { failure, .. } => failure.stage,
         TestOutcome::Failed { stage, .. } => *stage,
         TestOutcome::Passed(_) | TestOutcome::Interrupted => ReplyStage::Connect,
     })
+    .as_str()
 }
 
 fn log_attempt(outcome: &TestOutcome) {
@@ -434,7 +434,7 @@ fn log_attempt(outcome: &TestOutcome) {
         TestOutcome::Failed { stage, reason } => (
             "failed",
             Diagnostic {
-                stage: Some(stage_name(*stage).to_owned()),
+                stage: Some(stage.as_str().to_owned()),
                 reason: Some((*reason).to_owned()),
                 ..Diagnostic::default()
             },

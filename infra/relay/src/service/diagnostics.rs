@@ -57,10 +57,10 @@ fn record(delivery: &Delivery, host: Option<&str>, group: Group, count: usize) {
         destination_domain = %delivery.destination,
         mx_host = host,
         outcome = group.outcome,
-        stage = group.stage.map(stage_name),
+        stage = group.stage.map(ReplyStage::as_str),
         smtp_code = group.smtp_code,
         enhanced_status = status.as_deref(),
-        reason = group.reason.map(reason_name),
+        reason = group.reason.map(DeliveryReason::as_str),
         smtp_size_limit = size_limit,
         recipient_count = count,
         delivery_uncertain = group.outcome == "unconfirmed",
@@ -91,46 +91,5 @@ impl From<&RecipientOutcome> for Group {
             enhanced_status: failure.enhanced_status,
             reason: Some(failure.reason),
         }
-    }
-}
-
-fn stage_name(stage: ReplyStage) -> &'static str {
-    match stage {
-        ReplyStage::Connect => "connect",
-        ReplyStage::Tls => "tls",
-        ReplyStage::Auth => "auth",
-        ReplyStage::Mail => "mail",
-        ReplyStage::Rcpt => "rcpt",
-        ReplyStage::Data => "data",
-        ReplyStage::FinalReply => "final_reply",
-    }
-}
-
-fn reason_name(reason: DeliveryReason) -> &'static str {
-    match reason {
-        DeliveryReason::DnsUnavailable => "dns_unavailable",
-        DeliveryReason::NoSuchDomain => "no_such_domain",
-        DeliveryReason::NullMx => "null_mx",
-        DeliveryReason::NoUsableAddress => "no_usable_address",
-        DeliveryReason::NoAddressForFamily => "no_address_for_family",
-        DeliveryReason::DestinationNotPublic => "destination_not_public",
-        DeliveryReason::AllCandidatesFailed => "all_candidates_failed",
-        DeliveryReason::Rejected => "rejected",
-        DeliveryReason::InvalidReply => "invalid_reply",
-        DeliveryReason::Io => "io",
-        DeliveryReason::Timeout => "timeout",
-        DeliveryReason::StartTlsUnavailable => "start_tls_unavailable",
-        DeliveryReason::CertificateNameMismatch => "certificate_name_mismatch",
-        DeliveryReason::CertificateInvalid => "certificate_invalid",
-        DeliveryReason::TlsFailed => "tls_failed",
-        DeliveryReason::AuthenticationFailed => "authentication_failed",
-        DeliveryReason::AuthenticationUnavailable => "authentication_unavailable",
-        DeliveryReason::SizeLimit(_) => "size_limit",
-        DeliveryReason::EightBitMimeUnavailable => "eight_bit_mime_unavailable",
-        DeliveryReason::MessageLengthMismatch => "message_length_mismatch",
-        DeliveryReason::MessageMissingFinalCrlf => "message_missing_final_crlf",
-        DeliveryReason::MessageBareLineEnding => "message_bare_line_ending",
-        DeliveryReason::HandoffDenied => "handoff_denied",
-        DeliveryReason::Cancelled => "cancelled",
     }
 }

@@ -59,6 +59,8 @@ services:
       target: compute
     image: ${COMPOSE_PROJECT_NAME:-haku}-compute
     environment:
+      HAKU_LOG_FORMAT: ${HAKU_LOG_FORMAT:-}
+      RUST_LOG: ${RUST_LOG:-}
       HAKU_COMPUTE_BIND: 0.0.0.0:8081
       HAKU_REGISTRY_URL: postgres://compute_reader:${HAKU_COMPUTE_REGISTRY_PASSWORD:?set HAKU_COMPUTE_REGISTRY_PASSWORD}@postgres:5432/haku
       HAKU_INSTANCE_DIRECTORY: /var/lib/haku/instances
@@ -92,6 +94,8 @@ services:
       target: worker
     image: ${COMPOSE_PROJECT_NAME:-haku}-worker
     environment:
+      HAKU_LOG_FORMAT: ${HAKU_LOG_FORMAT:-}
+      RUST_LOG: ${RUST_LOG:-}
       HAKU_REGISTRY_URL: postgres://worker:${HAKU_WORKER_REGISTRY_PASSWORD:?set HAKU_WORKER_REGISTRY_PASSWORD}@postgres:5432/haku
       HAKU_COMPUTE_URL: http://compute:8081
       HAKU_WORKER_SECRET: ${HAKU_WORKER_SECRET:?set HAKU_WORKER_SECRET}
@@ -181,6 +185,8 @@ services:
     # The action and its options are arguments to the entrypoint, given to `run`.
     entrypoint: ["bun", "src/dkim.ts"]
     environment:
+      HAKU_LOG_FORMAT: ${HAKU_LOG_FORMAT:-}
+      RUST_LOG: ${RUST_LOG:-}
       HAKU_COMPUTE_URL: http://compute:8081
       HAKU_CONTROL_PLANE_SECRET: ${HAKU_CONTROL_PLANE_SECRET:?set HAKU_CONTROL_PLANE_SECRET}
     depends_on:

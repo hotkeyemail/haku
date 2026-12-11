@@ -51,7 +51,9 @@ haku/
 │   ├── delivery/       # Outbound delivery mechanisms
 │   ├── jobs/           # Job handlers and retry rules
 │   ├── contract/       # Internal Compute API types
-│   └── auth/           # SPF, DKIM and DMARC checks
+│   ├── auth/           # SPF, DKIM and DMARC checks; DKIM keys, sealing, DNS verification and signing
+│   ├── smtp-proto/     # Shared SMTP protocol support
+│   └── telemetry/      # Logging and redaction
 ├── deploy/
 │   ├── docker/         # Docker Compose, the default self-hosted setup
 │   ├── cloudflare/     # Cloudflare target, used by Haku Cloud
@@ -334,6 +336,7 @@ Direct-to-MX uses opportunistic STARTTLS without certificate verification. MTA-S
 
 Edge, Compute, Worker and the opt-in Haku relay emit one-line JSON events by default (`HAKU_LOG_FORMAT=json`), with `HAKU_LOG_FORMAT=text` available for local use. `RUST_LOG` defaults to `info`. Each operational sending log carries a stable dot-delimited `event` field.
 
+- **Diagnostic names:** Stages are `connect`, `tls`, `auth`, `mail`, `rcpt`, `data` and `final_reply`. Delivery reasons are `dns_unavailable`, `no_such_domain`, `null_mx`, `no_usable_address`, `no_address_for_family`, `destination_not_public`, `all_candidates_failed`, `rejected`, `invalid_reply`, `io`, `timeout`, `starttls_unavailable`, `certificate_name_mismatch`, `certificate_invalid`, `tls_failed`, `authentication_failed`, `authentication_unavailable`, `size_limit`, `8bitmime_unavailable`, `message_length_mismatch`, `message_missing_final_crlf`, `message_bare_line_ending`, `handoff_denied` and `cancelled`.
 - **Cross-service correlation:** Edge sends `X-Haku-Request-Id` to Compute and generates the stable internal `submission_id` for each SMTP `DATA` transaction (Compute generates it for JMAP `EmailSubmission/set` creates). Compute logs `request_id`, `instance_id`, `mail_account_id`, `submission_id` and `job_id`. Worker carries `instance_id`, `submission_id` and `job_id` on every Job event, plus `claim_generation`, `attempt_id` and `destination_domain` when applicable. Worker passes opaque `X-Haku-Submission-Id`, `X-Haku-Job-Id` and `X-Haku-Attempt-Id` headers to the opt-in Haku relay alongside `destination_domain`, keeping `instance_id` and `mail_account_id` off the relay. SMTP `250` replies carry `submission_id` so client logs tie back to Haku diagnostics.
 - **Minimum event set:** Compute (and Edge for pre-Compute rejections) emits `submission.accepted`, `submission.rejected` and `outbox.publish_failed` (`outbox.published` at `debug`). Worker emits `job.claimed`, `job.claim_lost` (recording stage and whether transfer stopped before handoff), `job.takeover_recovered` (recording whether an unresolved possible-handoff record added uncertainty), `delivery.attempt`, `job.deferred` (with `next_retry_at`, `retry_delay_s`, `expires_at` and `queue_age_ms`), `job.compute_update_failed` and `job.completed` (with terminal outcome counts and `queue_age_ms`). The opt-in Haku relay emits `relay.attempt` with `mx_host` when resolved. Delivery and relay attempts emit one event per distinct `(outcome, stage, smtp_code, enhanced_status, reason)` group in the batch with `recipient_count`, keeping partial acceptance visible without logging one line per recipient.
 - **Confirmed failure vs. uncertainty:** Logs and CLI inspection pair a closed `outcome` enum with a `delivery_uncertain` boolean and `terminal_reason`:

@@ -112,6 +112,22 @@ pub enum ReplyStage {
     FinalReply,
 }
 
+impl ReplyStage {
+    /// Stable name used in delivery diagnostics.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Connect => "connect",
+            Self::Tls => "tls",
+            Self::Auth => "auth",
+            Self::Mail => "mail",
+            Self::Rcpt => "rcpt",
+            Self::Data => "data",
+            Self::FinalReply => "final_reply",
+        }
+    }
+}
+
 /// Summarizes an SMTP reply for logs.
 ///
 /// Returns `None` for [`ReplyStage::Auth`]. Otherwise exact occurrences of each of `secrets`, such

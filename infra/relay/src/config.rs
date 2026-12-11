@@ -37,10 +37,15 @@ impl Config {
     pub(crate) fn read() -> Result<Self> {
         let defaults = Concurrency::default();
         let concurrency = Concurrency {
-            global: parse_or("HAKU_RELAY_GLOBAL_CONCURRENCY", defaults.global)?,
-            per_domain: parse_or("HAKU_RELAY_PER_DOMAIN_CONCURRENCY", defaults.per_domain)?,
+            global: positive_concurrency("HAKU_RELAY_GLOBAL_CONCURRENCY", defaults.global)?,
+            per_domain: positive_concurrency(
+                "HAKU_RELAY_PER_DOMAIN_CONCURRENCY",
+                defaults.per_domain,
+            )?,
         };
+        validate_concurrency(concurrency)?;
         let message_size = parse_or("HAKU_MAX_MESSAGE_SIZE", DEFAULT_MAX_MESSAGE_SIZE)?;
+        validate_message_size(message_size)?;
         let body_limit = message_size
             .checked_add(PREPARED_MESSAGE_OVERHEAD)
             .context("HAKU_MAX_MESSAGE_SIZE leaves no room for preparation headers")?;
@@ -64,6 +69,40 @@ impl Config {
             )?,
         })
     }
+}
+
+fn positive_concurrency(
+    name: &str,
+    default: std::num::NonZeroUsize,
+) -> Result<std::num::NonZeroUsize> {
+    parse_concurrency(name, optional(name)?.as_deref(), default)
+}
+
+fn parse_concurrency(
+    name: &str,
+    value: Option<&str>,
+    default: std::num::NonZeroUsize,
+) -> Result<std::num::NonZeroUsize> {
+    value.map_or(Ok(default), |value| {
+        ensure!(
+            value.bytes().all(|byte| byte.is_ascii_digit()),
+            "invalid {name}"
+        );
+        value.parse().map_err(|_error| anyhow!("invalid {name}"))
+    })
+}
+
+fn validate_concurrency(limits: Concurrency) -> Result<()> {
+    ensure!(
+        limits.per_domain <= limits.global,
+        "HAKU_RELAY_PER_DOMAIN_CONCURRENCY must not exceed HAKU_RELAY_GLOBAL_CONCURRENCY"
+    );
+    Ok(())
+}
+
+fn validate_message_size(size: u64) -> Result<()> {
+    ensure!(size > 0, "HAKU_MAX_MESSAGE_SIZE must be positive");
+    Ok(())
 }
 
 fn credential() -> Result<SecretString> {
@@ -90,5 +129,53 @@ fn optional(name: &str) -> Result<Option<String>> {
         Ok(value) if !value.is_empty() => Ok(Some(value)),
         Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
         Err(env::VarError::NotUnicode(_)) => Err(anyhow!("{name} must be UTF-8")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_concurrency, validate_concurrency, validate_message_size};
+    use haku_relay::service::Concurrency;
+    use std::num::NonZeroUsize;
+
+    #[test]
+    fn concurrency_requires_positive_digits_and_valid_relationship() {
+        let one = NonZeroUsize::new(1).expect("one is nonzero");
+        let two = NonZeroUsize::new(2).expect("two is nonzero");
+        for name in [
+            "HAKU_RELAY_GLOBAL_CONCURRENCY",
+            "HAKU_RELAY_PER_DOMAIN_CONCURRENCY",
+        ] {
+            for value in ["+1", "0", "-1", "1a"] {
+                assert!(
+                    parse_concurrency(name, Some(value), one)
+                        .is_err_and(|error| error.to_string().contains(name))
+                );
+            }
+            assert_eq!(parse_concurrency(name, Some("2"), one).ok(), Some(two));
+        }
+        assert!(
+            validate_concurrency(Concurrency {
+                global: one,
+                per_domain: two
+            })
+            .is_err()
+        );
+        assert!(
+            validate_concurrency(Concurrency {
+                global: two,
+                per_domain: two
+            })
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn zero_message_size_prevents_startup() {
+        assert!(
+            validate_message_size(0)
+                .is_err_and(|error| error.to_string().contains("HAKU_MAX_MESSAGE_SIZE"))
+        );
+        assert!(validate_message_size(1).is_ok());
     }
 }

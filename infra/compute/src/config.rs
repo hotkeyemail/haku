@@ -73,12 +73,7 @@ impl Config {
                 && worker_secret.expose_secret() != edge_secret.expose_secret(),
             "HAKU_WORKER_SECRET must differ from the control-plane and Edge secrets"
         );
-        let max_message_size = match optional_setting("HAKU_MAX_MESSAGE_SIZE")? {
-            Some(size) => size
-                .parse()
-                .context("HAKU_MAX_MESSAGE_SIZE must be a number of octets")?,
-            None => DEFAULT_MAX_MESSAGE_SIZE,
-        };
+        let max_message_size = message_size(optional_setting("HAKU_MAX_MESSAGE_SIZE")?)?;
         let key_encryption_key =
             key_encryption_key(optional_setting("HAKU_DKIM_KEY_ENCRYPTION_KEY")?)?;
         let dns_server = optional_setting("HAKU_DKIM_DNS_SERVER")?
@@ -226,6 +221,15 @@ fn service_secret(name: &str) -> Result<SecretString> {
     Ok(secret)
 }
 
+fn message_size(value: Option<String>) -> Result<u64> {
+    let size: u64 = value.map_or(Ok(DEFAULT_MAX_MESSAGE_SIZE), |size| {
+        size.parse()
+            .context("HAKU_MAX_MESSAGE_SIZE must be a number of octets")
+    })?;
+    ensure!(size > 0, "HAKU_MAX_MESSAGE_SIZE must be positive");
+    Ok(size)
+}
+
 fn optional_setting(name: &str) -> Result<Option<String>> {
     match env::var(name) {
         Ok(value) if !value.is_empty() => Ok(Some(value)),
@@ -359,5 +363,19 @@ mod tests {
         assert!(
             error.is_err_and(|error| error.to_string().contains("HAKU_DKIM_KEY_ENCRYPTION_KEY"))
         );
+    }
+}
+
+#[cfg(test)]
+mod message_size_tests {
+    use super::message_size;
+
+    #[test]
+    fn zero_message_size_prevents_startup() {
+        assert!(
+            message_size(Some("0".into()))
+                .is_err_and(|error| error.to_string().contains("HAKU_MAX_MESSAGE_SIZE"))
+        );
+        assert_eq!(message_size(Some("1".into())).ok(), Some(1));
     }
 }

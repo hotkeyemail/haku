@@ -10,7 +10,7 @@ use haku_delivery::{
 use haku_jobs::{
     activation::{ActivationRegistryError, ActivationVerifier, BatchActivation},
     authority::ClaimAuthority,
-    progress::{RecipientProgress, stage_name},
+    progress::RecipientProgress,
     submission::{
         AttemptOutcome, Checkpointed, Completion, DeliveryClaim, DeliveryQueue, DomainCheckFailure,
         HandoffRecord, QUEUE_CHANNEL, RecoveredJob, Retry,
@@ -315,7 +315,7 @@ async fn renew(queue: &DeliveryQueue<'_>, claim: &DeliveryClaim) -> Result<bool,
 /// Where the exchange stood when authority was lost.
 fn lost_stage(crossed_handoff: bool, claim: &DeliveryClaim, outcome: &AttemptOutcome) -> String {
     if crossed_handoff {
-        return stage_name(ReplyStage::FinalReply).to_owned();
+        return ReplyStage::FinalReply.as_str().to_owned();
     }
     let diagnostics: Vec<_> = claim
         .assess(outcome)
@@ -339,7 +339,7 @@ fn lost_stage(crossed_handoff: bool, claim: &DeliveryClaim, outcome: &AttemptOut
         })
         .or_else(|| diagnostics.first())
         .and_then(|diagnostic| diagnostic.stage.clone())
-        .unwrap_or_else(|| stage_name(ReplyStage::Connect).to_owned())
+        .unwrap_or_else(|| ReplyStage::Connect.as_str().to_owned())
 }
 
 async fn record_handoff(

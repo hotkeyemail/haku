@@ -292,8 +292,4 @@ changes. A standalone
 Relay defaults to `127.0.0.1:8082` and accepts a different bind address through
 `HAKU_RELAY_BIND`.
 
-## Outgoing mail workaround
-
-Until [Outbox publication](https://github.com/hotkeyemail/haku/issues/151) is available, a mail client can send directly through an external SMTP provider. Use the same address for incoming mail in Haku and the provider account so replies thread correctly. Configure the provider's outgoing server in Thunderbird or Apple Mail, the `outgoing` account setting in aerc, or the `smtp_*` account settings in meli.
-
 The seed Mail Account uses `HAKU_SEED_MAIL_PASSWORD` for IMAP, JMAP and SMTP Submission.

@@ -8,10 +8,7 @@ use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
-use crate::{
-    claims::owns_domain,
-    progress::{Diagnostic, stage_name},
-};
+use crate::{claims::owns_domain, progress::Diagnostic};
 
 mod claims;
 
@@ -344,7 +341,7 @@ impl<'a> TestQueue<'a> {
             }
             TestOutcome::Failed { stage, reason } => Checkpoint {
                 state: "failed",
-                stage: Some(stage_name(stage)),
+                stage: Some(stage.as_str()),
                 reason: Some(reason.to_owned()),
                 ..Checkpoint::default()
             },
@@ -490,7 +487,7 @@ struct Checkpoint {
 
 impl Checkpoint {
     fn from_failure(failure: DeliveryFailure, uncertain: bool) -> Self {
-        let stage = stage_name(failure.stage);
+        let stage = failure.stage.as_str();
         let diagnostic = Diagnostic::from(failure);
         Self {
             state: "failed",

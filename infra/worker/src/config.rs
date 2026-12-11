@@ -80,9 +80,8 @@ impl Config {
             message_directory.is_dir(),
             "HAKU_MESSAGE_DIRECTORY must be an accessible directory"
         );
-        let instance_claim_limit = optional_setting("HAKU_WORKER_INSTANCE_CLAIM_LIMIT")?
-            .map_or(Ok(DEFAULT_INSTANCE_CLAIM_LIMIT), |limit| limit.parse())
-            .context("HAKU_WORKER_INSTANCE_CLAIM_LIMIT must be a positive integer")?;
+        let instance_claim_limit =
+            instance_claim_limit(optional_setting("HAKU_WORKER_INSTANCE_CLAIM_LIMIT")?)?;
         let retry = retry_policy(optional_setting)?;
         let diagnostic_retention = diagnostic_retention(
             optional_setting("HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS")?.as_deref(),
@@ -107,6 +106,18 @@ impl Config {
             logging,
         ))
     }
+}
+
+fn instance_claim_limit(value: Option<String>) -> Result<NonZeroU32> {
+    value.map_or(Ok(DEFAULT_INSTANCE_CLAIM_LIMIT), |limit| {
+        ensure!(
+            limit.bytes().all(|byte| byte.is_ascii_digit()),
+            "HAKU_WORKER_INSTANCE_CLAIM_LIMIT must be a positive integer"
+        );
+        limit
+            .parse()
+            .context("HAKU_WORKER_INSTANCE_CLAIM_LIMIT must be a positive integer")
+    })
 }
 
 fn diagnostic_retention(value: Option<&str>) -> Result<Duration> {
@@ -500,5 +511,22 @@ mod tests {
                 "{name}={value}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod claim_limit_tests {
+    use super::instance_claim_limit;
+    #[test]
+    fn claim_limit_requires_positive_digits() {
+        for value in ["+1", "0", "-1", "1a"] {
+            assert!(instance_claim_limit(Some(value.into())).is_err());
+        }
+        assert_eq!(
+            instance_claim_limit(Some("1".into()))
+                .ok()
+                .map(std::num::NonZeroU32::get),
+            Some(1)
+        );
     }
 }

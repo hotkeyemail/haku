@@ -79,12 +79,7 @@ impl Config {
                 && secret.bytes().all(|byte| byte.is_ascii_hexdigit()),
             "HAKU_EDGE_SECRET must contain 64 hexadecimal digits"
         );
-        let max_message_size = match optional_setting("HAKU_MAX_MESSAGE_SIZE")? {
-            Some(size) => size
-                .parse()
-                .context("HAKU_MAX_MESSAGE_SIZE must be a number of octets")?,
-            None => DEFAULT_MAX_MESSAGE_SIZE,
-        };
+        let max_message_size = message_size(optional_setting("HAKU_MAX_MESSAGE_SIZE")?)?;
         let certificate_files = CertificateFiles {
             chain: setting("HAKU_TLS_CERTIFICATE")?.into(),
             key: setting("HAKU_TLS_KEY")?.into(),
@@ -141,10 +136,33 @@ fn setting(name: &str) -> Result<String> {
     Ok(value)
 }
 
+fn message_size(value: Option<String>) -> Result<u64> {
+    let size: u64 = value.map_or(Ok(DEFAULT_MAX_MESSAGE_SIZE), |size| {
+        size.parse()
+            .context("HAKU_MAX_MESSAGE_SIZE must be a number of octets")
+    })?;
+    ensure!(size > 0, "HAKU_MAX_MESSAGE_SIZE must be positive");
+    Ok(size)
+}
+
 fn optional_setting(name: &str) -> Result<Option<String>> {
     match env::var(name) {
         Ok(value) if !value.is_empty() => Ok(Some(value)),
         Ok(_) | Err(env::VarError::NotPresent) => Ok(None),
         Err(env::VarError::NotUnicode(_)) => anyhow::bail!("{name} must be valid UTF-8"),
+    }
+}
+
+#[cfg(test)]
+mod message_size_tests {
+    use super::message_size;
+
+    #[test]
+    fn zero_message_size_prevents_startup() {
+        assert!(
+            message_size(Some("0".into()))
+                .is_err_and(|error| error.to_string().contains("HAKU_MAX_MESSAGE_SIZE"))
+        );
+        assert_eq!(message_size(Some("1".into())).ok(), Some(1));
     }
 }

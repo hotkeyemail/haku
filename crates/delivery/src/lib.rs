@@ -154,6 +154,39 @@ pub enum DeliveryReason {
     Cancelled,
 }
 
+impl DeliveryReason {
+    /// Stable name used in delivery diagnostics.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DnsUnavailable => "dns_unavailable",
+            Self::NoSuchDomain => "no_such_domain",
+            Self::NullMx => "null_mx",
+            Self::NoUsableAddress => "no_usable_address",
+            Self::NoAddressForFamily => "no_address_for_family",
+            Self::DestinationNotPublic => "destination_not_public",
+            Self::AllCandidatesFailed => "all_candidates_failed",
+            Self::Rejected => "rejected",
+            Self::InvalidReply => "invalid_reply",
+            Self::Io => "io",
+            Self::Timeout => "timeout",
+            Self::StartTlsUnavailable => "starttls_unavailable",
+            Self::CertificateNameMismatch => "certificate_name_mismatch",
+            Self::CertificateInvalid => "certificate_invalid",
+            Self::TlsFailed => "tls_failed",
+            Self::AuthenticationFailed => "authentication_failed",
+            Self::AuthenticationUnavailable => "authentication_unavailable",
+            Self::SizeLimit(_) => "size_limit",
+            Self::EightBitMimeUnavailable => "8bitmime_unavailable",
+            Self::MessageLengthMismatch => "message_length_mismatch",
+            Self::MessageMissingFinalCrlf => "message_missing_final_crlf",
+            Self::MessageBareLineEnding => "message_bare_line_ending",
+            Self::HandoffDenied => "handoff_denied",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
 impl DeliveryFailure {
     pub(crate) fn new(stage: ReplyStage, reason: DeliveryReason) -> Self {
         Self {
