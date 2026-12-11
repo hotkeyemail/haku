@@ -26,6 +26,9 @@ pub(super) struct DeliveryState {
     /// Envelope recipients, dropped when the Job completes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) addresses: Vec<String>,
+    /// Destination domains in envelope order, retained after addresses are removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) destination_domains: Vec<String>,
     /// Progress by envelope position, absent until a recipient's first attempt or deferral.
     #[serde(default)]
     pub(super) progress: Vec<Option<RecipientProgress>>,
@@ -595,6 +598,16 @@ impl DeliveryQueue<'_> {
         mut state: DeliveryState,
         update: Option<Json<[PendingUpdate; 1]>>,
     ) -> Result<Completion, sqlx::Error> {
+        state.destination_domains = state
+            .addresses
+            .iter()
+            .map(|address| {
+                address
+                    .rsplit_once('@')
+                    .map_or("", |(_, domain)| domain)
+                    .to_owned()
+            })
+            .collect();
         state.addresses.clear();
         state.retries.clear();
         let accepted_by_remote = state.count(Outcome::AcceptedByRemote);

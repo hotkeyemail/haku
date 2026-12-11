@@ -115,6 +115,13 @@ async fn a_status_update_is_pending_until_acknowledged_and_names_envelope_positi
     );
     // The completed Job has dropped the addresses while the update is still pending.
     fixture.assert_released().await?;
+    let domains: Json<Vec<String>> = sqlx::query_scalar(
+        "SELECT recipients -> 'destination_domains' FROM jobs WHERE job_id = $1",
+    )
+    .bind(fixture.job)
+    .fetch_one(&fixture.registry)
+    .await?;
+    assert_eq!(domains.0, ["example.net", "example.net"]);
 
     // Acknowledging the older version leaves the newer one pending.
     fixture.queue(retry_at).acknowledge_update(update).await?;
