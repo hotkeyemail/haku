@@ -10,6 +10,7 @@ import { registryUrl, sendingStaleSeconds, testSendConfig } from "./config";
 import { Registry, registryLayer } from "./database";
 import { domains, sendingCatalog, sendingReadiness, testSendResults } from "./schema";
 import { sendingTest, testSendState } from "./test-send";
+import { inspectQueue, queueSummary } from "./sending-diagnostics";
 
 class SendingStatusFailed extends Data.TaggedError("SendingStatusFailed")<{
   message: string;
@@ -135,6 +136,7 @@ const sendingStatus = Effect.fn("sendingStatus")(function* (staleSeconds: number
       `${domain}  active: ${active ?? "none"}  desired: ${assignment}${pending}  readiness: ${state}${test}`,
     );
   }
+  yield* queueSummary();
 });
 
 await runCommand(
@@ -146,6 +148,12 @@ await runCommand(
       const staleSeconds = yield* sendingStaleSeconds;
       return yield* sendingStatus(staleSeconds).pipe(Effect.provide(registryLayer(url)));
     }
+    if (command === "queue" && args.length === 0) {
+      return yield* inspectQueue(null).pipe(Effect.provide(registryLayer(url)));
+    }
+    if (command === "inspect" && args.length === 1 && args[0] !== undefined) {
+      return yield* inspectQueue(args[0]).pipe(Effect.provide(registryLayer(url)));
+    }
     if (command === "test") {
       // Building the registry layer connects, so every setting is read before it.
       const configuration = yield* testSendConfig;
@@ -155,6 +163,8 @@ await runCommand(
         Effect.provide(SecureRandom.layerWebCrypto),
       );
     }
-    return yield* new InvalidSendingCommand({ message: "Usage: sending status | sending test" });
+    return yield* new InvalidSendingCommand({
+      message: "Usage: sending status | sending queue | sending inspect <id> | sending test",
+    });
   }),
 );
