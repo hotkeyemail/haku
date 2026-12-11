@@ -187,7 +187,10 @@ where
                     stream.flush().await?;
                     connection.handle(event, session).await;
                 }
-                event @ (Event::MessageData(_) | Event::MessageEnded | Event::MessageAborted) => {
+                event @ (Event::MessageData(_)
+                | Event::MessageEnded
+                | Event::MessageAborted
+                | Event::SubmissionRefused(_)) => {
                     connection.handle(event, session).await;
                 }
             }
@@ -259,6 +262,11 @@ impl Connection<'_> {
                 }
             },
             Event::MessageAborted => self.reject_oversized().await,
+            Event::SubmissionRefused(refusal) => {
+                if let Mail::Submission(connection) = &self.mail {
+                    connection.log_refusal(refusal);
+                }
+            }
             Event::Reply(_) | Event::StartTls | Event::Close => {}
         }
     }
@@ -344,20 +352,24 @@ mod tests {
         http::{HeaderMap, StatusCode},
         routing::post,
     };
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
     use haku_contract::{
-        CHECK_RECIPIENT_PATH, CLIENT_IP_HEADER, CheckRecipientRequest, CheckRecipientResponse,
-        DELIVER_MESSAGE_PATH, HELO_HEADER, MAIL_FROM_HEADER, RECEIVED_BY_HEADER,
-        RECEIVED_WITH_HEADER, RECIPIENTS_HEADER, RecipientCheck,
+        AUTHENTICATE_MAIL_ACCOUNT_PATH, AuthenticateMailAccountResponse, CHECK_RECIPIENT_PATH,
+        CLIENT_IP_HEADER, CheckRecipientRequest, CheckRecipientResponse, DELIVER_MESSAGE_PATH,
+        HELO_HEADER, MAIL_FROM_HEADER, MailAccountAccess, RECEIVED_BY_HEADER, RECEIVED_WITH_HEADER,
+        RECIPIENTS_HEADER, RecipientCheck,
     };
-    use haku_protocol::smtp::SessionConfig;
+    use haku_protocol::smtp::{Session, SessionConfig};
     use secrecy::SecretString;
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tracing::instrument::WithSubscriber as _;
     use uuid::Uuid;
 
-    use super::serve;
+    use super::{Connection, Mail, serve, serve_session};
     use crate::{
         compute::Compute,
         routing::Routes,
+        sign_in::SignInLimits,
         tls::{
             Certificates,
             testing::{HOSTNAME, TestCertificate, connect},
@@ -490,6 +502,92 @@ mod tests {
         drop(writer);
         edge.await??;
         Ok(codes)
+    }
+
+    #[tokio::test]
+    async fn refused_submission_envelopes_are_logged_without_addresses() -> anyhow::Result<()> {
+        let application = Router::new().route(
+            AUTHENTICATE_MAIL_ACCOUNT_PATH,
+            post(|| async {
+                Json(AuthenticateMailAccountResponse {
+                    mail_account: Some(MailAccountAccess {
+                        instance_id: INSTANCE.to_string(),
+                        mail_account_id: "account-1".to_owned(),
+                    }),
+                })
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?).parse()?;
+        tokio::spawn(async move { axum::serve(listener, application).await });
+
+        let directory = tempfile::tempdir()?;
+        let log_file = directory.path().join("edge.log");
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_writer(std::fs::File::create(&log_file)?)
+            .finish();
+        let acceptor = Certificates::load(TestCertificate::generate()?.write(directory.path())?)?
+            .acceptor()?;
+        let (mut client, server) = tokio::io::duplex(64 * 1024);
+        let edge = async move {
+            let compute = Compute::new(url, SecretString::from("0".repeat(64)));
+            let limits = SignInLimits::default();
+            let connection = Connection {
+                client_ip: Ipv4Addr::new(192, 0, 2, 1).into(),
+                received_by: HOSTNAME,
+                mail: Mail::Submission(super::submission::Connection {
+                    compute: &compute,
+                    limits: &limits,
+                    access: None,
+                    upload: None,
+                    refusal: None,
+                }),
+            };
+            // The session treats the transport as already secured, as on the implicit TLS port.
+            let session = Session::submission(config(), true);
+            serve_session(server, session, connection, &acceptor).await
+        };
+        let edge = tokio::spawn(edge.with_subscriber(subscriber));
+        let sign_in = format!(
+            "AUTH PLAIN {}\r\n",
+            STANDARD.encode(b"\0mail@example.test\0password")
+        );
+        for command in [
+            "EHLO client.example\r\n",
+            &sign_in,
+            "MAIL FROM:<intruder@example.test>\r\n",
+            "MAIL FROM:<mail@example.test>\r\n",
+            "RCPT TO:<private.person@[192.0.2.9]>\r\n",
+            "DATA\r\n",
+            "QUIT\r\n",
+        ] {
+            client.write_all(command.as_bytes()).await?;
+        }
+        let mut replies = String::new();
+        client.read_to_string(&mut replies).await?;
+        edge.await??;
+
+        let log = std::fs::read_to_string(log_file)?;
+        let mut reasons = Vec::new();
+        for line in log.lines() {
+            let event: serde_json::Value = serde_json::from_str(line)?;
+            if event["event"] == "submission.rejected" {
+                assert_eq!(event["instance_id"], INSTANCE.to_string());
+                assert_eq!(event["mail_account_id"], "account-1");
+                reasons.push(event["reason"].as_str().unwrap_or_default().to_owned());
+            }
+        }
+        assert_eq!(
+            reasons,
+            ["forbidden_mail_from", "invalid_address", "no_recipients"],
+            "{replies}"
+        );
+        for private in ["intruder@", "private.person", "mail@example.test"] {
+            assert!(!log.contains(private), "{log}");
+        }
+        Ok(())
     }
 
     #[tokio::test]

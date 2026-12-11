@@ -17,8 +17,7 @@ use haku_core::{
     submission::{SubmissionRejection, add_recipient, validate_sender},
 };
 use smtp_proto::{Request, request::receiver::DataReceiver};
-use submission::rejection_reply;
-pub use submission::{AuthPayload, SubmissionAuthentication};
+pub use submission::{AuthPayload, EnvelopeRefusal, SubmissionAuthentication};
 
 /// Longest command line accepted, including CRLF.
 ///
@@ -163,6 +162,10 @@ pub enum Event {
     MessageEnded,
     /// The message grew over the size limit and must not be stored.
     MessageAborted,
+    /// An authenticated Submission client's envelope was refused before the message data.
+    ///
+    /// The refusing reply is a separate event; this one is for the host to record.
+    SubmissionRefused(EnvelopeRefusal),
     /// The host negotiates TLS after writing earlier replies, then calls [`Session::tls_started`].
     StartTls,
     /// The host closes the connection after writing earlier replies.
@@ -193,6 +196,10 @@ impl fmt::Debug for Event {
                 .finish(),
             Self::MessageEnded => formatter.write_str("MessageEnded"),
             Self::MessageAborted => formatter.write_str("MessageAborted"),
+            Self::SubmissionRefused(refusal) => formatter
+                .debug_tuple("SubmissionRefused")
+                .field(refusal)
+                .finish(),
             Self::StartTls => formatter.write_str("StartTls"),
             Self::Close => formatter.write_str("Close"),
         }
@@ -420,7 +427,7 @@ impl Session {
             Err(
                 smtp_proto::Error::InvalidSenderAddress
                 | smtp_proto::Error::InvalidRecipientAddress,
-            ) => return self.reply("501 5.1.3 Invalid address"),
+            ) => return self.refuse(SubmissionRejection::InvalidAddress),
             Err(
                 smtp_proto::Error::NeedsMoreData { .. }
                 | smtp_proto::Error::SyntaxError { .. }
@@ -458,13 +465,19 @@ impl Session {
                         || from.mt_priority != 0
                         || from.by != 0)
                 {
-                    return self.reply("555 5.5.4 Unsupported MAIL parameter");
+                    return self.refuse_envelope(
+                        "555 5.5.4 Unsupported MAIL parameter",
+                        EnvelopeRefusal::UnsupportedParameter,
+                    );
                 }
                 self.mail(u64::try_from(from.size).unwrap_or(u64::MAX), &from.address);
             }
             Request::Rcpt { to } => {
                 if self.is_submission() && (to.flags != 0 || to.orcpt.is_some() || to.rrvs != 0) {
-                    return self.reply("555 5.5.4 Unsupported RCPT parameter");
+                    return self.refuse_envelope(
+                        "555 5.5.4 Unsupported RCPT parameter",
+                        EnvelopeRefusal::UnsupportedParameter,
+                    );
                 }
                 self.rcpt(&to.address);
             }
@@ -527,14 +540,14 @@ impl Session {
         } else if self.transaction.is_some() {
             self.reply("503 5.5.1 Sender already given");
         } else if declared_size > self.config.max_message_size {
-            self.reply("552 5.3.4 Message exceeds the size limit");
+            self.refuse(SubmissionRejection::TooLarge);
         } else {
             if let Mode::Submission { mail_account } = &self.mode {
                 let Some(mail_account) = mail_account else {
                     return self.reply("530 5.7.0 Authentication required");
                 };
                 if let Err(reason) = validate_sender(from, mail_account) {
-                    return self.reply(rejection_reply(reason));
+                    return self.refuse(reason);
                 }
             }
             self.transaction = Some(Vec::new());
@@ -548,11 +561,10 @@ impl Session {
             return self.reply("503 5.5.1 Send MAIL first");
         };
         if matches!(self.mode, Mode::Submission { .. }) {
-            let reply = match add_recipient(recipients, address) {
-                Ok(()) => "250 2.1.5 Recipient OK",
-                Err(reason) => rejection_reply(reason),
+            return match add_recipient(recipients, address) {
+                Ok(()) => self.reply("250 2.1.5 Recipient OK"),
+                Err(reason) => self.refuse(reason),
             };
-            return self.reply(reply);
         }
         if recipients.len() >= MAX_RECIPIENTS {
             return self.reply("452 4.5.3 Too many recipients");
@@ -571,7 +583,7 @@ impl Session {
         match &self.transaction {
             None => self.reply("503 5.5.1 Send MAIL first"),
             Some(recipients) if self.is_submission() && recipients.is_empty() => {
-                self.reply(rejection_reply(SubmissionRejection::NoRecipients));
+                self.refuse(SubmissionRejection::NoRecipients);
             }
             Some(recipients) if recipients.is_empty() => {
                 self.reply("554 5.5.1 No valid recipients");

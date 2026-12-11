@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # Exposes `dkim::testing` to other crates' tests.
-testing = []
+test-util = []
 
 [dependencies]
 aws-lc-rs.workspace = true

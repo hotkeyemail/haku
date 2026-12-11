@@ -41,7 +41,7 @@ const statusRows = Schema.Array(
   }),
 );
 
-/** Formats an age for an operator, such as `45s`, `3m 12s` or `2h 5m`. */
+/** Formats an age for an Administrator, such as `45s`, `3m 12s` or `2h 5m`. */
 const formatAge = (seconds: number) => {
   if (seconds < 60) {
     return `${seconds}s`;

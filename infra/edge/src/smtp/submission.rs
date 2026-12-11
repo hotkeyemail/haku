@@ -10,7 +10,7 @@ use haku_core::{
 };
 use haku_protocol::{
     imap::Credentials,
-    smtp::{AuthPayload, SubmissionAuthentication, TransmissionProtocol},
+    smtp::{AuthPayload, EnvelopeRefusal, SubmissionAuthentication, TransmissionProtocol},
 };
 use secrecy::SecretString;
 use uuid::Uuid;
@@ -118,6 +118,19 @@ impl Connection<'_> {
                     .take()
                     .unwrap_or(SubmissionRejection::Unavailable),
             )
+        }
+    }
+
+    /// Logs an envelope refused before `DATA`, which therefore has no Submission ID.
+    pub(super) fn log_refusal(&self, refusal: EnvelopeRefusal) {
+        if let Some(access) = &self.access {
+            tracing::info!(
+                event = "submission.rejected",
+                instance_id = %access.instance_id,
+                mail_account_id = %access.mail_account_id,
+                reason = refusal.as_str(),
+                "refused Submission envelope"
+            );
         }
     }
 

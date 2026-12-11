@@ -1,7 +1,8 @@
 //! SMTP submission behavior at the portable session boundary.
 
+use haku_core::submission::SubmissionRejection;
 use haku_protocol::smtp::{
-    Event, Session, SessionConfig, SubmissionAuthentication, TransmissionProtocol,
+    EnvelopeRefusal, Event, Session, SessionConfig, SubmissionAuthentication, TransmissionProtocol,
 };
 
 fn exchange(session: &mut Session, input: &str) -> Vec<Event> {
@@ -15,6 +16,19 @@ fn reply(session: &mut Session, input: &str) -> String {
         panic!("expected one reply, got {events:?}");
     };
     String::from_utf8_lossy(reply).into_owned()
+}
+
+/// The reply code and the refusal the host is asked to record.
+fn refused(session: &mut Session, input: &str) -> (String, EnvelopeRefusal) {
+    let events = exchange(session, input);
+    let [Event::Reply(reply), Event::SubmissionRefused(refusal)] = events.as_slice() else {
+        panic!("expected a refusal, got {events:?}");
+    };
+    (String::from_utf8_lossy(&reply[..3]).into_owned(), *refusal)
+}
+
+fn rejected(code: &str, reason: SubmissionRejection) -> (String, EnvelopeRefusal) {
+    (code.to_owned(), EnvelopeRefusal::Rejected(reason))
 }
 
 fn submission(implicit_tls: bool) -> Session {
@@ -63,17 +77,32 @@ fn only_distinct_valid_recipients_count_toward_the_submission_limit() {
     assert!(reply(&mut session, "EHLO client.example\r\n").contains("AUTH PLAIN"));
     assert!(reply(&mut session, "MAIL FROM:<mail@example.test>\r\n").starts_with("530 "));
     sign_in(&mut session);
-    assert!(reply(&mut session, "MAIL FROM:<Mail@example.test>\r\n").starts_with("550 "));
-    assert!(reply(&mut session, "MAIL FROM:<mail@[192.0.2.1]>\r\n").starts_with("501 "));
+    assert_eq!(
+        refused(&mut session, "MAIL FROM:<Mail@example.test>\r\n"),
+        rejected("550", SubmissionRejection::ForbiddenMailFrom)
+    );
+    assert_eq!(
+        refused(&mut session, "MAIL FROM:<mail@[192.0.2.1]>\r\n"),
+        rejected("501", SubmissionRejection::InvalidAddress)
+    );
     assert!(reply(&mut session, "MAIL FROM:<mail@EXAMPLE.TEST>\r\n").starts_with("250 "));
-    assert!(reply(&mut session, "RCPT TO:<a@[192.0.2.1]>\r\n").starts_with("501 "));
-    assert!(reply(&mut session, "DATA\r\n").starts_with("503 "));
+    assert_eq!(
+        refused(&mut session, "RCPT TO:<a@[192.0.2.1]>\r\n"),
+        rejected("501", SubmissionRejection::InvalidAddress)
+    );
+    assert_eq!(
+        refused(&mut session, "DATA\r\n"),
+        rejected("503", SubmissionRejection::NoRecipients)
+    );
     for index in 0..100 {
         let command = format!("RCPT TO:<a{index}@destination.test>\r\n");
         assert!(reply(&mut session, &command).starts_with("250 "));
     }
     assert!(reply(&mut session, "RCPT TO:<a0@DESTINATION.TEST>\r\n").starts_with("250 "));
-    assert!(reply(&mut session, "RCPT TO:<A0@destination.test>\r\n").starts_with("452 "));
+    assert_eq!(
+        refused(&mut session, "RCPT TO:<A0@destination.test>\r\n"),
+        rejected("452", SubmissionRejection::TooManyRecipients)
+    );
     let events = exchange(&mut session, "DATA\r\n");
     assert!(
         matches!(&events[..], [Event::Reply(_), Event::MessageStarted { recipients, .. }] if recipients.len() == 100)
@@ -191,7 +220,10 @@ fn size_is_checked_for_both_declared_and_undeclared_data() {
     let mut session = submission(true);
     reply(&mut session, "EHLO client.example\r\n");
     sign_in(&mut session);
-    assert!(reply(&mut session, "MAIL FROM:<mail@example.test> SIZE=129\r\n").starts_with("552 "));
+    assert_eq!(
+        refused(&mut session, "MAIL FROM:<mail@example.test> SIZE=129\r\n"),
+        rejected("552", SubmissionRejection::TooLarge)
+    );
     assert!(reply(&mut session, "MAIL FROM:<mail@example.test>\r\n").starts_with("250 "));
     assert!(reply(&mut session, "RCPT TO:<a@outside.test>\r\n").starts_with("250 "));
     exchange(&mut session, "DATA\r\n");
@@ -200,4 +232,21 @@ fn size_is_checked_for_both_declared_and_undeclared_data() {
         exchange(&mut session, &source).as_slice(),
         [Event::MessageAborted, Event::Reply(reply)] if reply.starts_with(b"552 ")
     ));
+}
+
+#[test]
+fn unsupported_parameters_are_reported_only_for_a_signed_in_client() {
+    let mut session = submission(true);
+    reply(&mut session, "EHLO client.example\r\n");
+    // Without a Mail Account there is nothing to attribute a refusal to.
+    let parameter = "MAIL FROM:<mail@example.test> RET=FULL\r\n";
+    assert!(reply(&mut session, parameter).starts_with("555 "));
+    sign_in(&mut session);
+    let unsupported = ("555".to_owned(), EnvelopeRefusal::UnsupportedParameter);
+    assert_eq!(refused(&mut session, parameter), unsupported);
+    assert!(reply(&mut session, "MAIL FROM:<mail@example.test>\r\n").starts_with("250 "));
+    assert_eq!(
+        refused(&mut session, "RCPT TO:<a@outside.test> NOTIFY=SUCCESS\r\n"),
+        unsupported
+    );
 }

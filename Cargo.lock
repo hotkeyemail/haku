@@ -822,6 +822,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 
@@ -881,7 +882,6 @@ dependencies = [
  "serde",
  "serde_json",
  "subtle",
- "thiserror",
  "tokio",
  "tokio-rustls",
  "tokio-util",

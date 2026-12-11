@@ -9,6 +9,7 @@ use haku_storage::{
 };
 use serde_json::{Value, json};
 use sqlx::Connection;
+use tracing::instrument::WithSubscriber as _;
 
 use super::{Reader, execute};
 use crate::submission::tests::Fixture;
@@ -158,6 +159,71 @@ async fn each_refused_create_names_its_reason() -> Result<()> {
         "{reply}"
     );
     assert_eq!(committed(&fixture, &account).await?, 0);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn refused_creates_are_logged_by_reason_without_addresses() -> Result<()> {
+    let Some(fixture) = Fixture::new(SendingLimits {
+        mail_account: 1,
+        instance: 10,
+    })
+    .await?
+    else {
+        return Ok(());
+    };
+    fixture.activate().await?;
+    let account = fixture.mail_account(&ADDRESS.parse()?).await?;
+    let (email, _) = draft(&fixture, &account, ADDRESS).await?;
+    let directory = tempfile::tempdir()?;
+    let log_file = directory.path().join("jmap.log");
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .flatten_event(true)
+        .with_writer(std::fs::File::create(&log_file)?)
+        .finish();
+    let create = json!({"identityId": account.as_str(), "emailId": email});
+    let invalid = json!({
+        "identityId": account.as_str(), "emailId": email,
+        "envelope": {
+            "mailFrom": {"email": ADDRESS},
+            "rcptTo": [{"email": "private.person@[192.0.2.9]"}],
+        },
+    });
+
+    // The limit of one accepts `a`, leaving no room for `b`.
+    let responses = request(
+        &fixture,
+        &account,
+        json!([["EmailSubmission/set", {"accountId": account.as_str(), "create": {
+            "a": create, "b": create, "c": invalid,
+        }}, "s"]]),
+    )
+    .with_subscriber(subscriber)
+    .await?;
+    let not_created = &responses[0][1]["notCreated"];
+    assert_eq!(not_created["b"]["type"], "rateLimit", "{responses:?}");
+    assert_eq!(
+        not_created["c"]["type"], "invalidRecipients",
+        "{responses:?}"
+    );
+
+    let log = std::fs::read_to_string(log_file)?;
+    let mut reasons = Vec::new();
+    for line in log.lines() {
+        let event: Value = serde_json::from_str(line)?;
+        if event["event"] == "submission.rejected" {
+            assert_eq!(event["instance_id"], fixture.instance.to_string());
+            assert_eq!(event["mail_account_id"], account.as_str());
+            assert_eq!(event["submission_id"], event["job_id"]);
+            assert!(event["submission_id"].is_string(), "{event}");
+            reasons.push(event["reason"].as_str().unwrap_or_default().to_owned());
+        }
+    }
+    assert_eq!(reasons, ["rate_limit", "invalid_address"]);
+    for private in ["private.person", "someone@example.net", ADDRESS] {
+        assert!(!log.contains(private), "{log}");
+    }
     fixture.cleanup().await
 }
 

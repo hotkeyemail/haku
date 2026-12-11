@@ -31,6 +31,7 @@ fn replies(events: &[Event]) -> Vec<String> {
             | Event::MessageData(_)
             | Event::MessageEnded
             | Event::MessageAborted
+            | Event::SubmissionRefused(_)
             | Event::StartTls
             | Event::Close => None,
         })
@@ -80,6 +81,7 @@ fn message_data(events: &[Event]) -> Vec<u8> {
             | Event::MessageStarted { .. }
             | Event::MessageEnded
             | Event::MessageAborted
+            | Event::SubmissionRefused(_)
             | Event::StartTls
             | Event::Close => None,
         })

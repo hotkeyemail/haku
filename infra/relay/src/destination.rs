@@ -107,9 +107,16 @@ impl FromStr for DnsName {
 }
 
 /// A string that is not a DNS host name.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?} is not a DNS host name")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvalidDnsName(String);
+
+impl fmt::Display for InvalidDnsName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{:?} is not a DNS host name", self.0)
+    }
+}
+
+impl std::error::Error for InvalidDnsName {}
 
 /// The address families the relay connects over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -137,9 +144,20 @@ impl FromStr for AddressFamilies {
 }
 
 /// An address-family setting that is not `ipv4`, `ipv6` or `both`.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("address family must be ipv4, ipv6 or both, not {0:?}")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvalidAddressFamilies(String);
+
+impl fmt::Display for InvalidAddressFamilies {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "address family must be ipv4, ipv6 or both, not {:?}",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for InvalidAddressFamilies {}
 
 /// Where a static route sends a domain's mail.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -241,17 +259,44 @@ fn parse_host(host: &str) -> Result<RouteHost, InvalidStaticRoutes> {
 }
 
 /// A static route setting that does not parse.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InvalidStaticRoutes {
     /// An entry is not `domain=host:port`, or its port is not 1 to 65535.
-    #[error("static route {0:?} is not domain=host:port with a port from 1 to 65535")]
     Malformed(String),
     /// A domain or host in an entry is not a DNS name.
-    #[error("static route has an invalid name")]
-    InvalidName(#[from] InvalidDnsName),
+    InvalidName(InvalidDnsName),
     /// A domain appears in two entries.
-    #[error("static route for {0} is configured twice")]
     Duplicate(DnsName),
+}
+
+impl fmt::Display for InvalidStaticRoutes {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Malformed(entry) => write!(
+                formatter,
+                "static route {entry:?} is not domain=host:port with a port from 1 to 65535"
+            ),
+            Self::InvalidName(_) => formatter.write_str("static route has an invalid name"),
+            Self::Duplicate(domain) => {
+                write!(formatter, "static route for {domain} is configured twice")
+            }
+        }
+    }
+}
+
+impl std::error::Error for InvalidStaticRoutes {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidName(cause) => Some(cause),
+            Self::Malformed(_) | Self::Duplicate(_) => None,
+        }
+    }
+}
+
+impl From<InvalidDnsName> for InvalidStaticRoutes {
+    fn from(cause: InvalidDnsName) -> Self {
+        Self::InvalidName(cause)
+    }
 }
 
 /// The relay's destination settings, checked once at startup.

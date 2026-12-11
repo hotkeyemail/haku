@@ -200,7 +200,22 @@ struct Candidate {
 #[derive(Default)]
 struct PreparedCreates {
     candidates: Vec<Candidate>,
-    rejected: Map<String, Value>,
+    rejected: Vec<Refused>,
+}
+
+/// A create that `notCreated` reports, with the ID its log event carries.
+struct Refused {
+    creation_id: String,
+    id: SubmissionId,
+    refusal: Refusal,
+}
+
+/// Why one create was refused.
+struct Refusal {
+    /// The `SetError` the client receives, which can name addresses.
+    error: Value,
+    /// The fixed reason code that is safe to log.
+    reason: &'static str,
 }
 
 enum CommitCreates {
@@ -210,7 +225,7 @@ enum CommitCreates {
 }
 
 enum CreateError {
-    Item(Value),
+    Item(Refusal),
     Method(MethodError),
 }
 
@@ -334,7 +349,7 @@ impl Reader<'_> {
             created: Map::new(),
             updated: Map::new(),
             destroyed: Vec::new(),
-            not_created: prepared.rejected,
+            not_created: self.report_refusals(prepared.rejected),
             not_updated: Map::new(),
             not_destroyed: Map::new(),
         };
@@ -493,11 +508,12 @@ impl Reader<'_> {
                 CommitCreates::Refused(reason) => {
                     let unchanged = self.unchanged_submission_state(if_in_state).await?;
                     for candidate in prepared.candidates.drain(..) {
-                        let error = map_rejection(reason, compute.max_message_size);
-                        match error {
-                            CreateError::Item(error) => {
-                                prepared.rejected.insert(candidate.creation_id, error);
-                            }
+                        match map_rejection(reason, compute.max_message_size) {
+                            CreateError::Item(refusal) => prepared.rejected.push(Refused {
+                                creation_id: candidate.creation_id,
+                                id: candidate.stored.id(),
+                                refusal,
+                            }),
                             CreateError::Method(error) => return Err(error),
                         }
                     }
@@ -519,10 +535,14 @@ impl Reader<'_> {
         let mut prepared = PreparedCreates::default();
         let mut earlier_recipients = 0;
         for (key, value) in raw_creates {
+            let id = new_uuid()
+                .map(SubmissionId::from)
+                .map_err(|_cause| unavailable("assign_submission_id"))?;
             match self
                 .prepare_create(
                     compute,
                     account,
+                    id,
                     value.clone(),
                     created_ids,
                     (quota, earlier_recipients),
@@ -544,9 +564,11 @@ impl Reader<'_> {
                         created,
                     });
                 }
-                Err(CreateError::Item(error)) => {
-                    prepared.rejected.insert(key.clone(), error);
-                }
+                Err(CreateError::Item(refusal)) => prepared.rejected.push(Refused {
+                    creation_id: key.clone(),
+                    id,
+                    refusal,
+                }),
                 Err(CreateError::Method(error)) => return Err(error),
             }
         }
@@ -557,6 +579,7 @@ impl Reader<'_> {
         &self,
         compute: &Compute,
         account: &SubmissionAccount<'_>,
+        id: SubmissionId,
         value: Value,
         created_ids: &Map<String, Value>,
         quota: (SubmissionQuota, usize),
@@ -571,9 +594,6 @@ impl Reader<'_> {
             .await?;
         let recipients = envelope_recipients(request.envelope.as_ref(), &bytes, account.sender)
             .map_err(|error| map_envelope_error(error, compute.max_message_size))?;
-        let id = new_uuid()
-            .map(SubmissionId::from)
-            .map_err(|_cause| unavailable("assign_submission_id"))?;
         let stored = compute
             .prepare_and_store(account, id, recipients, &bytes, b"", Some(quota))
             .await
@@ -677,6 +697,25 @@ impl Reader<'_> {
                 Err(unavailable("commit_submissions"))
             }
         }
+    }
+
+    /// Logs every refused create and returns the `notCreated` map.
+    ///
+    /// Called once the batch is settled, so a quota recheck never logs a refusal twice.
+    fn report_refusals(&self, rejected: Vec<Refused>) -> Map<String, Value> {
+        rejected
+            .into_iter()
+            .map(|refused| {
+                let id = refused.id;
+                tracing::info!(
+                    event = "submission.rejected", instance_id = %self.instance_id,
+                    mail_account_id = self.mail_account_id.as_str(),
+                    submission_id = %id, job_id = %id, reason = refused.refusal.reason,
+                    "refused JMAP Submission",
+                );
+                (refused.creation_id, refused.refusal.error)
+            })
+            .collect()
     }
 
     /// Reports every committed candidate and returns their source Emails by creation ID.
@@ -804,22 +843,33 @@ fn submission_object(account: &str, row: &JmapSubmissionRow) -> Value {
     })
 }
 
+/// Log reason for a create whose properties or Email could not be used.
+const INVALID_PROPERTIES_REASON: &str = "invalid_properties";
+
+fn refusal(error: Value, reason: &'static str) -> CreateError {
+    CreateError::Item(Refusal { error, reason })
+}
+
 fn invalid_properties(properties: &[&str]) -> CreateError {
-    CreateError::Item(json!({"type": "invalidProperties", "properties": properties}))
+    refusal(
+        json!({"type": "invalidProperties", "properties": properties}),
+        INVALID_PROPERTIES_REASON,
+    )
 }
 
 fn map_envelope_error(error: EnvelopeError, max_size: u64) -> CreateError {
     match error {
         EnvelopeError::Refused(reason) => map_rejection(reason, max_size),
-        EnvelopeError::InvalidProperties(error) => item_error(&error),
-        EnvelopeError::InvalidRecipients(addresses) => {
-            CreateError::Item(json!({"type": "invalidRecipients", "invalidRecipients": addresses}))
-        }
+        EnvelopeError::InvalidProperties(error) => item_error(&error, INVALID_PROPERTIES_REASON),
+        EnvelopeError::InvalidRecipients(addresses) => refusal(
+            json!({"type": "invalidRecipients", "invalidRecipients": addresses}),
+            SubmissionRejection::InvalidAddress.as_str(),
+        ),
     }
 }
 
-fn item_error(error: &SetError) -> CreateError {
-    CreateError::Item(json!(error))
+fn item_error(error: &SetError, reason: &'static str) -> CreateError {
+    refusal(json!(error), reason)
 }
 
 fn map_rejection(reason: SubmissionRejection, max_size: u64) -> CreateError {
@@ -834,9 +884,12 @@ fn map_rejection(reason: SubmissionRejection, max_size: u64) -> CreateError {
         }
         SubmissionRejection::TooLarge => json!({"type":"tooLarge","maxSize":max_size}),
         SubmissionRejection::BareLineEnding => {
-            return item_error(&SetError::invalid_email(
-                "the Email contains a bare CR or LF; line endings must be CRLF",
-            ));
+            return item_error(
+                &SetError::invalid_email(
+                    "the Email contains a bare CR or LF; line endings must be CRLF",
+                ),
+                reason.as_str(),
+            );
         }
         SubmissionRejection::RateLimit => json!({"type":"rateLimit"}),
         SubmissionRejection::Unavailable => {
@@ -854,7 +907,7 @@ fn map_rejection(reason: SubmissionRejection, max_size: u64) -> CreateError {
             "type":"forbiddenToSend", "description": reason.as_str(),
         }),
     };
-    CreateError::Item(value)
+    refusal(value, reason.as_str())
 }
 
 fn unavailable(stage: &'static str) -> MethodError {

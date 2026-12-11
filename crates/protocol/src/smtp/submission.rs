@@ -27,6 +27,26 @@ impl fmt::Debug for AuthPayload {
     }
 }
 
+/// Why an SMTP client's Submission envelope was refused before the message data.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EnvelopeRefusal {
+    /// A common Submission rule refused the sender, a recipient or the declared size.
+    Rejected(SubmissionRejection),
+    /// `MAIL` or `RCPT` asked for an extension Haku does not offer (RFC 5321 section 4.1.1.11).
+    UnsupportedParameter,
+}
+
+impl EnvelopeRefusal {
+    /// Returns the stable reason code for diagnostic logs.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Rejected(reason) => reason.as_str(),
+            Self::UnsupportedParameter => "unsupported_parameter",
+        }
+    }
+}
+
 /// The result of checking an SMTP client's credentials.
 #[derive(Clone, Eq, PartialEq)]
 pub enum SubmissionAuthentication {
@@ -98,6 +118,25 @@ impl Session {
             SubmissionOutcome::Accepted(id) => self.reply(&format!("250 2.0.0 OK queued as {id}")),
             SubmissionOutcome::Rejected(reason) => self.reply(rejection_reply(reason)),
             SubmissionOutcome::Unknown => self.close(),
+        }
+    }
+
+    /// Replies to an envelope command that a Submission rule refused.
+    pub(super) fn refuse(&mut self, reason: SubmissionRejection) {
+        self.refuse_envelope(rejection_reply(reason), EnvelopeRefusal::Rejected(reason));
+    }
+
+    /// Replies with a refusal and, once a Mail Account is signed in, reports it to the host.
+    pub(super) fn refuse_envelope(&mut self, reply: &str, refusal: EnvelopeRefusal) {
+        self.reply(reply);
+        if matches!(
+            self.mode,
+            Mode::Submission {
+                mail_account: Some(_)
+            }
+        ) {
+            self.events
+                .push_back(super::Event::SubmissionRefused(refusal));
         }
     }
 

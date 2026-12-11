@@ -25,7 +25,7 @@ use mail_auth::hickory_resolver::{
 };
 use mail_parser::{HeaderName, MessageParser};
 
-#[cfg(any(test, feature = "testing"))]
+#[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
 /// The longest DNS label, which bounds a selector name.

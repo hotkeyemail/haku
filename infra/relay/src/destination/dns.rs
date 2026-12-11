@@ -2,6 +2,7 @@
 //! and the production resolver built on `hickory-resolver`.
 
 use std::{
+    fmt,
     future::Future,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
 };
@@ -26,9 +27,20 @@ pub const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 pub const CACHE_SIZE: u64 = 8_192;
 
 /// The resolver configuration could not be read or used.
-#[derive(Debug, thiserror::Error)]
-#[error("cannot configure the DNS resolver")]
-pub struct ResolverError(#[source] Box<dyn std::error::Error + Send + Sync>);
+#[derive(Debug)]
+pub struct ResolverError(Box<dyn std::error::Error + Send + Sync>);
+
+impl fmt::Display for ResolverError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("cannot configure the DNS resolver")
+    }
+}
+
+impl std::error::Error for ResolverError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.0.as_ref())
+    }
+}
 
 impl ResolverError {
     fn new(source: NetError) -> Self {
@@ -37,9 +49,16 @@ impl ResolverError {
 }
 
 /// A DNS lookup that timed out or failed on the server side, so its answer is unknown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("DNS lookup failed temporarily")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unavailable;
+
+impl fmt::Display for Unavailable {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("DNS lookup failed temporarily")
+    }
+}
+
+impl std::error::Error for Unavailable {}
 
 /// What a lookup found.
 #[derive(Clone, Debug, PartialEq, Eq)]
