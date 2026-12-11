@@ -207,7 +207,11 @@ docker compose run --rm --no-deps seed bun src/sending.ts test \
 Omit `--connection` to use the Domain override or the Instance default. A
 desired connection shows `pending_test` until a Test Send activates it.
 `sending status` shows the active connection, its `readiness` and the latest
-Test Send. A failed replacement leaves the current activation in effect.
+Test Send and a per-Instance queue summary. Use `sending queue` for active,
+stalled and recent failed Jobs, and `sending inspect <submission_id|job_id>`
+for redacted recipient outcomes, claim and retry details. These commands read
+only the Platform Registry. A failed replacement leaves the current activation
+in effect.
 
 Worker checks each active connection against its secret file and settings
 when it starts, and again every 30 seconds. A restart that loads a changed

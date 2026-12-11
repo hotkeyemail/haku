@@ -56,9 +56,9 @@ check_sending() {
   fi
   [[ "$outcome" == *"Sending Connection catalog is stale"* ]] || return 1
   [[ "$outcome" == *'"username":"[redacted]"'* && "$outcome" != *"fixture@example.net"* ]] || return 1
-  sending_status | grep -q 'active: implicit.*last test: passed'
+  sending_status | grep 'active: implicit.*last test: passed' >/dev/null
   sending_test "$recipient" starttls
-  sending_status | grep -q 'active: starttls.*last test: passed'
+  sending_status | grep 'active: starttls.*last test: passed' >/dev/null
   python3 - <<'PYTHON'
 import os
 from email import policy
@@ -91,13 +91,13 @@ PYTHON
   [[ "$outcome" == *'"code":550'* &&
      "$outcome" == *'"enhancedStatus":"5.7.1"'* && "$outcome" == *'[redacted]@example.net'* ]] || return 1
   [[ "$outcome" != *"$recipient"* ]] || return 1
-  sending_status | grep -q 'active: starttls.*last test: failed'
+  sending_status | grep 'active: starttls.*last test: failed' >/dev/null
 
   check_redacted_credentials
 
   outcome=$(refused_test '{"drop_after_data": true}' final_reply)
   [[ "$outcome" == *'"deliveryUncertain":true'* ]] || return 1
-  sending_status | grep -q 'active: starttls.*last test: failed'
+  sending_status | grep 'active: starttls.*last test: failed' >/dev/null
 }
 
 # No output repeats the configured username or password, whatever form the username takes.
@@ -118,7 +118,7 @@ check_redacted_credentials() {
 wait_for_status() {
   local expected=$1
   for _ in {1..30}; do
-    if sending_status | grep -q "$expected"; then
+    if sending_status | grep "$expected" >/dev/null; then
       return 0
     fi
     sleep 1
@@ -131,7 +131,7 @@ check_secret_rotation() {
   local recipient=external-recipient@example.net
   local secret="$HAKU_SENDING_DIRECTORY/rotating-password"
   sending_test "$recipient" rotating
-  sending_status | grep -q 'active: rotating.*readiness: ready' || return 1
+  sending_status | grep 'active: rotating.*readiness: ready' >/dev/null || return 1
 
   printf 'rotated-%s\n' "$(openssl rand -hex 16)" > "$secret"
   docker compose restart worker
@@ -178,7 +178,7 @@ check_interrupted_test() {
     return 1
   fi
   grep -q '"state":"interrupted".*"deliveryUncertain":true' "$output"
-  sending_status | grep -q "active: starttls.*last test: interrupted $test_id"
+  sending_status | grep "active: starttls.*last test: interrupted $test_id" >/dev/null
 
   for _ in {1..10}; do
     if [[ "$(registry_query 'SELECT count(*) FROM jobs WHERE message_object IS NOT NULL')" == 0 ]]; then

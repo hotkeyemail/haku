@@ -77,7 +77,7 @@ printf '%s\n' 'subjectAltName=DNS:smtp-receiver' 'extendedKeyUsage=serverAuth' \
 openssl x509 -req -sha256 -in "$HAKU_SMTP_FIXTURES/server.csr" -CA "$HAKU_SMTP_FIXTURES/ca.pem" \
   -CAkey "$HAKU_SMTP_FIXTURES/ca-key.pem" -CAcreateserial -days 1 \
   -extfile "$HAKU_SMTP_FIXTURES/extensions" -out "$HAKU_SMTP_FIXTURES/server.pem"
-openssl rand -hex 32 > "$HAKU_SMTP_FIXTURES/password"
+printf 'sentinel-password-164-%s\n' "$(openssl rand -hex 32)" > "$HAKU_SMTP_FIXTURES/password"
 cp "$HAKU_SMTP_FIXTURES/password" "$HAKU_SENDING_DIRECTORY/password"
 cp "$HAKU_SMTP_FIXTURES/password" "$HAKU_SENDING_DIRECTORY/rotating-password"
 chmod 755 "$HAKU_SENDING_DIRECTORY"
@@ -125,7 +125,7 @@ sending_status() {
   docker compose run --rm --no-deps migrate bun src/sending.ts status
 }
 
-test "$(sending_status)" = 'example.test  active: none  desired: unknown (worker not reporting)  readiness: not_ready (no_activation)'
+test "$(sending_status | sed -n 1p)" = 'example.test  active: none  desired: unknown (worker not reporting)  readiness: not_ready (no_activation)'
 source deploy/docker/test-sending.sh
 if outcome=$(sending_test external-recipient@example.net implicit 2>&1); then
   echo "Test Send was accepted before Worker published the catalog" >&2
@@ -140,7 +140,7 @@ for attempt in {1..30}; do
   fi
   sleep 1
 done
-test "$(sending_status)" = 'example.test  active: none  desired: implicit (pending_test)  readiness: not_ready (no_activation)'
+test "$(sending_status | sed -n 1p)" = 'example.test  active: none  desired: implicit (pending_test)  readiness: not_ready (no_activation)'
 check_sending
 check_interrupted_test
 check_secret_rotation
@@ -250,6 +250,7 @@ echo "Compose setup retried only the remaining recipients after a temporary fail
 python3 deploy/docker/test-notices.py "${NOTICES[@]}"
 echo "Compose setup left a notice after a permanent rejection and after an unconfirmed ending"
 check_compute_outage
+python3 deploy/docker/test-diagnostics.py
 echo "Compose setup delivered through a Compute outage and added the notice afterwards"
 
 python3 deploy/docker/test-jmap-submission.py
@@ -507,3 +508,5 @@ with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) a
             raise AssertionError("IMAP sign-in unexpectedly succeeded")
 assert_jmap_sign_in_rejected(authorization)
 PYTHON
+
+python3 deploy/docker/test-diagnostics.py logs
