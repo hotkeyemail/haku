@@ -209,7 +209,10 @@ async fn relay_batches_keep_their_own_retry_times_and_envelope_positions() -> Re
         .ok_or("missing second batch")?;
     assert_eq!(domain, "two.test");
     assert_eq!(other.recipients, ["other@two.test"]);
-    assert!(fixture.queue(now).record_handoff(&other, &[0]).await?);
+    assert_eq!(
+        fixture.queue(now).record_handoff(&other, &[0]).await?,
+        HandoffRecord::Recorded
+    );
     fixture
         .queue(now)
         .checkpoint(
@@ -226,11 +229,12 @@ async fn relay_batches_keep_their_own_retry_times_and_envelope_positions() -> Re
         .relay_batch()
         .ok_or("missing saturation retry")?;
     assert_eq!(retry.recipients, first.recipients);
-    assert!(
+    assert_eq!(
         fixture
             .queue(retry_at)
             .record_handoff(&retry, &[0, 1])
-            .await?
+            .await?,
+        HandoffRecord::Recorded
     );
     fixture
         .queue(retry_at)

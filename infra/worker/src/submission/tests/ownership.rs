@@ -38,8 +38,8 @@ async fn a_domain_move_before_the_batch_ends_delivery() -> Result<()> {
         let sending = SendingConfig::default();
         let directory = tempfile::tempdir()?;
         let verifier =
-            ActivationVerifier::new(registry.clone(), worker, sending.loaded_connections());
-        let delivery = SubmissionDelivery::new(directory.path().to_owned(), verifier);
+            ActivationVerifier::new(registry.clone(), worker, sending.loaded_connections(false));
+        let delivery = SubmissionDelivery::new(directory.path().to_owned(), verifier, None);
         let queue = DeliveryQueue::new(
             &registry,
             worker,
@@ -61,6 +61,32 @@ async fn a_domain_move_before_the_batch_ends_delivery() -> Result<()> {
         assert_eq!(delivery.outcome, Outcome::ConfirmedFailed);
         assert_eq!(delivery.reason.as_deref(), Some("domain_ownership_changed"));
         assert!(delivery.outcome.needs_failure_notice());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_domain_move_before_relay_handoff_denies_the_entire_batch() -> Result<()> {
+    with_ownership_registry(|registry| async move {
+        setup_ownership_job(&registry, &["one@example.net", "two@example.net"]).await?;
+        let queue = DeliveryQueue::new(
+            &registry,
+            Uuid::new_v4(),
+            DEFAULT_INSTANCE_CLAIM_LIMIT,
+            RetryPolicy::default(),
+        );
+        let claim = queue.claim().await?.context("the Job is not due")?;
+        let (batch, _) = claim.relay_batch().context("missing relay batch")?;
+        assert_eq!(
+            queue.record_handoff(&batch, &[0]).await?,
+            HandoffRecord::Denied
+        );
+        move_domain(&registry, Uuid::new_v4()).await?;
+        assert_eq!(
+            queue.record_handoff(&batch, &[0, 1]).await?,
+            HandoffRecord::DomainOwnershipLost
+        );
         Ok(())
     })
     .await
@@ -159,7 +185,7 @@ async fn exercise_handoff_check(registry: PgPool, change: DuringData) -> Result<
     let storage = directory.path().join(instance.to_string());
     std::fs::create_dir(&storage)?;
     std::fs::write(storage.join(OBJECT), MESSAGE)?;
-    let delivery = SubmissionDelivery::new(directory.path().to_owned(), verifier);
+    let delivery = SubmissionDelivery::new(directory.path().to_owned(), verifier, None);
     assert_eq!(
         delivery
             .batch_connection(&queue, &claim)
