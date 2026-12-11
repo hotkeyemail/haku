@@ -233,7 +233,7 @@ elif len(sys.argv) == 3 and sys.argv[1] == "deliver":
     subprocess.run(
         ["cargo", "test", "--locked", "-p", "haku-auth", "--test", "dkim_smtp", "--", "--ignored"],
         env={**os.environ, "HAKU_DKIM_TEST_MESSAGE": str(FIXTURES / "relay-signed.eml"),
-             "HAKU_DKIM_TEST_DNS_ADDRESS": sys.argv[2]},
+             "HAKU_DKIM_TEST_DNS_ADDRESS": sys.argv[2], "HAKU_DKIM_TEST_SUBMISSION": "1"},
         check=True,
     )
 else:
