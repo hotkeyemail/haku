@@ -1,0 +1,35 @@
+import { Demo } from "../../../design/demo";
+import { InputGroupAddons } from "../../../demos/input-group/addons";
+import inputGroupAddonsSource from "../../../demos/input-group/addons.tsx?raw";
+import { InputGroupWithButton } from "../../../demos/input-group/button";
+import inputGroupButtonSource from "../../../demos/input-group/button.tsx?raw";
+
+# Input group
+
+An `Input` with an icon, a unit or a button attached to one of its edges.
+
+## Addons
+
+A search with an icon on one edge and a count on the other.
+
+<Demo label="A search with an icon and a count" source={inputGroupAddonsSource}>
+  <InputGroupAddons />
+</Demo>
+
+## Button
+
+A read-only host with a button that copies it.
+
+<Demo label="A value with a copy button" source={inputGroupButtonSource}>
+  <InputGroupWithButton />
+</Demo>
+
+## When to use
+
+- For a search with an icon and a count of results.
+- For a read-only value with a button that copies it.
+
+## When not to use
+
+- Not for an input with nothing attached. Use `Input`.
+- Not for an addon that is only decoration. Every addon should say or do something.

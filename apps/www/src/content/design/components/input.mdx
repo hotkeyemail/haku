@@ -1,0 +1,26 @@
+import { Demo } from "../../../design/demo";
+import { InputStates } from "../../../demos/input/states";
+import inputStatesSource from "../../../demos/input/states.tsx?raw";
+
+# Input
+
+One line of text: a name, a domain, an address. Put it in a `Field` so it has a label and a hint.
+
+## States
+
+The default, invalid and disabled states.
+
+<Demo label="Default, invalid and disabled" source={inputStatesSource}>
+  <InputStates />
+</Demo>
+
+## When to use
+
+- For one line of text, with a `placeholder` that shows an example, not a label.
+- For an invalid value, with `aria-invalid`, so the border turns red.
+
+## When not to use
+
+- Not for several lines of text. Use `Textarea`.
+- Not for a choice of a few values. Use `RadioGroup`, or `Select` for a longer list.
+- Not without a name. Give it a `Field`, or a `Label` with `htmlFor`.

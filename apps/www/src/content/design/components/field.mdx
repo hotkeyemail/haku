@@ -1,0 +1,36 @@
+import { Demo } from "../../../design/demo";
+import { FieldStates } from "../../../demos/field/states";
+import fieldStatesSource from "../../../demos/field/states.tsx?raw";
+import { FieldGroupDemo } from "../../../demos/field/group";
+import fieldGroupSource from "../../../demos/field/group.tsx?raw";
+
+# Field
+
+Collect text or a choice, with a label, a hint and an error. A red border and a message show what is wrong.
+
+## States
+
+A field with a hint, and an invalid one with its error.
+
+<Demo label="Default and invalid" source={fieldStatesSource}>
+  <FieldStates />
+</Demo>
+
+## Group
+
+Related fields spaced by a `FieldGroup`.
+
+<Demo label="A group of fields" source={fieldGroupSource}>
+  <FieldGroupDemo />
+</Demo>
+
+## When to use
+
+- For every input in a form: the label names it, the control takes the value, and the hint says what to enter.
+- For the message that explains an invalid value, as `FieldError` under the control.
+- To group related fields in a `FieldGroup`, which spaces them evenly.
+
+## When not to use
+
+- Not for a value that is only read and copied. Use `CopyField`.
+- Not for a control with no label. Every control needs a name a screen reader can read.

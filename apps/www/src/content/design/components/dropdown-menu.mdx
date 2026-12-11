@@ -1,0 +1,26 @@
+import { Demo } from "../../../design/demo";
+import { DropdownMenuActions } from "../../../demos/dropdown-menu/actions";
+import dropdownMenuActionsSource from "../../../demos/dropdown-menu/actions.tsx?raw";
+
+# Dropdown menu
+
+Offer a short list of actions or choices from a button. Open it with the button, and close it with Escape or a click outside.
+
+## Actions
+
+An icon button opens the actions, with the destructive one after a separator.
+
+<Demo label="Actions, with a destructive item" source={dropdownMenuActionsSource}>
+  <DropdownMenuActions />
+</Demo>
+
+## When to use
+
+- For a few actions that belong to one thing, such as copy, check again or remove.
+- For a destructive item, last, after a separator, as `variant="destructive"`.
+
+## When not to use
+
+- Not for a form, or a choice that needs inputs. Use `Popover`.
+- Not for a single action. Use `Button`.
+- Not for a choice that must stay visible while the user compares it. Use `RadioGroup` or `Select`.

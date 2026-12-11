@@ -82,7 +82,9 @@
   --color-dither-grey: var(--dither-color-grey);
 }
 
-:root {
+/* `.light` lets a region show the light tokens inside a dark page, as the colour reference does. */
+:root,
+.light {
   /* Light mode is provisional: colours and glow still need a design pass (#58). */
   --background: #fafafa;
   --foreground: #0e0e11;
@@ -177,7 +179,8 @@
     font-family: var(--font-mono);
     font-variant-ligatures: none;
   }
-  :root {
+  :root,
+  .light {
     --dither-ink: var(--primary);
     --dither-paper: var(--background);
     --dither-cell: 3px;

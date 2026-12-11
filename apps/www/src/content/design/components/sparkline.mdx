@@ -1,0 +1,36 @@
+import { Demo } from "../../../design/demo";
+import { SparklineInteractive } from "../../../demos/sparkline/interactive";
+import sparklineInteractiveSource from "../../../demos/sparkline/interactive.tsx?raw";
+import { SparklineColours } from "../../../demos/sparkline/colours";
+import sparklineColoursSource from "../../../demos/sparkline/colours.tsx?raw";
+
+# Sparkline
+
+Show a trend without axes: a solid line over a dithered fill. It is a glance, not a chart. It is built on the `Chart` primitive and Recharts, with a solid 1px line over a dither-pattern fill.
+
+## Interactive
+
+Fourteen days of mail, readable on hover or with the arrow keys.
+
+<Demo label="Mail received over 14 days" source={sparklineInteractiveSource}>
+  <SparklineInteractive />
+</Demo>
+
+## Colours
+
+Success, destructive, and a line without its fill.
+
+<Demo label="Colours" source={sparklineColoursSource}>
+  <SparklineColours />
+</Demo>
+
+## When to use
+
+- In a stat tile or a table row, to show how a figure has moved over time.
+- In a colour that carries a meaning, such as `var(--destructive)` for bounces.
+- With `interactive`, when the reader needs a value on hover or with the arrow keys.
+
+## When not to use
+
+- Not where the reader needs axes or exact values. Use `Chart` or `BarChart`.
+- Not for a single figure. Set the number with `Text variant="stat"`.

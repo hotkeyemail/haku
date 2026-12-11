@@ -119,17 +119,6 @@
       "rules": {
         "scoped-classes/no-restricted-classes": "off"
       }
-    },
-    {
-      "files": ["preview-app/**"],
-      "rules": {
-        "better-tailwindcss/no-unknown-classes": [
-          "error",
-          {
-            "entryPoint": "preview-app/preview.css"
-          }
-        ]
-      }
     }
   ]
 }

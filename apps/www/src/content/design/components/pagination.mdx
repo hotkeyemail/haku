@@ -1,0 +1,26 @@
+import { Demo } from "../../../design/demo";
+import { PaginationPages } from "../../../demos/pagination/pages";
+import paginationPagesSource from "../../../demos/pagination/pages.tsx?raw";
+
+# Pagination
+
+Move through a `Ledger` that has more rows than fit. Always show how many rows there are.
+
+## Pages
+
+The current page is in brackets, `[3]`, with `aria-current="page"`. Page numbers take up to seven slots of equal width with tabular figures, so the list never changes width while paging. `paginationRange` returns the numbers and gaps.
+
+<Demo label="312 messages, 5 a page" source={paginationPagesSource}>
+  <PaginationPages />
+</Demo>
+
+## When to use
+
+- Under a `Ledger` with more rows than one page holds.
+- With `PaginationSummary` above the controls, such as "1–5 of 312".
+- With page numbers when people jump around. The current page is in brackets and marked for assistive technology.
+
+## When not to use
+
+- Not for a list that fits on one screen.
+- Not as "Load more". There is no such control; previous and next are outline buttons.

@@ -1,0 +1,25 @@
+import { Demo } from "../../../design/demo";
+import { TableAccounts } from "../../../demos/table/accounts";
+import tableAccountsSource from "../../../demos/table/accounts.tsx?raw";
+
+# Table
+
+Show dense, comparable data in columns: one row for each item, one column for each value.
+
+## Basic
+
+Mail accounts with their size and last sign-in, inside a card.
+
+<Demo label="Inside a card" source={tableAccountsSource}>
+  <TableAccounts />
+</Demo>
+
+## When to use
+
+- For data the reader compares across rows, such as sizes and dates for many accounts.
+- For data that is dense, where a column of values reads faster than a sentence.
+
+## When not to use
+
+- Not for an ordinary list of resources. Use `Ledger`, the default list.
+- Not as a layout for a few fields. Use a `Card` or a `Field` group.

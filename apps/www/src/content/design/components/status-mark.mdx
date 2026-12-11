@@ -1,0 +1,25 @@
+import { Demo } from "../../../design/demo";
+import { StatusMarkStates } from "../../../demos/status-mark/states";
+import statusMarkStatesSource from "../../../demos/status-mark/states.tsx?raw";
+
+# StatusMark
+
+A state inline in text or a row: a bracketed mark such as `[✓]`, and a word. While the state is pending, the mark is a spinner.
+
+## States
+
+Verified, checking, missing and information, each with its word.
+
+<Demo label="States" source={statusMarkStatesSource}>
+  <StatusMarkStates />
+</Demo>
+
+## When to use
+
+- In a row of a table or a ledger, beside the value it describes, such as a DNS record that is checked.
+- In running text, for a state the reader should notice at a glance.
+
+## When not to use
+
+- Not without a word. Colour and the mark are not enough on their own; write the state, such as `Verified`.
+- Not for the state of a whole resource. Use `Status`.

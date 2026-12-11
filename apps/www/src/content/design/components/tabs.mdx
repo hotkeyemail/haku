@@ -1,0 +1,25 @@
+import { Demo } from "../../../design/demo";
+import { TabsViews } from "../../../demos/tabs/views";
+import tabsViewsSource from "../../../demos/tabs/views.tsx?raw";
+
+# Tabs
+
+Switch between views of the same resource without leaving the page.
+
+## Views
+
+Three views of one domain.
+
+<Demo label="Three tabs" source={tabsViewsSource}>
+  <TabsViews />
+</Demo>
+
+## When to use
+
+- For views of one resource, such as its records, its accounts and its log.
+- For a few views the reader moves between often.
+
+## When not to use
+
+- Not for different pages. Use links, so each page has its own address.
+- Not for a choice that filters a list on the same view. Use `SegmentedControl` for a time range, for example.

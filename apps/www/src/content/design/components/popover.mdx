@@ -1,0 +1,25 @@
+import { Demo } from "../../../design/demo";
+import { PopoverFilter } from "../../../demos/popover/filter";
+import popoverFilterSource from "../../../demos/popover/filter.tsx?raw";
+
+# Popover
+
+A small panel next to its trigger, for a form or a few controls, such as the filter of a list. It is built on Base UI's Popover and opens with the same fade and scale as `Select`, none under reduced motion.
+
+## Filter
+
+A button opens a filter beside it.
+
+<Demo label="A filter" source={popoverFilterSource}>
+  <PopoverFilter />
+</Demo>
+
+## When to use
+
+- For a few controls that change the thing beside them, such as a filter.
+- For a short form that the user can close without saving.
+
+## When not to use
+
+- Not for a list of actions. Use `DropdownMenu`.
+- Not for a question that must be answered before the page moves on. Use `Dialog`.

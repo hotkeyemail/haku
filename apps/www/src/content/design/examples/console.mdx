@@ -1,0 +1,22 @@
+import { Demo, Source } from "../../../design/demo";
+import { ConsoleShell } from "../../../demos/console/shell";
+import consoleShellSource from "../../../demos/console/shell.tsx?raw";
+import consoleSource from "../../../examples/console.tsx?raw";
+
+# Console
+
+The console shell, built only from `@haku/ui` components, for checking them together in context: the navigation, the overview, domains, mail accounts, mail and settings.
+
+Reference code. The console copies it and never imports it. It is removed from this site once the console ships its own version, tracked in [#176](https://github.com/hotkeyemail/haku/issues/176).
+
+## Live
+
+The whole shell in a frame of its own. Its sidebar moves between the views.
+
+<Demo label="Console shell" source={consoleShellSource}>
+  <ConsoleShell />
+</Demo>
+
+## Source
+
+<Source code={consoleSource} filename="examples/console.tsx" />

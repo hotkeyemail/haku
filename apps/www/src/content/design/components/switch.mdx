@@ -1,0 +1,26 @@
+import { Demo } from "../../../design/demo";
+import { SwitchStates } from "../../../demos/switch/states";
+import switchStatesSource from "../../../demos/switch/states.tsx?raw";
+
+# Switch
+
+Turn a setting on or off straight away. The state is written out as `[OFF]` or `[ON]`, and the on state is filled.
+
+## States
+
+On, off and disabled.
+
+<Demo label="On, off and disabled" source={switchStatesSource}>
+  <SwitchStates />
+</Demo>
+
+## When to use
+
+- For a setting that takes effect as soon as it is changed.
+- For two states only, on and off.
+
+## When not to use
+
+- Not for an option in a form that is saved with a button. Use `Checkbox`.
+- Not for a choice between several options. Use `RadioGroup`, or `SegmentedControl` when the choice changes what is shown.
+- Not without a name. Give it a label, or an `aria-label` when no visible label fits.

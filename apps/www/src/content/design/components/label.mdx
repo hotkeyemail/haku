@@ -1,0 +1,25 @@
+import { Demo } from "../../../design/demo";
+import { LabelWithInput } from "../../../demos/label/with-input";
+import labelWithInputSource from "../../../demos/label/with-input.tsx?raw";
+
+# Label
+
+The name of a form control, joined to it by `htmlFor`. Inside a `Field`, use `FieldLabel`, which is a `Label`.
+
+## With an input
+
+The label is joined to the input by `htmlFor`.
+
+<Demo label="A label above an input" source={labelWithInputSource}>
+  <LabelWithInput />
+</Demo>
+
+## When to use
+
+- For a control that is not inside a `Field`, with `htmlFor` set to the control's `id`.
+- To name a control that is disabled: the label dims with it.
+
+## When not to use
+
+- Not inside a `Field`. `FieldLabel` already names the control.
+- Not for a name on a value that is only read. Use `Text` with the `label` variant.

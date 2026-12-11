@@ -1,0 +1,26 @@
+import { Demo } from "../../../design/demo";
+import { ChecklistProgress } from "../../../demos/checklist/progress";
+import checklistProgressSource from "../../../demos/checklist/progress.tsx?raw";
+
+# Checklist
+
+A read-only list of steps: `+` for done and `-` for to do. It is not an input, so it never looks like one. Done steps are struck through and muted, with no brackets and no hover.
+
+## Steps and progress
+
+The list of setup steps beside a segmented `ProgressBar`.
+
+<Demo label="Steps and progress" source={checklistProgressSource}>
+  <ChecklistProgress />
+</Demo>
+
+## When to use
+
+- For setup steps that the user works through.
+- With a `ProgressBar` beside it, for how far along the list is.
+
+## When not to use
+
+- Not for an option the user turns on or off. Use `Checkbox`.
+- Not for items to choose from. Use `Ledger`.
+- Not for a list whose items have hover or click behaviour.

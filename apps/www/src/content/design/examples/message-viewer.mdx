@@ -1,0 +1,32 @@
+import { Demo, Source } from "../../../design/demo";
+import { MessageViewerHtml } from "../../../demos/message-viewer/html";
+import messageViewerHtmlSource from "../../../demos/message-viewer/html.tsx?raw";
+import { MessageViewerPlainText } from "../../../demos/message-viewer/plain-text";
+import messageViewerPlainTextSource from "../../../demos/message-viewer/plain-text.tsx?raw";
+import messageViewerSource from "../../../examples/message-viewer.tsx?raw";
+
+# Message viewer
+
+Read one message: the headers, who authenticated it, the body as text, HTML or raw source, and its attachments. HTML mail is untrusted, so it renders in a sandboxed frame with no scripts and no remote content.
+
+Reference code. The console copies it and never imports it. It is removed from this site once the console ships its own version, tracked in [#176](https://github.com/hotkeyemail/haku/issues/176).
+
+## With HTML and attachments
+
+A message with an HTML body, attachments and a failing check.
+
+<Demo label="With HTML, attachments and a failing check" source={messageViewerHtmlSource}>
+  <MessageViewerHtml />
+</Demo>
+
+## Plain text
+
+A message with a text body only and no checks recorded.
+
+<Demo label="Plain text only, no checks recorded" source={messageViewerPlainTextSource}>
+  <MessageViewerPlainText />
+</Demo>
+
+## Source
+
+<Source code={messageViewerSource} filename="examples/message-viewer.tsx" />

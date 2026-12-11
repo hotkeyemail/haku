@@ -1,0 +1,101 @@
+import { Text } from "@haku/ui/components/text";
+
+# Typography
+
+CommitMono is the only typeface. `Text` writes every visible string, and it sets the size and the colour, so no other file sets either.
+
+## Sizes
+
+There are five sizes. `Text` takes them as `size="xs"`, `"sm"`, `"md"`, `"lg"` and `"xl"`, which are the base size, `md`, and the large one, `xl`, in the scale the site uses.
+
+<div className="flex flex-col gap-4 border bg-card p-4">
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-12">
+      {"xs"}
+    </Text>
+    <Text size="xs">The quick brown fox jumps over the lazy dog.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-12">
+      {"sm"}
+    </Text>
+    <Text size="sm">The quick brown fox jumps over the lazy dog.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-12">
+      {"base"}
+    </Text>
+    <Text size="md">The quick brown fox jumps over the lazy dog.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-12">
+      {"lg"}
+    </Text>
+    <Text size="lg">The quick brown fox jumps over the lazy dog.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-12">
+      {"2xl"}
+    </Text>
+    <Text size="xl">The quick brown fox jumps over the lazy dog.</Text>
+  </div>
+</div>
+
+Each role has a default size, so `Text` needs no `size` in most places. Pass one only to step away from the default.
+
+## Tones
+
+A tone is the meaning a colour carries. Colour only carries meaning, so pair a tone with a word.
+
+<div className="flex flex-col gap-4 border bg-card p-4">
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-24">
+      {"foreground"}
+    </Text>
+    <Text tone="foreground">The default text, for most running text.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-24">
+      {"muted"}
+    </Text>
+    <Text tone="muted">Secondary text, such as a caption or a hint.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-24">
+      {"inverse"}
+    </Text>
+    <span className="bg-primary px-2">
+      <Text render={<span />} tone="inverse">
+        {"Text on a solid primary fill."}
+      </Text>
+    </span>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-24">
+      {"success"}
+    </Text>
+    <Text tone="success">The change saved.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-24">
+      {"warning"}
+    </Text>
+    <Text tone="warning">The DNS record has not propagated yet.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-24">
+      {"destructive"}
+    </Text>
+    <Text tone="destructive">This cannot be undone.</Text>
+  </div>
+  <div className="flex items-baseline gap-4">
+    <Text variant="label" className="w-24">
+      {"info"}
+    </Text>
+    <Text tone="info">The domain has no mail accounts yet.</Text>
+  </div>
+</div>
+
+## Headings
+
+Headings are sentence case. A heading takes a `level` from 1 to 6, so the outline of the page stays in order. Section headings are the uppercase `kicker`, and the rest of the text is sentence case.

@@ -1,0 +1,56 @@
+import { Demo } from "../../../design/demo";
+import { ProgressValues } from "../../../demos/progress-bar/values";
+import progressValuesSource from "../../../demos/progress-bar/values.tsx?raw";
+import { ProgressSegments } from "../../../demos/progress-bar/segments";
+import progressSegmentsSource from "../../../demos/progress-bar/segments.tsx?raw";
+import { ProgressParts } from "../../../demos/progress-bar/parts";
+import progressPartsSource from "../../../demos/progress-bar/parts.tsx?raw";
+import { ProgressIndeterminate } from "../../../demos/progress-bar/indeterminate";
+import progressIndeterminateSource from "../../../demos/progress-bar/indeterminate.tsx?raw";
+
+# Progress bar
+
+How far a task has got, or how full something is, as a bar of dither cells. It is the only progress bar in Haku. It has one fixed height and no `size` prop, and it is subtle and monochrome first. It is derived from dithercn (MIT); see `packages/ui/THIRD_PARTY_NOTICES.md`.
+
+## Value
+
+Bars in the foreground and in state colours, with their value written out.
+
+<Demo label="Values, in semantic colours" source={progressValuesSource}>
+  <ProgressValues />
+</Demo>
+
+## Segments
+
+One cell for each of a fixed number of steps.
+
+<Demo label="Segmented" source={progressSegmentsSource}>
+  <ProgressSegments />
+</Demo>
+
+## Parts
+
+Several parts of one total, stacked left to right with a legend.
+
+<Demo label="Stacked parts" source={progressPartsSource}>
+  <ProgressParts />
+</Demo>
+
+## Indeterminate
+
+The same dithered sweep as `Skeleton` runs across the track when no value is known yet.
+
+<Demo label="No value yet" source={progressIndeterminateSource}>
+  <ProgressIndeterminate />
+</Demo>
+
+## When to use
+
+- For storage, setup steps and any task with a known total.
+- For a bar with several parts, stacked left to right, with a legend under it.
+- Coloured with the semantic tokens, such as `var(--success)`.
+
+## When not to use
+
+- Not for a wait with no known length in a list row. Use `Spinner`.
+- Not as a second bar built from other parts. Use this one.

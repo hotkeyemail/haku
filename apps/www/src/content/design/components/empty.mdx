@@ -1,0 +1,28 @@
+import { Demo } from "../../../design/demo";
+import { EmptyVariants } from "../../../demos/empty/variants";
+import emptyVariantsSource from "../../../demos/empty/variants.tsx?raw";
+
+# Empty
+
+Fill a list or page that has nothing in it yet, and say what to do next. `EmptyArt` draws ASCII art for the four causes of an empty view.
+
+## Variants
+
+No mail yet, no search results, a failed load and a first domain, each with its way forward.
+
+<Demo label="Mail, search, error and setup" source={emptyVariantsSource}>
+  <EmptyVariants />
+</Demo>
+
+## When to use
+
+- For a list with no rows yet, with the action that fills it.
+- For a search with no results, with a way to clear the search.
+- For a view that could not load, with a way to try again.
+- For a set-up step that has not started, such as adding the first domain.
+- Pick the art by cause: `mail`, `search`, `error` or `domains`.
+
+## When not to use
+
+- Not for a list that is still loading. Show a `Skeleton` until the answer comes.
+- Not for a mistake in a form. Use `FieldError` beside the field.

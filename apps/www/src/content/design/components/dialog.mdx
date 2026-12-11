@@ -1,0 +1,25 @@
+import { Demo } from "../../../design/demo";
+import { DialogConfirm } from "../../../demos/dialog/confirm";
+import dialogConfirmSource from "../../../demos/dialog/confirm.tsx?raw";
+
+# Dialog
+
+Ask for a decision or a short form without leaving the page.
+
+## Confirmation
+
+A button opens a short question with its two answers in the footer.
+
+<Demo label="Confirmation" source={dialogConfirmSource}>
+  <DialogConfirm />
+</Demo>
+
+## When to use
+
+- For a decision the user makes without leaving the page.
+- For a short form, with its fields and its actions in the footer.
+
+## When not to use
+
+- Not for a destructive or irreversible action. Use `AlertDialog`, which cannot be dismissed by clicking outside.
+- Not for a long form or a page of content. Give it a page.
