@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "02e0ec60-5e3b-4b21-a284-e884ea23e2ee",
+  "id": "4ab257ac-9280-44ca-bb40-4f26dc7ef07c",
   "prevIds": [
     "d5199bbc-0827-44a5-a2e0-1f0640f57254"
   ],
@@ -281,6 +281,26 @@
         "index",
         "public",
         "jobs",
+        "jobs_claim_expiry"
+      ],
+      "writes": [
+        "s|idx|public.jobs_claim_expiry",
+        "n|idx|public.jobs_claim_expiry",
+        "e|idx|public.jobs_claim_expiry",
+        "n|rel|public.jobs_claim_expiry"
+      ],
+      "reads": [
+        "n|tbl|public.jobs",
+        "n|sch|public",
+        "n|col|public.jobs.claim_expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "jobs",
         "jobs_submission_id"
       ],
       "writes": [
@@ -301,6 +321,67 @@
         "index",
         "public",
         "jobs",
+        "jobs_diagnostics_prune"
+      ],
+      "writes": [
+        "s|idx|public.jobs_diagnostics_prune",
+        "n|idx|public.jobs_diagnostics_prune",
+        "e|idx|public.jobs_diagnostics_prune",
+        "n|rel|public.jobs_diagnostics_prune"
+      ],
+      "reads": [
+        "n|tbl|public.jobs",
+        "n|sch|public",
+        "n|col|public.jobs.completed_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "jobs",
+        "jobs_sending_active"
+      ],
+      "writes": [
+        "s|idx|public.jobs_sending_active",
+        "n|idx|public.jobs_sending_active",
+        "e|idx|public.jobs_sending_active",
+        "n|rel|public.jobs_sending_active"
+      ],
+      "reads": [
+        "n|tbl|public.jobs",
+        "n|sch|public",
+        "n|col|public.jobs.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "jobs",
+        "jobs_sending_completed"
+      ],
+      "writes": [
+        "s|idx|public.jobs_sending_completed",
+        "n|idx|public.jobs_sending_completed",
+        "e|idx|public.jobs_sending_completed",
+        "n|rel|public.jobs_sending_completed"
+      ],
+      "reads": [
+        "n|tbl|public.jobs",
+        "n|sch|public",
+        "n|col|public.jobs.completed_at",
+        "n|col|public.jobs.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "jobs",
         "jobs_test_id"
       ],
       "writes": [
@@ -313,6 +394,45 @@
         "n|tbl|public.jobs",
         "n|sch|public",
         "n|col|public.jobs.test_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "jobs",
+        "jobs_pending_compute_updates"
+      ],
+      "writes": [
+        "s|idx|public.jobs_pending_compute_updates",
+        "n|idx|public.jobs_pending_compute_updates",
+        "e|idx|public.jobs_pending_compute_updates",
+        "n|rel|public.jobs_pending_compute_updates"
+      ],
+      "reads": [
+        "n|tbl|public.jobs",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "jobs",
+        "jobs_test_objects_to_release"
+      ],
+      "writes": [
+        "s|idx|public.jobs_test_objects_to_release",
+        "n|idx|public.jobs_test_objects_to_release",
+        "e|idx|public.jobs_test_objects_to_release",
+        "n|rel|public.jobs_test_objects_to_release"
+      ],
+      "reads": [
+        "n|tbl|public.jobs",
+        "n|sch|public",
+        "n|col|public.jobs.completed_at"
       ]
     },
     {
@@ -494,6 +614,24 @@
         "n|col|public.test_send_results.instance_id",
         "n|col|public.instances.id",
         "e|uniqueness|public.instances.id"
+      ]
+    },
+    {
+      "statementType": "create_view",
+      "statementTarget": [
+        "view",
+        "public",
+        "sending_readiness"
+      ],
+      "writes": [
+        "s|view|public.sending_readiness",
+        "n|view|public.sending_readiness",
+        "e|view|public.sending_readiness",
+        "n|rel|public.sending_readiness",
+        "n|type|public.sending_readiness"
+      ],
+      "reads": [
+        "n|sch|public"
       ]
     }
   ],
@@ -855,6 +993,22 @@
         "schema": "public",
         "table": "jobs",
         "name": "requires_8bit_mime",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
+        "name": "haku_dkim_signed",
         "type": "boolean",
         "typeSchema": null,
         "notNull": true,
@@ -1526,6 +1680,22 @@
       "row": {
         "schema": "public",
         "table": "test_send_results",
+        "name": "failure_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_send_results",
         "name": "smtp_code",
         "type": "integer",
         "typeSchema": null,
@@ -1760,6 +1930,29 @@
       "row": {
         "schema": "public",
         "table": "jobs",
+        "name": "jobs_claim_expiry",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "claim_expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"claim_expires_at\" IS NOT NULL AND \"completed_at\" IS NULL",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
         "name": "jobs_submission_id",
         "nameExplicit": true,
         "columns": [
@@ -1783,6 +1976,82 @@
       "row": {
         "schema": "public",
         "table": "jobs",
+        "name": "jobs_diagnostics_prune",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "completed_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"submission_id\" IS NOT NULL AND \"completed_at\" IS NOT NULL AND \"pending_compute_updates\" = '[]'::jsonb",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
+        "name": "jobs_sending_active",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": false,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"submission_id\" IS NOT NULL AND \"completed_at\" IS NULL",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
+        "name": "jobs_sending_completed",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "completed_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": false,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"submission_id\" IS NOT NULL AND \"completed_at\" IS NOT NULL",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
         "name": "jobs_test_id",
         "nameExplicit": true,
         "columns": [
@@ -1796,6 +2065,52 @@
         ],
         "isUnique": true,
         "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
+        "name": "jobs_pending_compute_updates",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "((\"pending_compute_updates\" -> 0 ->> 'retry_at')::bigint)",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"pending_compute_updates\" <> '[]'::jsonb",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
+        "name": "jobs_test_objects_to_release",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "completed_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"test_id\" IS NOT NULL AND \"completed_at\" IS NOT NULL AND \"message_object\" IS NOT NULL",
         "with": "",
         "method": "btree",
         "entityType": "indexes"
@@ -2105,6 +2420,20 @@
         "cacheSize": 1,
         "cycle": false,
         "entityType": "sequences"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "sending_readiness",
+        "definition": "select \"domain\", \"instance_id\", \"connection_name\", \"activation_generation\", \"verified_at\", CASE\n        WHEN \"verified_generation\" IS DISTINCT FROM \"activation_generation\"\n          OR \"verified_status\" IS NULL THEN 'not_verified'\n        ELSE \"verified_status\"::text\n      END as \"readiness\" from \"sending_activations\"",
+        "with": null,
+        "withNoData": null,
+        "using": null,
+        "tablespace": null,
+        "materialized": false,
+        "entityType": "views"
       }
     }
   ]

@@ -1200,9 +1200,13 @@ impl Fixture {
             .execute(&scoped)
             .await?;
         }
-        sqlx::raw_sql(include_str!(
-            "../../../../apps/api/drizzle/20261210043546_activation-readiness/migration.sql"
-        ))
+        let definition: String =
+            sqlx::query_scalar("SELECT pg_get_viewdef('public.sending_readiness'::regclass)")
+                .fetch_one(&registry)
+                .await?;
+        sqlx::query(AssertSqlSafe(format!(
+            "CREATE VIEW sending_readiness AS {definition}"
+        )))
         .execute(&scoped)
         .await?;
         sqlx::query("CREATE VIEW domain_routes AS SELECT name AS domain, instance_id FROM domains")

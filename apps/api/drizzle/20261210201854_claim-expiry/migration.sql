@@ -1,1 +1,0 @@
-CREATE INDEX "jobs_claim_expiry" ON "jobs" ("claim_expires_at") WHERE "claim_expires_at" IS NOT NULL AND "completed_at" IS NULL;

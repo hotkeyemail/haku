@@ -1,1 +1,0 @@
-ALTER TABLE "jobs" ADD COLUMN "haku_dkim_signed" boolean DEFAULT false NOT NULL;
