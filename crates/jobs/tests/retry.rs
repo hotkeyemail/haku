@@ -712,11 +712,12 @@ impl Fixture {
     async fn queue_submission_again(&self) -> Result<()> {
         let submitted = self.submitted.duration_since(SystemTime::UNIX_EPOCH)?;
         sqlx::query(
-            "UPDATE jobs SET created_at = to_timestamp($2), due_at = to_timestamp($2),
-                 expires_at = to_timestamp($2) + interval '5 days' WHERE job_id = $1",
+            "UPDATE jobs SET created_at = t.submitted, due_at = t.submitted, expires_at = t.submitted + interval '5 days'
+             FROM (SELECT 'epoch'::timestamptz + $2::bigint * interval '1 microsecond') AS t (submitted)
+             WHERE job_id = $1",
         )
         .bind(self.job)
-        .bind(submitted.as_secs_f64())
+        .bind(micros(submitted)?)
         .execute(&self.registry)
         .await?;
         Ok(())
@@ -733,15 +734,15 @@ impl Fixture {
             "INSERT INTO jobs (job_id, instance_id, domain, mail_account_id, submission_id,
                                outbox_version, message_object, message_size, envelope_sender,
                                recipients, created_at, due_at, expires_at)
-             VALUES ($1, $2, 'retry.example.test', 'synthetic', $1::uuid::text, 1, 'object', 12,
-                     'from@retry.example.test', jsonb_build_object('addresses', $3::jsonb),
-                     to_timestamp($4), to_timestamp($4),
-                     to_timestamp($4) + interval '5 days')",
+             SELECT $1, $2, 'retry.example.test', 'synthetic', $1::uuid::text, 1, 'object', 12,
+                    'from@retry.example.test', jsonb_build_object('addresses', $3::jsonb),
+                    t.submitted, t.submitted, t.submitted + interval '5 days'
+             FROM (SELECT 'epoch'::timestamptz + $4::bigint * interval '1 microsecond') AS t (submitted)",
         )
         .bind(self.job)
         .bind(instance)
         .bind(Json(recipients))
-        .bind(submitted.as_secs_f64())
+        .bind(micros(submitted)?)
         .execute(&self.registry)
         .await?;
         Ok(())
@@ -808,4 +809,10 @@ impl Fixture {
         .await?;
         Ok(())
     }
+}
+
+/// Microseconds since the Unix epoch, truncated as `DeliveryQueue::at` truncates its clock, so a
+/// Job stored at `submitted` is due when claimed at `submitted`.
+fn micros(since_epoch: Duration) -> Result<i64> {
+    Ok(i64::try_from(since_epoch.as_micros())?)
 }
