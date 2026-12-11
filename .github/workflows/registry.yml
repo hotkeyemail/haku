@@ -41,9 +41,9 @@ jobs:
       - name: Provision through Compute, receive through Edge and read over JMAP
         run: |
           bun run --filter @haku/api db:migrate
-          psql "$HAKU_REGISTRY_URL" -v ON_ERROR_STOP=1 \
-            -c 'CREATE ROLE compute_reader LOGIN' \
-            -c 'GRANT SELECT ON domain_routes TO compute_reader'
+          psql "$HAKU_REGISTRY_URL" --no-psqlrc --set=ON_ERROR_STOP=1 \
+            --set=compute_password=ci --set=worker_password=ci \
+            --file=deploy/docker/registry-roles.sql
 
           export HAKU_COMPUTE_BIND=127.0.0.1:8081
           export HAKU_COMPUTE_URL=http://127.0.0.1:8081
@@ -174,7 +174,8 @@ jobs:
 
           session = json.loads(call(origin + "/.well-known/jmap"))
           account = session["primaryAccounts"]["urn:ietf:params:jmap:mail"]
-          assert sorted(session["capabilities"]) == ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"]
+          assert sorted(session["capabilities"]) == [
+              "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"]
           request = {
               "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
               "methodCalls": [
