@@ -269,7 +269,7 @@ NOTICES=(bad@retry.test:confirmed_failed gone@retry.test:unconfirmed)
 # While Compute is down, Worker keeps to the retry schedule and holds the Mail Account update. The
 # sender gets the notice when Compute returns.
 check_compute_outage() {
-  local job_id pending=
+  local job_id pending= logged=
   cat > "$HAKU_SMTP_FIXTURES/starttls.json" <<'EOF_SCRIPT'
 {
   "recipient_sequences": {
@@ -286,8 +286,14 @@ EOF_SCRIPT
   wait_for_outcomes "$job_id" '["confirmed_failed"]' || return 1
   [[ "$(registry_query "SELECT pending_compute_updates <> '[]' FROM jobs
     WHERE job_id = '$job_id'")" == t ]] || return 1
-  docker compose logs --no-color worker | grep -F '"event":"job.compute_update_failed"' |
-    grep -F "$job_id" >/dev/null || return 1
+  # An update sent just as Compute went down waits out the Worker's 30 second update timeout
+  # before it is logged, so the failure can appear after the Job has ended.
+  for _ in {1..45}; do
+    docker compose logs --no-color worker | grep -F '"event":"job.compute_update_failed"' |
+      grep -F "$job_id" >/dev/null && logged=1 && break
+    sleep 1
+  done
+  [[ -n "$logged" ]] || return 1
   docker compose start compute || return 1
   for _ in {1..60}; do
     pending=$(registry_query "SELECT pending_compute_updates <> '[]' FROM jobs
