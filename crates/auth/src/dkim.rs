@@ -587,8 +587,7 @@ impl HickoryTxtResolver {
     ///
     /// Returns an error if the system configuration cannot be read or the resolver cannot be built.
     pub fn from_system() -> Result<Self, ResolverConfigError> {
-        let (config, options) =
-            read_system_conf().map_err(|cause| ResolverConfigError(cause.into()))?;
+        let (config, options) = read_system_conf().map_err(ResolverConfigError)?;
         Self::build(config, options)
     }
 
