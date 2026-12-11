@@ -183,7 +183,7 @@ const refused = Effect.fn("refused")(function* (
   }
   if (response.status === 412) {
     return yield* new TestSendFailed({
-      message: "The Domain owner or external SMTP connection changed before queueing",
+      message: "The Domain owner or Sending Connection changed before queueing",
     });
   }
   return yield* new TestSendFailed({

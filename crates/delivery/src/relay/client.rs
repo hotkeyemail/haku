@@ -171,6 +171,7 @@ impl RelayAttempt {
             .all(|id| valid_id(id))
             || credential.is_empty()
             || !credential.bytes().all(|byte| byte.is_ascii_graphic())
+            || self.destination.is_empty()
             || !self
                 .destination
                 .bytes()
