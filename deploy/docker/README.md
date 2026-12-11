@@ -89,6 +89,11 @@ after submission. Set `HAKU_RETRY_FIRST_DELAY_SECONDS`,
 do not start with a value outside it. [Retries and recipient outcomes](../../docs/architecture.md#retries-and-recipient-outcomes)
 describes the rules.
 
+Worker keeps completed Job diagnostics for at least 7 days after completion and
+until Compute acknowledges every update. Set `HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS`
+to a whole number from 1 to 365 to change the retention period. The Job ID
+tombstone remains for Outbox deduplication.
+
 When Worker stops trying a recipient without a confirmed acceptance, the sender finds a
 failure notice in their INBOX. Compute applies it, so while Compute is down delivery
 continues and notices arrive once it returns.

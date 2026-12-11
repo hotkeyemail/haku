@@ -18,8 +18,9 @@ GRANT SELECT (job_id, test_id, instance_id, message_object, completed_at),
       UPDATE (message_object, message_size) ON jobs TO compute_reader;
 
 GRANT SELECT, UPDATE ON jobs, test_send_results TO worker;
+GRANT DELETE ON jobs TO worker;
 GRANT SELECT, INSERT, UPDATE ON sending_activations TO worker;
 
 GRANT SELECT (job_id) ON completed_jobs TO compute_reader;
-GRANT INSERT ON completed_jobs TO worker;
+GRANT SELECT (job_id), INSERT ON completed_jobs TO worker;
 GRANT SELECT ON domain_routes TO worker;

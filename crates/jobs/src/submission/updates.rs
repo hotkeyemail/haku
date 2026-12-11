@@ -18,6 +18,31 @@ const UPDATE_RETRY_DELAY: Duration = Duration::from_secs(5);
 const UPDATE_BATCH: i64 = 32;
 
 impl DeliveryQueue<'_> {
+    /// Removes old acknowledged Submission diagnostics while retaining their deduplication tombstones.
+    ///
+    /// # Errors
+    ///
+    /// Returns a PostgreSQL error when the diagnostics cannot be removed.
+    pub async fn prune_diagnostics(&self, retention: Duration) -> Result<u64, JobRegistryError> {
+        let result = sqlx::query(concat!(
+            "DELETE FROM jobs WHERE job_id IN (
+                 SELECT job_id FROM jobs WHERE submission_id IS NOT NULL
+                   AND completed_at IS NOT NULL AND pending_compute_updates = '[]'::jsonb
+                   AND EXISTS (SELECT 1 FROM completed_jobs WHERE completed_jobs.job_id = jobs.job_id)
+                   AND completed_at <= ",
+            now_sql!("$1"),
+            " - make_interval(secs => $2)
+                 ORDER BY completed_at LIMIT $3 FOR UPDATE SKIP LOCKED
+             )"
+        ))
+        .bind(self.now)
+        .bind(retention.as_secs_f64())
+        .bind(UPDATE_BATCH)
+        .execute(self.registry)
+        .await?;
+        Ok(result.rows_affected())
+    }
+
     /// Reads the updates due to be sent to Compute, longest waiting first.
     ///
     /// # Errors

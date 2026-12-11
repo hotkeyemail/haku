@@ -26,6 +26,10 @@ use uuid::Uuid;
 /// A service secret is 32 random bytes written as hex, like Compute's and Edge's.
 const SERVICE_SECRET_HEX_LENGTH: usize = 64;
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
+/// Default retention for acknowledged Job diagnostics, in days.
+const DEFAULT_DIAGNOSTIC_RETENTION_DAYS: u32 = 7;
+/// Largest configurable retention, bounded to avoid unbounded registry growth.
+const MAX_DIAGNOSTIC_RETENTION_DAYS: u32 = 365;
 
 pub(crate) struct Config {
     pub(crate) registry: PgConnectOptions,
@@ -33,6 +37,7 @@ pub(crate) struct Config {
     pub(crate) relay: Option<RelayClient>,
     pub(crate) instance_claim_limit: NonZeroU32,
     pub(crate) retry: RetryPolicy,
+    pub(crate) diagnostic_retention: Duration,
     pub(crate) compute_url: reqwest::Url,
     pub(crate) compute_secret: SecretString,
     pub(crate) message_directory: PathBuf,
@@ -79,6 +84,16 @@ impl Config {
             .map_or(Ok(DEFAULT_INSTANCE_CLAIM_LIMIT), |limit| limit.parse())
             .context("HAKU_WORKER_INSTANCE_CLAIM_LIMIT must be a positive integer")?;
         let retry = retry_policy(optional_setting)?;
+        let retention = optional_setting("HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS")?
+            .map_or(Ok(DEFAULT_DIAGNOSTIC_RETENTION_DAYS), |value| {
+                value.parse::<u32>()
+            })
+            .context("HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS must be a whole number from 1 to 365")?;
+        ensure!(
+            (1..=MAX_DIAGNOSTIC_RETENTION_DAYS).contains(&retention),
+            "HAKU_JOB_DIAGNOSTIC_RETENTION_DAYS must be a whole number from 1 to 365"
+        );
+        let diagnostic_retention = Duration::from_secs(u64::from(retention) * SECONDS_PER_DAY);
         let relay = relay_client()?;
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
@@ -91,6 +106,7 @@ impl Config {
                 relay,
                 instance_claim_limit,
                 retry,
+                diagnostic_retention,
                 compute_url,
                 compute_secret,
                 message_directory,

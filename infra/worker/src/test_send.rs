@@ -152,6 +152,12 @@ impl Worker {
         let queue = self.delivery_queue();
         submission::recover(&queue).await;
         submission::expire(&queue).await;
+        if let Err(error) = queue
+            .prune_diagnostics(self.config.diagnostic_retention)
+            .await
+        {
+            report_registry_error("job.diagnostic_prune_failed", &error);
+        }
         while attempts.len() < CONCURRENT_ATTEMPTS {
             let claiming_at = Instant::now();
             let claim = match queue.claim().await {

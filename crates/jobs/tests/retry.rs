@@ -24,6 +24,38 @@ const DAY: Duration = Duration::from_hours(24);
 const SLACK: Duration = Duration::from_secs(1);
 
 #[tokio::test]
+async fn diagnostics_wait_for_acknowledgement_before_retention_removes_them() -> Result<()> {
+    let Some(fixture) = Fixture::new(&["one@example.net"]).await? else {
+        return Ok(());
+    };
+    let start = fixture.submitted;
+    let claim = fixture.claim(start).await?;
+    fixture
+        .queue(start)
+        .checkpoint(
+            &claim,
+            &AttemptOutcome::Recipients(vec![RecipientOutcome::Permanent(refused(550))]),
+        )
+        .await?;
+    let pending = fixture.queue(start).due_updates().await?;
+    let later = start + 8 * DAY;
+    assert_eq!(fixture.queue(later).prune_diagnostics(7 * DAY).await?, 0);
+    fixture
+        .queue(later)
+        .acknowledge_update(pending.first().ok_or("missing update")?)
+        .await?;
+    assert_eq!(fixture.queue(later).prune_diagnostics(7 * DAY).await?, 1);
+    let tombstone: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM completed_jobs WHERE job_id = $1)")
+            .bind(fixture.job)
+            .fetch_one(&fixture.registry)
+            .await?;
+    assert!(tombstone);
+    assert_eq!(fixture.queue(later).prune_diagnostics(7 * DAY).await?, 0);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn a_status_update_is_pending_until_acknowledged_and_names_envelope_positions() -> Result<()>
 {
     let Some(fixture) = Fixture::new(&["first@example.net", "second@example.net"]).await? else {
