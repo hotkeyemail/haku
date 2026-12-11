@@ -155,11 +155,6 @@ const selectCandidate = Effect.fn("selectCandidate")(function* (
   if (!row.settings) {
     return yield* new TestSendFailed({ message: `Unknown Sending Connection ${row.candidate}` });
   }
-  if (row.settings.kind === "haku_relay") {
-    return yield* new TestSendFailed({
-      message: "Test Send currently supports external SMTP connections",
-    });
-  }
   if (row.stale) {
     yield* Effect.logWarning("Sending Connection catalog is stale");
   }
