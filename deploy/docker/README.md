@@ -57,8 +57,8 @@ the Worker image and the Bun image that runs the migrations and seed.
 
 ## DKIM selectors
 
-A domain signs its own mail with Haku-managed DKIM only when an Administrator
-opts in. Setting `HAKU_DKIM_KEY_ENCRYPTION_KEY` in `.env` enables it: generate
+The Relay requires Haku-managed DKIM. An Administrator can also opt into it
+for external SMTP. Setting `HAKU_DKIM_KEY_ENCRYPTION_KEY` in `.env` enables it: generate
 the key once with `openssl rand -hex 32` and keep it, because the stored
 private keys cannot be opened without it. Compute starts without the key, and
 refuses DKIM changes until it is set.
@@ -106,10 +106,11 @@ the retry waits like any other and the recipient may get a second copy.
 ## Test
 
 [`test.sh`](test.sh) starts the setup with fresh secrets under its own project
-name. It activates external SMTP over implicit TLS and STARTTLS against a
-local scripted receiver, and submits mail whose retries follow a partial
-rejection, a temporary failure and a lost final reply, and reads `deliveryStatus`
-over JMAP. It also sends a message through Edge, waits for
+name. It activates external SMTP over implicit TLS and STARTTLS and the Relay
+against a local scripted receiver. It compares the Relay's signed capture with
+the prepared Message Object, exercises admission limits and claim loss during
+upload, and checks delivery and retries after partial acceptance, temporary
+failure and a lost final reply. It also reads `deliveryStatus` over JMAP. It also sends a message through Edge, waits for
 an IMAP IDLE update and reads the message over IMAP. The script removes its
 containers and volumes afterwards. It needs Docker, OpenSSL and Python 3.
 
@@ -232,11 +233,12 @@ Compute allows 500 envelope recipients per Mail Account and 5,000 across an Inst
 
 ## Opt-in direct-to-MX Relay
 
-Enable the Relay on a host that can reach destination MX servers on TCP port 25
-and has reverse DNS for its sending IP. Set `HAKU_RELAY_SECRET` to a separate
-32-byte random credential in hexadecimal (`openssl rand -hex 32`). Set
-`HAKU_RELAY_HOSTNAME` to the host name the Relay should send in SMTP EHLO.
-Compose defaults it to `HAKU_EDGE_HOSTNAME`.
+Enable the Relay on a host that can reach destination MX servers on outbound
+TCP port 25. Set the sending IP's reverse DNS (PTR) to a hostname whose A or
+AAAA record resolves back to that IP. Use that hostname as
+`HAKU_RELAY_HOSTNAME` for SMTP EHLO. Compose defaults it to
+`HAKU_EDGE_HOSTNAME`. Set `HAKU_RELAY_SECRET` to a dedicated credential
+generated with `openssl rand -hex 32`. Compose gives it to Worker and Relay.
 
 ```sh
 docker compose --profile relay up -d
@@ -245,10 +247,22 @@ docker compose --profile relay up -d
 The Relay listens at `http://relay:8082` on a dedicated Compose network shared
 with Worker. Its HTTP port is private. The Relay runs without storage mounts or
 database credentials. The default Compose deployment starts without Relay
-settings. Declare a `haku_relay` Sending Connection and activate the Domain
-through a passing Test Send before routing outbound mail to the Relay.
-Worker integration and the Test Send command are tracked in the
-[sending milestone](https://github.com/hotkeyemail/haku/milestone/3).
+settings. Outside Compose, give Worker the private listener's host and port in
+`HAKU_RELAY_ADDRESS`, along with the same credential as Relay.
+
+Add a named entry such as `"direct": {"kind": "haku_relay"}` to
+`connections.json` and restart Worker. Configure the key-encryption key and
+publish and verify an active [DKIM selector](#dkim-selectors) for the Domain.
+Run a Test Send to activate the connection.
+
+```sh
+docker compose run --rm --no-deps seed bun src/sending.ts test \
+  --domain example.test --from seed-mail@example.test --to recipient@example.net \
+  --connection direct
+```
+
+A passing test switches the Domain's outbound delivery to the Relay. Compute
+signs the Test Send and subsequent Submissions with the verified selector.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -260,10 +274,12 @@ Worker integration and the Test Send command are tracked in the
 | `HAKU_RELAY_STATIC_ROUTES` | empty | Comma-separated routes such as `example.test=receiver:2525,other.test=[2001:db8::5]:25`. |
 | `HAKU_MAX_MESSAGE_SIZE` | 25 MiB | Shared submission size limit in bytes. Relay also allows 8 KiB for added headers. |
 
-Static routes permit the configured destination to use a private receiver.
-Relay reports these routes at startup. An authenticated `GET /status` on the
-private network reports the concurrency limits, address-family setting and
-configured routes. Restart the Relay to apply settings changes. A standalone
+A static route uses the configured host and port for its destination domain,
+bypassing MX lookup and the public-address check. Relay reports active routes
+at startup and in `GET /status` alongside the concurrency limits and address
+families. Call `http://relay:8082/status` from the private network with
+`Authorization: Bearer <HAKU_RELAY_SECRET>`. Restart the Relay to apply settings
+changes. A standalone
 Relay defaults to `127.0.0.1:8082` and accepts a different bind address through
 `HAKU_RELAY_BIND`.
 

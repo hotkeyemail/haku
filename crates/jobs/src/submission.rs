@@ -2,6 +2,8 @@
 
 use std::{fmt, num::NonZeroU32, time::SystemTime};
 
+use haku_core::email_address::EmailAddress;
+use haku_delivery::relay::MAX_RECIPIENTS;
 use sqlx::{PgPool, Postgres, Row, Transaction, types::Json};
 use uuid::Uuid;
 
@@ -49,6 +51,7 @@ pub async fn lock_publication(
 }
 
 /// A claimed Submission and the envelope and object reference needed to send it.
+#[derive(Clone)]
 pub struct DeliveryClaim {
     /// Stable Job ID, also used as the Submission ID.
     pub job_id: Uuid,
@@ -64,6 +67,8 @@ pub struct DeliveryClaim {
     pub message_size: i64,
     /// Whether the prepared body requires 8BITMIME.
     pub requires_8bit_mime: bool,
+    /// Whether Compute signed the exact bytes with Haku-managed DKIM.
+    pub haku_dkim_signed: bool,
     /// Authenticated envelope sender.
     pub envelope_sender: String,
     /// Recipients without a final outcome, in envelope order.
@@ -74,6 +79,7 @@ pub struct DeliveryClaim {
     state: DeliveryState,
     /// The envelope position of each entry in `recipients`.
     positions: Vec<usize>,
+    relay_batch: bool,
 }
 
 impl DeliveryClaim {
@@ -81,6 +87,32 @@ impl DeliveryClaim {
     #[must_use]
     pub fn attempt_id(&self) -> Uuid {
         self.attempt_id
+    }
+
+    /// Selects the first due destination's Relay batch in envelope order.
+    ///
+    /// The batch keeps the original envelope positions for handoff and checkpointing.
+    /// Returns `None` if there is no valid address to start the batch.
+    #[must_use]
+    pub fn relay_batch(&self) -> Option<(Self, String)> {
+        let first = self.recipients.first()?.parse::<EmailAddress>().ok()?;
+        let domain = first.domain();
+        let mut batch = self.clone();
+        (batch.positions, batch.recipients) = self
+            .positions
+            .iter()
+            .copied()
+            .zip(&self.recipients)
+            .filter(|(_, address)| {
+                address
+                    .rsplit_once('@')
+                    .is_some_and(|(_, destination)| destination.eq_ignore_ascii_case(domain))
+            })
+            .take(MAX_RECIPIENTS)
+            .map(|(position, address)| (position, address.clone()))
+            .unzip();
+        batch.relay_batch = true;
+        Some((batch, domain.to_owned()))
     }
 
     /// Where an outcome leaves each claimed recipient, in the order of `recipients`.
@@ -211,11 +243,12 @@ impl<'a> DeliveryQueue<'a> {
                AND (SELECT count(*) FROM jobs AS live WHERE live.instance_id = $4
                      AND live.completed_at IS NULL AND live.claim_expires_at > clock_timestamp()) < $5
              RETURNING domain, claim_generation, message_object, message_size, requires_8bit_mime,
-                       envelope_sender, recipients,
+                       haku_dkim_signed, envelope_sender, recipients,
                        GREATEST(0, (extract(epoch FROM coalesce(
                            'epoch'::timestamptz + $6::bigint * interval '1 microsecond',
                            clock_timestamp()) - created_at) * 1000)::bigint) AS queue_age_ms,
-                       gen_random_uuid() AS attempt_id"
+                       gen_random_uuid() AS attempt_id,
+                       (extract(epoch FROM ", now_sql!("$6"), ") * 1000000)::bigint AS claimed_at"
         ))
         .bind(job_id)
         .bind(self.worker)
@@ -227,7 +260,7 @@ impl<'a> DeliveryQueue<'a> {
         .try_map(|row: sqlx::postgres::PgRow| {
             let Json(mut state) = row.try_get::<Json<DeliveryState>, _>("recipients")?;
             state.progress.resize(state.addresses.len(), None);
-            let positions = state.eligible();
+            let positions = state.due(row.try_get("claimed_at")?);
             Ok(DeliveryClaim {
                 job_id,
                 instance_id,
@@ -236,6 +269,7 @@ impl<'a> DeliveryQueue<'a> {
                 message_object: row.try_get("message_object")?,
                 message_size: row.try_get("message_size")?,
                 requires_8bit_mime: row.try_get("requires_8bit_mime")?,
+                haku_dkim_signed: row.try_get("haku_dkim_signed")?,
                 envelope_sender: row.try_get("envelope_sender")?,
                 recipients: positions
                     .iter()
@@ -245,6 +279,7 @@ impl<'a> DeliveryQueue<'a> {
                 attempt_id: row.try_get("attempt_id")?,
                 state,
                 positions,
+                relay_batch: false,
             })
         })
         .fetch_optional(&mut **tx)
@@ -311,7 +346,7 @@ impl<'a> DeliveryQueue<'a> {
         .await?)
     }
 
-    /// Records the accepted RCPT subset before Worker may release the DATA terminator.
+    /// Records the accepted RCPT subset or entire Relay batch before Worker may release handoff.
     ///
     /// `accepted` indexes the claim's recipients. The record names envelope positions.
     ///
@@ -323,6 +358,9 @@ impl<'a> DeliveryQueue<'a> {
         claim: &DeliveryClaim,
         accepted: &[usize],
     ) -> Result<HandoffRecord, JobRegistryError> {
+        if claim.relay_batch && !accepted.iter().copied().eq(0..claim.positions.len()) {
+            return Ok(HandoffRecord::Denied);
+        }
         let Some(positions) = accepted
             .iter()
             .map(|&index| claim.positions.get(index).copied())
@@ -350,13 +388,14 @@ impl<'a> DeliveryQueue<'a> {
         }
         let recorded = sqlx::query(
             "UPDATE jobs SET possible_handoff = jsonb_build_object(
-                 'attempt_id', $2::uuid, 'recipients', $3::jsonb)
+                 'attempt_id', $2::uuid, 'recipients', $3::jsonb, 'relay_batch', $4::bool)
              WHERE job_id = $1 AND claim_expires_at > clock_timestamp()
                AND possible_handoff IS NULL",
         )
         .bind(claim.job_id)
         .bind(claim.attempt_id)
         .bind(Json(positions))
+        .bind(claim.relay_batch)
         .execute(&mut *tx)
         .await?
         .rows_affected()

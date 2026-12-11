@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "fcf982bf-a52d-4542-a050-a92d3243b130",
+  "prevIds": [
+    "32280c41-e2ad-4585-a945-8a36fa15d95a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "jobs",
+        "haku_dkim_signed"
+      ],
+      "writes": [
+        "s|col|public.jobs.haku_dkim_signed",
+        "n|col|public.jobs.haku_dkim_signed",
+        "e|col|public.jobs.haku_dkim_signed"
+      ],
+      "reads": [
+        "n|tbl|public.jobs",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jobs",
+        "name": "haku_dkim_signed",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

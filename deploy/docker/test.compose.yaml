@@ -30,15 +30,17 @@ services:
     environment:
       HAKU_DKIM_DNS_SERVER: ${HAKU_TEST_DNS_ADDRESS:-172.31.53.53}:53
 
-  # Neither SMTP port is published on the host.
+  # The scripted SMTP ports stay on the Compose networks.
   smtp-receiver:
     image: python:3.14-alpine
     command: ["python", "/smtp-receiver.py"]
     networks:
       default:
         aliases: [wrong-smtp-name]
+      relay: {}
     volumes:
       - ./deploy/docker/smtp-receiver.py:/smtp-receiver.py:ro
+      - ./deploy/docker/test-relay-limits.py:/test-relay-limits.py:ro
       - ${HAKU_SMTP_FIXTURES:?set HAKU_SMTP_FIXTURES}:/fixtures
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 2465)).close(); socket.create_connection(('127.0.0.1', 2587)).close()"]

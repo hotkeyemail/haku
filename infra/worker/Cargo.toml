@@ -19,6 +19,7 @@ haku-storage.workspace = true
 rustls.workspace = true
 tokio-util.workspace = true
 haku-telemetry.workspace = true
+http.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true

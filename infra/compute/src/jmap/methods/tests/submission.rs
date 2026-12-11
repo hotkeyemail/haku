@@ -326,6 +326,7 @@ async fn the_guarded_batch_write_fails_only_when_a_concurrent_send_changes_what_
         message_object: &key,
         message_size: 11,
         has_8bit_body: false,
+        haku_dkim_signed: false,
         accepted_at: 1_800_000_000,
         original_message_id: None,
         original_subject: None,

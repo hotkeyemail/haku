@@ -19,7 +19,7 @@ use haku_core::{
 };
 use haku_protocol::{
     smtp::{TransmissionProtocol, received_header},
-    submission::{PreparedMessage, prepare_submission},
+    submission::prepare_submission,
 };
 use haku_storage::{
     InstanceId, MailAccountId, MessageObjectKey, NewSubmission, RecordSubmissionError,
@@ -31,6 +31,7 @@ use crate::{
     Compute,
     access::parse_access,
     delivery::{MessageMetadata, received_at},
+    dkim::signing::PreparedOutbound,
 };
 
 /// How often acceptance can retry after flag closure or a lost commit reply with no stored ID.
@@ -51,6 +52,7 @@ pub(crate) struct StoredSubmission {
     key: MessageObjectKey,
     message_size: i64,
     has_8bit_body: bool,
+    haku_dkim_signed: bool,
     original_message_id: Option<String>,
     original_subject: Option<String>,
 }
@@ -69,6 +71,7 @@ impl StoredSubmission {
             message_object: &self.key,
             message_size: self.message_size,
             has_8bit_body: self.has_8bit_body,
+            haku_dkim_signed: self.haku_dkim_signed,
             accepted_at: account.now,
             original_message_id: self.original_message_id.as_deref(),
             original_subject: self.original_subject.as_deref(),
@@ -292,9 +295,10 @@ impl Compute {
         };
         checked.map_err(|error| storage_refusal(&error))?;
 
-        let PreparedMessage {
+        let PreparedOutbound {
             bytes,
             has_8bit_body,
+            haku_dkim_signed,
         } = self
             .prepare_outbound_message(
                 account.instance_id,
@@ -318,6 +322,7 @@ impl Compute {
             key,
             message_size,
             has_8bit_body,
+            haku_dkim_signed,
             original_message_id: original.message_id,
             original_subject: original.subject,
         })

@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 project=${COMPOSE_PROJECT_NAME:-haku-compose-test}
 export COMPOSE_PROJECT_NAME=$project
+export COMPOSE_PROFILES=relay
 # The overlay provides the DKIM DNS fixture and the Test Send SMTP receiver.
 export COMPOSE_FILE=compose.yaml:deploy/docker/test.compose.yaml
 export HAKU_POSTGRES_PASSWORD HAKU_COMPUTE_REGISTRY_PASSWORD HAKU_CONTROL_PLANE_SECRET \
@@ -36,6 +37,12 @@ export HAKU_EDGE_JMAP_ORIGIN=https://127.0.0.1:$HAKU_JMAP_PORT
 # Retries within seconds, through the same settings a deployment has.
 export HAKU_RETRY_FIRST_DELAY_SECONDS=2
 export HAKU_RETRY_MAX_DELAY_SECONDS=4
+export HAKU_RETRY_SATURATION_DELAY_SECONDS=1
+export HAKU_RELAY_SECRET
+HAKU_RELAY_SECRET=$(openssl rand -hex 32)
+export HAKU_RELAY_GLOBAL_CONCURRENCY=1
+export HAKU_RELAY_STATIC_ROUTES=relay.test=smtp-receiver:2525,second.relay.test=smtp-receiver:2525
+export HAKU_MAX_MESSAGE_SIZE=26214400
 HAKU_TLS_DIRECTORY=$(mktemp -d)
 export HAKU_TLS_DIRECTORY
 HAKU_SENDING_DIRECTORY=$(mktemp -d)
@@ -78,6 +85,7 @@ chmod 644 "$HAKU_SENDING_DIRECTORY/password" "$HAKU_SENDING_DIRECTORY/rotating-p
 cat > "$HAKU_SENDING_DIRECTORY/connections.json" <<EOF
 {
   "connections": {
+    "relay": {"kind": "haku_relay"},
     "implicit": {
       "kind": "external_smtp", "host": "smtp-receiver", "port": 2465,
       "tls": "implicit_tls", "username": "fixture@example.net", "password_file": "password"
@@ -106,7 +114,7 @@ cat > "$HAKU_SENDING_DIRECTORY/connections.json" <<EOF
   "assignments": {"$HAKU_SEED_INSTANCE_ID": {"default": "implicit"}}
 }
 EOF
-docker compose build migrate compute edge worker
+docker compose build migrate compute edge worker relay
 docker compose up --detach seed
 # The seed runs once Compute is up; wait for it to finish.
 seed=$(docker compose ps --all --quiet seed)
@@ -124,7 +132,7 @@ if outcome=$(sending_test external-recipient@example.net implicit 2>&1); then
   exit 1
 fi
 [[ "$outcome" == *"has not published a Sending Connection catalog"* ]] || exit 1
-docker compose up --detach worker
+docker compose up --wait worker relay
 for attempt in {1..30}; do
   if test "$(docker compose exec -T postgres psql --username=haku --dbname=haku \
     --no-psqlrc --tuples-only --no-align --command='SELECT count(*) FROM sending_catalog')" = 1; then
@@ -237,7 +245,6 @@ for ((waited = 0; waited < 30; waited++)); do
 done
 test "$completed" = 2
 echo "Compose setup accepted SMTP Submission on 465 and 587, delivered both, and saved a client Sent copy"
-# Runs before the sign-in throttling checks, which lock this Mail Account out.
 check_retries
 echo "Compose setup retried only the remaining recipients after a temporary failure and a lost reply"
 python3 deploy/docker/test-notices.py "${NOTICES[@]}"
@@ -246,53 +253,6 @@ check_compute_outage
 echo "Compose setup delivered through a Compute outage and added the notice afterwards"
 
 python3 deploy/docker/test-jmap-submission.py
-
-python3 - <<'PYTHON'
-import base64
-import imaplib
-import os
-import smtplib
-import ssl
-import urllib.error
-import urllib.request
-
-origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
-context = ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
-credentials = os.environ["HAKU_SEED_MAIL_ADDRESS"] + ":" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
-authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
-
-def assert_jmap_sign_in_rejected(authorization):
-    request = urllib.request.Request(origin + "/.well-known/jmap", headers={"Authorization": authorization})
-    try:
-        urllib.request.urlopen(request, timeout=10, context=context).close()
-    except urllib.error.HTTPError as error:
-        assert error.code == 401
-    else:
-        raise AssertionError("JMAP sign-in unexpectedly succeeded")
-
-address = os.environ["HAKU_SEED_MAIL_ADDRESS"]
-bad_authorization = "Basic " + base64.b64encode((address + ":wrong").encode()).decode()
-for _ in range(2):
-    assert_jmap_sign_in_rejected(bad_authorization)
-with smtplib.SMTP_SSL("127.0.0.1", int(os.environ["HAKU_SUBMISSIONS_PORT"]), timeout=10,
-                      context=context) as smtp:
-    try:
-        smtp.login(address, "wrong")
-    except smtplib.SMTPAuthenticationError as error:
-        assert error.smtp_code == 535
-    else:
-        raise AssertionError("SMTP sign-in unexpectedly succeeded")
-with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) as imap:
-    imap.starttls(ssl_context=ssl._create_unverified_context())
-    for _ in range(2):
-        try:
-            imap.login(address, "wrong")
-        except imaplib.IMAP4.error as error:
-            assert "Invalid credentials" in str(error)
-        else:
-            raise AssertionError("IMAP sign-in unexpectedly succeeded")
-assert_jmap_sign_in_rejected(authorization)
-PYTHON
 
 # Read Compute's volume from a throwaway container: the service image has no shell.
 docker run --rm -i --volume "${project}_compute-data:/data:ro" \
@@ -409,6 +369,8 @@ dkim_refused("domain_not_owned", "status", "--instance", instance, "--domain", "
 # Only the instance the domain is routed to may manage its selectors.
 dkim_refused("domain_not_owned", "status", "--instance", str(uuid.uuid4()), "--domain", domain)
 
+subprocess.run(["python3", "deploy/docker/test-relay.py", "test-no-selector"], check=True)
+
 staged = dkim_ok(*in_domain("stage"))
 [pending] = [item for item in staged["selectors"] if item["state"] == "pending"]
 name = pending["name"]
@@ -482,9 +444,13 @@ subprocess.run(
     env={**os.environ, "HAKU_DKIM_TEST_MESSAGE": str(capture), "HAKU_DKIM_TEST_DNS_ADDRESS": dns_address},
     check=True,
 )
+subprocess.run(["python3", "deploy/docker/test-relay.py", "deliver", dns_address], check=True)
+
 switched = dkim_ok(*in_domain("mode", "--mode", "provider"))
 assert switched["mode"] == "provider_managed", switched
 assert selector(switched, "mail-2026")["state"] == "retiring", switched
+
+subprocess.run(["python3", "deploy/docker/test-relay.py", "submission-no-selector"], check=True)
 
 # A discarded pending selector keeps its name reserved.
 dkim_ok(*in_domain("stage", "--selector", "mail-discard"))
@@ -493,3 +459,51 @@ dkim_ok(*in_domain("discard", "--selector", "mail-discard"))
 dkim_refused("name_taken", *in_domain("stage", "--selector", "mail-discard"))
 PYTHON
 echo "Compose setup manages DKIM selectors"
+
+# These checks lock the Mail Account after all sending exercises have finished.
+python3 - <<'PYTHON'
+import base64
+import imaplib
+import os
+import smtplib
+import ssl
+import urllib.error
+import urllib.request
+
+origin = os.environ["HAKU_EDGE_JMAP_ORIGIN"]
+context = ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
+credentials = os.environ["HAKU_SEED_MAIL_ADDRESS"] + ":" + os.environ["HAKU_SEED_MAIL_PASSWORD"]
+authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
+
+def assert_jmap_sign_in_rejected(authorization):
+    request = urllib.request.Request(origin + "/.well-known/jmap", headers={"Authorization": authorization})
+    try:
+        urllib.request.urlopen(request, timeout=10, context=context).close()
+    except urllib.error.HTTPError as error:
+        assert error.code == 401
+    else:
+        raise AssertionError("JMAP sign-in unexpectedly succeeded")
+
+address = os.environ["HAKU_SEED_MAIL_ADDRESS"]
+bad_authorization = "Basic " + base64.b64encode((address + ":wrong").encode()).decode()
+for _ in range(2):
+    assert_jmap_sign_in_rejected(bad_authorization)
+with smtplib.SMTP_SSL("127.0.0.1", int(os.environ["HAKU_SUBMISSIONS_PORT"]), timeout=10,
+                      context=context) as smtp:
+    try:
+        smtp.login(address, "wrong")
+    except smtplib.SMTPAuthenticationError as error:
+        assert error.smtp_code == 535
+    else:
+        raise AssertionError("SMTP sign-in unexpectedly succeeded")
+with imaplib.IMAP4("127.0.0.1", int(os.environ["HAKU_IMAP_PORT"]), timeout=10) as imap:
+    imap.starttls(ssl_context=ssl._create_unverified_context())
+    for _ in range(2):
+        try:
+            imap.login(address, "wrong")
+        except imaplib.IMAP4.error as error:
+            assert "Invalid credentials" in str(error)
+        else:
+            raise AssertionError("IMAP sign-in unexpectedly succeeded")
+assert_jmap_sign_in_rejected(authorization)
+PYTHON

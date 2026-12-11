@@ -1,4 +1,4 @@
-//! Runs one-shot Test Send Jobs through the external SMTP adapter.
+//! Runs one-shot Test Send Jobs through the candidate Sending Connection.
 
 use std::{sync::Arc, time::Duration};
 
@@ -7,8 +7,7 @@ use argon2::{Argon2, PasswordHasher};
 use haku_contract::{RELEASE_TEST_SEND_PATH, TEST_SEND_DIRECTORY, TestSendId};
 use haku_core::email_address::EmailAddress;
 use haku_delivery::{
-    BatchOutcome, DeliveryAdapter, DeliveryBatch, RecipientOutcome,
-    external_smtp::{ExternalSmtp, SmtpCredentials},
+    BatchOutcome, DeliveryAdapter, DeliveryBatch, RecipientOutcome, relay::Correlation,
 };
 use haku_jobs::{
     authority::ClaimAuthority,
@@ -71,7 +70,11 @@ impl Worker {
             .context("cannot initialize the Worker client")?;
         let release_url = config.compute_url.join(RELEASE_TEST_SEND_PATH)?;
         let storage = MessageStorage::new(config.message_directory.join(TEST_SEND_DIRECTORY));
-        let submissions = SubmissionDelivery::new(config.message_directory.clone(), verifier);
+        let submissions = SubmissionDelivery::new(
+            config.message_directory.clone(),
+            verifier,
+            config.relay.clone(),
+        );
         let updates = ComputeUpdates::new(&config.compute_url, config.compute_secret.clone())?;
         Ok(Arc::new(Self {
             registry,
@@ -232,18 +235,6 @@ impl Worker {
         let Some(connection) = self.config.sending.connection(&claim.connection) else {
             return failed(ReplyStage::Connect, "missing_connection");
         };
-        let (
-            ConnectionSettings::ExternalSmtp {
-                host,
-                port,
-                tls,
-                username,
-            },
-            Some(password),
-        ) = (&connection.settings, &connection.password)
-        else {
-            return failed(ReplyStage::Connect, "unsupported_connection_kind");
-        };
         let Ok(settings) = serde_json::to_value(&connection.settings) else {
             return failed(ReplyStage::Connect, "invalid_connection_settings");
         };
@@ -253,22 +244,38 @@ impl Worker {
         let fingerprint = tokio::select! {
             biased;
             () = authority.cancellation().cancelled() => return TestOutcome::Interrupted,
-            result = start_claim(queue, claim, authority, password.clone(), settings) => match result {
+            result = start_claim(queue, claim, authority, connection.password.clone(), settings) => match result {
                 Ok(fingerprint) => fingerprint,
                 Err(outcome) => return outcome,
             },
         };
-        let credentials =
-            SmtpCredentials::new(SecretString::from(username.clone()), password.clone());
-        let adapter = tokio::select! {
-            biased;
-            () = authority.cancellation().cancelled() => return TestOutcome::Interrupted,
-            result = external_smtp::connect(host, *port, *tls, credentials) => match result {
-                Ok(adapter) => adapter,
-                Err(SmtpSetupError(stage, reason)) => return failed(stage, reason),
-            },
+        let Ok(envelope) = TestEnvelope::from_claim(claim) else {
+            return failed(ReplyStage::Mail, "invalid_test_envelope");
         };
-        self.exchange(queue, claim, &adapter, authority, fingerprint)
+        let adapter: Box<dyn DeliveryAdapter> = match connection.settings {
+            ConnectionSettings::ExternalSmtp { .. } => tokio::select! {
+                biased;
+                () = authority.cancellation().cancelled() => return TestOutcome::Interrupted,
+                result = external_smtp::connect(connection) => match result {
+                    Ok(adapter) => Box::new(adapter),
+                    Err(SmtpSetupError(stage, reason)) => return failed(stage, reason),
+                },
+            },
+            ConnectionSettings::HakuRelay => {
+                let Some(relay) = &self.config.relay else {
+                    return failed(ReplyStage::Connect, "relay_unconfigured");
+                };
+                Box::new(relay.attempt(
+                    envelope.recipients[0].domain(),
+                    Correlation {
+                        submission_id: claim.test_id.to_string(),
+                        job_id: claim.job_id.to_string(),
+                        attempt_id: claim.test_id.to_string(),
+                    },
+                ))
+            }
+        };
+        self.exchange(queue, claim, &*adapter, authority, fingerprint, &envelope)
             .await
     }
 
@@ -276,13 +283,11 @@ impl Worker {
         &self,
         queue: &TestQueue<'_>,
         claim: &TestClaim,
-        adapter: &ExternalSmtp,
+        adapter: &dyn DeliveryAdapter,
         authority: &ClaimAuthority,
         fingerprint: CredentialFingerprint,
+        envelope: &TestEnvelope,
     ) -> TestOutcome {
-        let Ok(envelope) = TestEnvelope::from_claim(claim) else {
-            return failed(ReplyStage::Mail, "invalid_test_envelope");
-        };
         let Ok(key) = claim.message_object.parse() else {
             return failed(ReplyStage::Data, "invalid_message_object_key");
         };
@@ -440,15 +445,23 @@ async fn start_claim(
     queue: &TestQueue<'_>,
     claim: &TestClaim,
     authority: &ClaimAuthority,
-    password: SecretString,
+    password: Option<SecretString>,
     settings: serde_json::Value,
 ) -> Result<CredentialFingerprint, TestOutcome> {
     if !authority.has_authority() {
         return Err(TestOutcome::Interrupted);
     }
-    let fingerprint = fingerprint(password, settings)
-        .await
-        .map_err(|_error| failed(ReplyStage::Connect, "fingerprint_failed"))?;
+    let fingerprint = match password {
+        Some(password) => fingerprint(password, settings)
+            .await
+            .map_err(|_error| failed(ReplyStage::Connect, "fingerprint_failed"))?,
+        // The Relay transport credential is deployment-wide, outside the Sending Connection.
+        None => CredentialFingerprint {
+            digest: String::new(),
+            salt: String::new(),
+            settings,
+        },
+    };
     if !authority.has_authority() {
         return Err(TestOutcome::Interrupted);
     }

@@ -52,7 +52,7 @@ async fn main() -> Result<()> {
     let mut verifier = ActivationVerifier::new(
         registry.clone(),
         worker_id,
-        config.sending.loaded_connections(),
+        config.sending.loaded_connections(config.relay.is_some()),
     );
     // Before any Job is claimed, every active Sending Activation matches what this process loaded.
     activation::refresh(&mut verifier)

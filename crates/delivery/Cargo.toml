@@ -9,10 +9,13 @@ publish.workspace = true
 [dependencies]
 haku-core.workspace = true
 haku-telemetry.workspace = true
+http.workspace = true
+httparse.workspace = true
 mail-send.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 smtp-proto.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

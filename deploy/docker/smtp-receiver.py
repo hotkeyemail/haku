@@ -27,7 +27,7 @@ async def receive(reader, writer, *, mode, tls):
     except FileNotFoundError:
         options = {}
     encrypted = mode == "implicit"
-    authenticated = False
+    authenticated = mode == "relay"
     sender = False
     offered = []
     recipients = []
@@ -43,8 +43,9 @@ async def receive(reader, writer, *, mode, tls):
             command = command.upper()
             if command == b"EHLO":
                 features = ["250-smtp-receiver"]
-                if encrypted:
-                    features += ["250-AUTH PLAIN"]
+                if encrypted or mode == "relay":
+                    if encrypted:
+                        features += ["250-AUTH PLAIN"]
                     features += ["250-8BITMIME"] if options.get("eight_bit", True) else []
                     features += [f"250-SIZE {options.get('size', 1048576)}"]
                 else:
@@ -71,11 +72,15 @@ async def receive(reader, writer, *, mode, tls):
                     recipients.append(rcpt)
                 await reply(response)
             elif command == b"DATA" and recipients:
+                await wait_for_gate(options.get("data_gate"))
                 await reply("354 Send the message")
                 if delay := options.get("read_stall_seconds"):
                     await asyncio.sleep(delay)
-                message = await read_data(reader)
+                observe = options.get("observe_upload")
+                message = await read_data(reader, observe)
                 if message is None:
+                    if observe:
+                        (FIXTURES / f"{observe}.incomplete").touch()
                     return
                 (FIXTURES / f"{mode}.eml").write_bytes(message)
                 record_attempt(offered, recipients, message)
@@ -83,6 +88,7 @@ async def receive(reader, writer, *, mode, tls):
                     return
                 if delay := options.get("final_stall_seconds"):
                     await asyncio.sleep(delay)
+                await wait_for_gate(options.get("final_gate"))
                 final_reply = options.get("final_reply", "250 2.0.0 Accepted")
                 if final_reply.startswith("250"):
                     record_delivery(recipients, message)
@@ -143,11 +149,21 @@ def write_record(name, envelope, message):
     partial.rename(path)
 
 
-async def read_data(reader):
+async def wait_for_gate(name):
+    if name:
+        (FIXTURES / f"{name}.waiting").touch()
+        async with asyncio.timeout(45):
+            while not (FIXTURES / f"{name}.open").exists():
+                await asyncio.sleep(0.05)
+
+
+async def read_data(reader, observe):
     message = bytearray()
     while line := await reader.readline():
         if line == b".\r\n":
             return bytes(message)
+        if observe and not message:
+            (FIXTURES / f"{observe}.started").touch()
         message.extend(line[1:] if line.startswith(b"..") else line)
     return None
 
@@ -161,8 +177,11 @@ async def main():
     starttls = await asyncio.start_server(
         partial(receive, mode="starttls", tls=tls), "0.0.0.0", 2587
     )
-    async with implicit, starttls:
-        await asyncio.gather(implicit.serve_forever(), starttls.serve_forever())
+    relay = await asyncio.start_server(
+        partial(receive, mode="relay", tls=tls), "0.0.0.0", 2525
+    )
+    async with implicit, starttls, relay:
+        await asyncio.gather(implicit.serve_forever(), starttls.serve_forever(), relay.serve_forever())
 
 
 if __name__ == "__main__":

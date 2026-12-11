@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::RecipientOutcome;
 
+mod client;
+
+pub use client::{Correlation, RelayAttempt, RelayClient};
+
 /// POST path for a single delivery batch.
 pub const DELIVERY_PATH: &str = "/deliver";
 /// HTTP status reserved exclusively for saturation before SMTP begins.

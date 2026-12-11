@@ -69,8 +69,9 @@ async fn expire_attempt(url: &str, schema: &str) -> Result<()> {
     let claim = queue.claim().await?.context("the Job is not due")?;
     let sending = SendingConfig::default();
     let directory = tempfile::tempdir()?;
-    let verifier = ActivationVerifier::new(registry.clone(), worker, sending.loaded_connections());
-    let delivery = SubmissionDelivery::new(directory.path().to_owned(), verifier);
+    let verifier =
+        ActivationVerifier::new(registry.clone(), worker, sending.loaded_connections(false));
+    let delivery = SubmissionDelivery::new(directory.path().to_owned(), verifier, None);
 
     let mut blocker = registry.begin().await?;
     // Stall the ownership check and every renewal, as if their replies were delayed.

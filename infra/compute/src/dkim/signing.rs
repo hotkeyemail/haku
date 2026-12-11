@@ -16,6 +16,13 @@ pub(crate) enum ConnectionKind {
     HakuRelay,
 }
 
+/// The exact bytes and delivery metadata stored for an outbound Message.
+pub(crate) struct PreparedOutbound {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) has_8bit_body: bool,
+    pub(crate) haku_dkim_signed: bool,
+}
+
 impl Compute {
     /// Finalizes the exact outbound copy, including the Domain's signature when
     /// required. Callers must store and deliver these bytes without further modification.
@@ -26,7 +33,7 @@ impl Compute {
         source_len: usize,
         mut prepared: PreparedMessage,
         connection: ConnectionKind,
-    ) -> Result<PreparedMessage, SubmissionRejection> {
+    ) -> Result<PreparedOutbound, SubmissionRejection> {
         let source_size =
             u64::try_from(source_len).map_err(|_overflow| SubmissionRejection::TooLarge)?;
         if source_size > self.max_message_size {
@@ -37,7 +44,9 @@ impl Compute {
             .dkim_signing_state(instance_id, domain)
             .await
             .map_err(|_cause| signing_unavailable("read_signing_state"))?;
-        if mode == DkimMode::HakuManaged || connection == ConnectionKind::HakuRelay {
+        let haku_dkim_signed =
+            mode == DkimMode::HakuManaged || connection == ConnectionKind::HakuRelay;
+        if haku_dkim_signed {
             let selector = selector.ok_or(SubmissionRejection::DkimNoActiveSelector)?;
             prepared.bytes = self
                 .sign_message(instance_id, domain, selector, prepared.bytes)
@@ -48,7 +57,11 @@ impl Compute {
         if prepared_size > source_size.saturating_add(PREPARED_MESSAGE_OVERHEAD) {
             return Err(SubmissionRejection::TooLarge);
         }
-        Ok(prepared)
+        Ok(PreparedOutbound {
+            bytes: prepared.bytes,
+            has_8bit_body: prepared.has_8bit_body,
+            haku_dkim_signed,
+        })
     }
 
     async fn sign_message(

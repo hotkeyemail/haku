@@ -23,6 +23,8 @@ pub struct OutboxEntry {
     pub message_size: i64,
     /// Whether the prepared body requires 8BITMIME.
     pub has_8bit_body: bool,
+    /// Whether Compute signed the exact bytes with Haku-managed DKIM.
+    pub haku_dkim_signed: bool,
     /// Submission acceptance time in Unix seconds.
     pub accepted_at: i64,
     /// The flag under which the Submission committed.
@@ -83,7 +85,7 @@ impl InstanceDatabases {
                 ORDER BY flag_version, job_id LIMIT ?
              )
              SELECT b.job_id, b.flag_version, s.mail_account_id, s.envelope_sender,
-                    s.message_object, s.message_size, s.has_8bit_body, s.accepted_at,
+                    s.message_object, s.message_size, s.has_8bit_body, s.haku_dkim_signed, s.accepted_at,
                     (SELECT json_group_array(r.address ORDER BY r.position)
                      FROM submission_recipients r WHERE r.submission_id = s.id) AS recipients
              FROM batch b JOIN submissions s ON s.id = b.submission_id
@@ -100,6 +102,7 @@ impl InstanceDatabases {
                 message_object: row.try_get("message_object")?,
                 message_size: row.try_get("message_size")?,
                 has_8bit_body: row.try_get("has_8bit_body")?,
+                haku_dkim_signed: row.try_get("haku_dkim_signed")?,
                 accepted_at: row.try_get("accepted_at")?,
                 flag_version: row.try_get("flag_version")?,
             })

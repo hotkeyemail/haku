@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail, ensure};
 use haku_contract::{
     DEFAULT_MAX_RETRY_WINDOW_DAYS, MAX_RETRY_DELAY_SECONDS_LIMIT, MAX_RETRY_WINDOW_DAYS_LIMIT,
 };
+use haku_delivery::relay::RelayClient;
 use haku_jobs::{
     activation::LoadedConnection, retry::RetryPolicy, test_send::DEFAULT_INSTANCE_CLAIM_LIMIT,
 };
@@ -29,6 +30,7 @@ const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 pub(crate) struct Config {
     pub(crate) registry: PgConnectOptions,
     pub(crate) sending: SendingConfig,
+    pub(crate) relay: Option<RelayClient>,
     pub(crate) instance_claim_limit: NonZeroU32,
     pub(crate) retry: RetryPolicy,
     pub(crate) compute_url: reqwest::Url,
@@ -77,6 +79,7 @@ impl Config {
             .map_or(Ok(DEFAULT_INSTANCE_CLAIM_LIMIT), |limit| limit.parse())
             .context("HAKU_WORKER_INSTANCE_CLAIM_LIMIT must be a positive integer")?;
         let retry = retry_policy(optional_setting)?;
+        let relay = relay_client()?;
         let logging = Logging::new(
             optional_setting("HAKU_LOG_FORMAT")?.as_deref(),
             optional_setting("RUST_LOG")?.as_deref(),
@@ -85,6 +88,7 @@ impl Config {
             Self {
                 registry,
                 sending,
+                relay,
                 instance_claim_limit,
                 retry,
                 compute_url,
@@ -94,6 +98,26 @@ impl Config {
             logging,
         ))
     }
+}
+
+/// Relay uses a dedicated credential and a private HTTP listener.
+fn relay_client() -> Result<Option<RelayClient>> {
+    let Some(credential) = optional_setting("HAKU_RELAY_SECRET")? else {
+        return Ok(None);
+    };
+    ensure!(
+        credential.len() == SERVICE_SECRET_HEX_LENGTH
+            && credential.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "HAKU_RELAY_SECRET must contain 64 hexadecimal digits"
+    );
+    let address = setting("HAKU_RELAY_ADDRESS")?
+        .parse::<http::uri::Authority>()
+        .map_err(|_invalid| anyhow::anyhow!("HAKU_RELAY_ADDRESS must be a host and port"))?;
+    ensure!(
+        !address.as_str().contains('@') && address.port_u16().is_some_and(|port| port != 0),
+        "HAKU_RELAY_ADDRESS must be a host and nonzero port"
+    );
+    Ok(Some(RelayClient::new(address, credential.into())))
 }
 
 /// Reads the optional retry settings. The window is the variable Compute reads for DKIM
@@ -254,9 +278,15 @@ impl SendingConfig {
     }
 
     /// The connections Sending Activations are verified against, with settings as the catalog shows them.
-    pub(crate) fn loaded_connections(&self) -> BTreeMap<String, LoadedConnection> {
+    pub(crate) fn loaded_connections(
+        &self,
+        relay_available: bool,
+    ) -> BTreeMap<String, LoadedConnection> {
         self.connections
             .iter()
+            .filter(|(_, connection)| {
+                relay_available || !matches!(connection.settings, ConnectionSettings::HakuRelay)
+            })
             .map(|(name, connection)| {
                 // Plain structs of strings and numbers always serialize to a JSON object.
                 let settings = serde_json::to_value(&connection.settings)

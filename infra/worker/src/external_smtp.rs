@@ -5,8 +5,9 @@ use std::time::Duration;
 use haku_delivery::external_smtp::{ExternalSmtp, ExternalTls, SmtpCredentials, SmtpEndpoint};
 use haku_telemetry::redact::ReplyStage;
 use rustls::pki_types::{DnsName, ServerName};
+use secrecy::SecretString;
 
-use crate::config::SmtpTls;
+use crate::config::{ConnectionSettings, SendingConnection, SmtpTls};
 
 /// Bound a DNS lookup before starting the SMTP adapter.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -16,14 +17,27 @@ const EHLO_NAME: &str = "worker.haku.invalid";
 pub(crate) struct SmtpSetupError(pub(crate) ReplyStage, pub(crate) &'static str);
 
 pub(crate) async fn connect(
-    host: &str,
-    port: u16,
-    tls: SmtpTls,
-    credentials: SmtpCredentials,
+    connection: &SendingConnection,
 ) -> Result<ExternalSmtp, SmtpSetupError> {
+    let (
+        ConnectionSettings::ExternalSmtp {
+            host,
+            port,
+            tls,
+            username,
+        },
+        Some(password),
+    ) = (&connection.settings, &connection.password)
+    else {
+        return Err(SmtpSetupError(
+            ReplyStage::Connect,
+            "missing_smtp_configuration",
+        ));
+    };
+    let credentials = SmtpCredentials::new(SecretString::from(username.clone()), password.clone());
     let host = host.strip_suffix('.').unwrap_or(host);
     let resolve =
-        tokio::time::timeout(RESOLVE_TIMEOUT, tokio::net::lookup_host((host, port))).await;
+        tokio::time::timeout(RESOLVE_TIMEOUT, tokio::net::lookup_host((host, *port))).await;
     let address = match resolve {
         Ok(Ok(mut addresses)) => addresses.next(),
         Ok(Err(_)) => None,

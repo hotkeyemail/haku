@@ -195,6 +195,7 @@ export const jobs = pgTable(
     messageObject: text("message_object"),
     messageSize: bigint("message_size", { mode: "bigint" }),
     requires8BitMime: boolean("requires_8bit_mime").default(false).notNull(),
+    hakuDkimSigned: boolean("haku_dkim_signed").default(false).notNull(),
     envelopeSender: text("envelope_sender"),
     recipients: jsonb("recipients").notNull(),
     pendingComputeUpdates: jsonb("pending_compute_updates").default([]).notNull(),

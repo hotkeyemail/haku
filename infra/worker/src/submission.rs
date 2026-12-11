@@ -1,11 +1,11 @@
-//! Streams prepared Submissions to the active external SMTP connection.
+//! Streams prepared Submissions through the active Sending Connection.
 
-use std::{collections::BTreeMap, path::PathBuf, time::Duration};
+use std::{borrow::Cow, collections::BTreeMap, path::PathBuf, time::Duration};
 
 use haku_core::{delivery::TerminalReason, email_address::EmailAddress};
 use haku_delivery::{
     BatchOutcome, DeliveryAdapter, DeliveryBatch,
-    external_smtp::{ExternalSmtp, SmtpCredentials},
+    relay::{Correlation, RelayClient},
 };
 use haku_jobs::{
     activation::{ActivationRegistryError, ActivationVerifier, BatchActivation},
@@ -19,7 +19,6 @@ use haku_jobs::{
 };
 use haku_storage::MessageStorage;
 use haku_telemetry::redact::ReplyStage;
-use secrecy::SecretString;
 use sqlx::{PgPool, postgres::PgListener};
 use tokio::{
     sync::{Mutex, Notify},
@@ -61,13 +60,19 @@ async fn forward_notifications(registry: &PgPool, wake: &Notify) -> Result<(), s
 pub(crate) struct SubmissionDelivery {
     storage: MessageStorage,
     verifier: Mutex<ActivationVerifier>,
+    relay: Option<RelayClient>,
 }
 
 impl SubmissionDelivery {
-    pub(crate) fn new(directory: PathBuf, verifier: ActivationVerifier) -> Self {
+    pub(crate) fn new(
+        directory: PathBuf,
+        verifier: ActivationVerifier,
+        relay: Option<RelayClient>,
+    ) -> Self {
         Self {
             storage: MessageStorage::new(directory),
             verifier: Mutex::new(verifier),
+            relay,
         }
     }
 
@@ -90,29 +95,31 @@ impl SubmissionDelivery {
             claim_generation = claim.generation,
             attempt_id = %claim.attempt_id(),
             queue_age_ms = claim.queue_age_ms,
+            destination_domain = tracing::field::Empty,
         );
         let authority = ClaimAuthority::new(claiming_at);
         async {
             tracing::info!(event = "job.claimed", "claimed Submission delivery Job");
-            let outcome = authority
+            let (batch, outcome) = authority
                 .hold(
                     || renew(queue, &claim),
                     self.deliver(queue, sending, &claim, &authority),
                 )
                 .await;
+            let claim = batch.as_ref();
             let crossed_handoff = authority.crossed_handoff() && outcome.has_handoff_result();
             let lost = !authority.has_authority();
             if lost {
                 log_claim_lost(
-                    &lost_stage(crossed_handoff, &claim, &outcome),
+                    &lost_stage(crossed_handoff, claim, &outcome),
                     !crossed_handoff,
                 );
                 if !crossed_handoff {
                     return;
                 }
             }
-            log_attempt(&claim, &outcome);
-            let save = checkpoint(queue, &claim, &outcome);
+            log_attempt(claim, &outcome);
+            let save = checkpoint(queue, claim, &outcome);
             let saved = if crossed_handoff {
                 save.await
             } else {
@@ -120,7 +127,7 @@ impl SubmissionDelivery {
             };
             if !saved && !lost {
                 log_claim_lost(
-                    &lost_stage(crossed_handoff, &claim, &outcome),
+                    &lost_stage(crossed_handoff, claim, &outcome),
                     !crossed_handoff,
                 );
             }
@@ -129,51 +136,66 @@ impl SubmissionDelivery {
         .await;
     }
 
-    async fn deliver(
+    async fn deliver<'a>(
         &self,
         queue: &DeliveryQueue<'_>,
         sending: &SendingConfig,
-        claim: &DeliveryClaim,
+        claim: &'a DeliveryClaim,
         authority: &ClaimAuthority,
-    ) -> AttemptOutcome {
+    ) -> (Cow<'a, DeliveryClaim>, AttemptOutcome) {
+        let whole_claim = |outcome| (Cow::Borrowed(claim), outcome);
         let connection = tokio::select! {
             biased;
-            () = authority.cancellation().cancelled() => return failed(ReplyStage::Connect, "claim_lost"),
+            () = authority.cancellation().cancelled() => return whole_claim(failed(ReplyStage::Connect, "claim_lost")),
             result = self.batch_connection(queue, claim) => match result {
                 Ok(connection) => connection,
-                Err(outcome) => return outcome,
+                Err(outcome) => return whole_claim(outcome),
             },
         };
         let Some(connection) = sending.connection(&connection) else {
-            return AttemptOutcome::DeferredNotReady {
+            return whole_claim(AttemptOutcome::DeferredNotReady {
                 reason: "missing_connection",
-            };
+            });
         };
-        let (
-            ConnectionSettings::ExternalSmtp {
-                host,
-                port,
-                tls,
-                username,
-            },
-            Some(password),
-        ) = (&connection.settings, &connection.password)
-        else {
-            return AttemptOutcome::DeferredNotReady {
-                reason: "unsupported_connection_kind",
-            };
-        };
-        let credentials =
-            SmtpCredentials::new(SecretString::from(username.clone()), password.clone());
-        let adapter = tokio::select! {
-            biased;
-            () = authority.cancellation().cancelled() => return failed(ReplyStage::Connect, "claim_lost"),
-            result = external_smtp::connect(host, *port, *tls, credentials) => match result {
-                Ok(adapter) => adapter,
-                Err(SmtpSetupError(stage, reason)) => return failed(stage, reason),
-            },
-        };
-        self.exchange(queue, claim, &adapter, authority).await
+        match connection.settings {
+            ConnectionSettings::ExternalSmtp { .. } => {
+                let adapter = tokio::select! {
+                    biased;
+                    () = authority.cancellation().cancelled() => return whole_claim(failed(ReplyStage::Connect, "claim_lost")),
+                    result = external_smtp::connect(connection) => match result {
+                        Ok(adapter) => adapter,
+                        Err(SmtpSetupError(stage, reason)) => return whole_claim(failed(stage, reason)),
+                    },
+                };
+                whole_claim(self.exchange(queue, claim, &adapter, authority).await)
+            }
+            ConnectionSettings::HakuRelay => {
+                if !claim.haku_dkim_signed {
+                    return whole_claim(AttemptOutcome::DeferredNotReady {
+                        reason: "dkim_required_for_relay",
+                    });
+                }
+                let Some(relay) = &self.relay else {
+                    return whole_claim(AttemptOutcome::DeferredNotReady {
+                        reason: "relay_unconfigured",
+                    });
+                };
+                let Some((batch, destination)) = claim.relay_batch() else {
+                    return whole_claim(failed(ReplyStage::Rcpt, "invalid_envelope_recipient"));
+                };
+                let adapter = relay.attempt(
+                    &destination,
+                    Correlation {
+                        submission_id: claim.job_id.to_string(),
+                        job_id: claim.job_id.to_string(),
+                        attempt_id: claim.attempt_id().to_string(),
+                    },
+                );
+                tracing::Span::current().record("destination_domain", destination.as_str());
+                let outcome = self.exchange(queue, &batch, &adapter, authority).await;
+                (Cow::Owned(batch), outcome)
+            }
+        }
     }
 
     async fn batch_connection(
@@ -217,7 +239,7 @@ impl SubmissionDelivery {
         &self,
         queue: &DeliveryQueue<'_>,
         claim: &DeliveryClaim,
-        adapter: &ExternalSmtp,
+        adapter: &dyn DeliveryAdapter,
         authority: &ClaimAuthority,
     ) -> AttemptOutcome {
         let Ok(sender) = claim.envelope_sender.parse() else {

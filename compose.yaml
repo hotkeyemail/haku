@@ -97,6 +97,8 @@ services:
       HAKU_WORKER_SECRET: ${HAKU_WORKER_SECRET:?set HAKU_WORKER_SECRET}
       HAKU_MESSAGE_DIRECTORY: /var/lib/haku/messages
       HAKU_SENDING_CONFIG: /sending/connections.json
+      HAKU_RELAY_ADDRESS: relay:8082
+      HAKU_RELAY_SECRET: ${HAKU_RELAY_SECRET:-}
       HAKU_WORKER_INSTANCE_CLAIM_LIMIT: ${HAKU_WORKER_INSTANCE_CLAIM_LIMIT:-}
       # The retry window is shared with Compute's DKIM retention.
       HAKU_MAX_RETRY_WINDOW_DAYS: ${HAKU_MAX_RETRY_WINDOW_DAYS:-}

@@ -212,6 +212,7 @@ mod tests {
                         message_object: &key,
                         message_size: i64::try_from(SOURCE.len())?,
                         has_8bit_body: false,
+                        haku_dkim_signed: false,
                         accepted_at: 1_798_000_000,
                         original_message_id: Some("plan@example.test"),
                         original_subject: Some("Plan"),

@@ -132,7 +132,7 @@ The service that runs **Jobs**: outgoing delivery, retries and maintenance.
 _Avoid_: Queue runner, background service
 
 **Relay**:
-The opt-in service in **Self-hosted Haku** that receives prepared mail from **Worker** and makes the SMTP connection to the destination mail server.
+The opt-in service in **Self-hosted Haku** that handles direct-to-MX delivery of Haku-signed **Messages** from **Worker**.
 
 **Destination Policy**:
 The rules **Relay** applies to a destination domain's MX and address records to choose the public addresses it may connect to, or to report why none is usable.

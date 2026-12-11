@@ -87,7 +87,8 @@ Constraints:
 | Unix signals | rustix for Edge to raise SIGHUP in its own process | Direction |
 | Native async runtime | Tokio | Direction |
 | Native HTTP services | Axum | Direction |
-| HTTP client | reqwest for Edge's calls to Compute, or a target-specific fetch adapter | Direction |
+| HTTP client | reqwest for service requests, or a target-specific fetch adapter | Direction |
+| Relay HTTP delivery | Tokio TCP with `http` for authority validation and `httparse` for bounded HTTP/1.1 response parsing. Worker keeps the read half available through upload write failures and waits for `100 Continue` before sending the prepared Message. | Direction |
 | TLS | rustls with the aws-lc-rs provider, for Compute’s PostgreSQL connection and, through tokio-rustls, Edge’s protocol services | Direction |
 | Test certificates | rcgen 0.13, in tests only; 0.14 would add a second `base64` | Direction |
 | Serialization | serde and JSON for the internal Compute and Relay APIs | Direction |

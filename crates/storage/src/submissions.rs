@@ -83,6 +83,8 @@ pub struct NewSubmission<'a> {
     pub message_size: i64,
     /// Whether delivery requires 8BITMIME for the body.
     pub has_8bit_body: bool,
+    /// Whether Compute signed the exact bytes with Haku-managed DKIM.
+    pub haku_dkim_signed: bool,
     /// The acceptance timestamp, in Unix seconds.
     pub accepted_at: i64,
     /// The Message's `Message-ID` without angle brackets, to name it in a failure notice.
@@ -340,8 +342,8 @@ async fn insert_submission(
     sqlx::query(
         "INSERT INTO submissions (id, mail_account_id, envelope_sender, message_object,
                                   message_size, has_8bit_body, accepted_at, recipient_count,
-                                  original_message_id, original_subject)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                  original_message_id, original_subject, haku_dkim_signed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(submission.mail_account_id.as_str())
@@ -353,6 +355,7 @@ async fn insert_submission(
     .bind(i64::try_from(submission.recipients.len()).unwrap_or(i64::MAX))
     .bind(submission.original_message_id)
     .bind(submission.original_subject)
+    .bind(submission.haku_dkim_signed)
     .execute(&mut *tx)
     .await?;
     for (position, recipient) in (0_i64..).zip(submission.recipients) {

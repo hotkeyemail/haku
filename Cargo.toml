@@ -41,7 +41,9 @@ haku-telemetry = { path = "crates/telemetry" }
 hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
 # The IMAP libraries are pinned exactly: their behavior is Haku's protocol behavior.
 hmac = "0.13"
+http = "1"
 http-body-util = "0.1"
+httparse = "1"
 imap-codec = { version = "=2.0.0-alpha.10", features = ["starttls"] }
 imap-types = { version = "=2.0.0-alpha.8", features = ["starttls"] }
 mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs", "arc"] }

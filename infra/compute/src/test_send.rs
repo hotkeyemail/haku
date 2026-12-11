@@ -133,7 +133,7 @@ async fn store_job(
         .await
         .map_err(|error| internal_error_caused_by("cannot read the sending Mail Account", error))?
         .ok_or(StatusCode::NOT_FOUND)?;
-    reserve_result(tx, request, owner).await?;
+    let connection = reserve_result(tx, request, owner).await?;
     let timestamp: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
         .fetch_one(&mut **tx)
         .await
@@ -147,7 +147,7 @@ async fn store_job(
             request.from.domain(),
             source.len(),
             prepared,
-            ConnectionKind::ExternalSmtp,
+            connection,
         )
         .await
         .map_err(Refusal::Preparation)?
@@ -209,26 +209,29 @@ async fn reserve_result(
     tx: &mut Transaction<'_, Postgres>,
     request: &PrepareTestSendRequest,
     owner: Uuid,
-) -> Result<(), StatusCode> {
-    let inserted = sqlx::query(
+) -> Result<ConnectionKind, StatusCode> {
+    let inserted: Option<String> = sqlx::query_scalar(
         "INSERT INTO test_send_results (test_id, domain, instance_id, connection_name,
                     connection_kind, connection_settings, starting_activation_generation)
-         SELECT $1, $2, $3, $4, 'external_smtp', catalog.connections -> $4, a.activation_generation
+         SELECT $1, $2, $3, $4, (catalog.connections -> $4 ->> 'kind')::sending_connection_kind,
+                catalog.connections -> $4, a.activation_generation
          FROM sending_catalog AS catalog
          LEFT JOIN sending_activations AS a ON a.domain = $2 AND a.instance_id = $3
-         WHERE catalog.connections -> $4 ->> 'kind' = 'external_smtp'",
+         WHERE catalog.connections -> $4 ->> 'kind' IN ('external_smtp', 'haku_relay')
+         RETURNING connection_kind::text",
     )
     .bind(request.test_id)
     .bind(request.from.domain())
     .bind(owner)
     .bind(&request.connection)
-    .execute(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(|error| registry_error(&error))?;
-    if inserted.rows_affected() != 1 {
-        return Err(StatusCode::PRECONDITION_FAILED);
+    match inserted.as_deref() {
+        Some("external_smtp") => Ok(ConnectionKind::ExternalSmtp),
+        Some("haku_relay") => Ok(ConnectionKind::HakuRelay),
+        _ => Err(StatusCode::PRECONDITION_FAILED),
     }
-    Ok(())
 }
 
 fn message(request: &PrepareTestSendRequest, timestamp: i64) -> String {

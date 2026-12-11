@@ -7,7 +7,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{
-    Checkpointed, DeliveryQueue,
+    AttemptOutcome, Checkpointed, DeliveryQueue,
     checkpoint::{DeliveryState, PossibleHandoff, Release},
     lock_publication,
 };
@@ -120,8 +120,27 @@ impl DeliveryQueue<'_> {
                 ));
                 unconfirmed_recipients += 1;
             }
-            state.failed_attempts = state.failed_attempts.saturating_add(1);
         }
+        let delay = match &handoff {
+            Some(handoff) if handoff.relay_batch || !state.retries.is_empty() => {
+                let positions: Vec<_> = state
+                    .eligible()
+                    .into_iter()
+                    .filter(|position| handoff.recipients.contains(position))
+                    .collect();
+                let interrupted = AttemptOutcome::Failed {
+                    stage: ReplyStage::FinalReply,
+                    reason: "claim_lost",
+                };
+                state.retry_batch(&positions, &interrupted, &self.policy, now);
+                state.next_batch_delay(now)
+            }
+            Some(_) => {
+                state.failed_attempts = state.failed_attempts.saturating_add(1);
+                self.policy.delay_after(state.failed_attempts)
+            }
+            None => Duration::ZERO,
+        };
         let attempt_id = handoff.map(|handoff| handoff.attempt_id);
         let remaining = Duration::from_micros(u64::try_from(window_end - now).unwrap_or(0));
         if remaining.is_zero() {
@@ -134,9 +153,6 @@ impl DeliveryQueue<'_> {
                     .await?,
             )
         } else {
-            let delay = attempt_id.map_or(Duration::ZERO, |_| {
-                self.policy.delay_after(state.failed_attempts)
-            });
             let delay = delay.min(remaining);
             Checkpointed::Scheduled(
                 self.schedule(

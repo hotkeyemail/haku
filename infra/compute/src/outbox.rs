@@ -176,10 +176,10 @@ async fn enqueue(
     Ok(sqlx::query(
         "INSERT INTO jobs (job_id, instance_id, domain, mail_account_id, submission_id,
                            outbox_version, message_object, message_size, requires_8bit_mime,
-                           envelope_sender, recipients, created_at, expires_at)
+                           envelope_sender, recipients, created_at, expires_at, haku_dkim_signed)
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, jsonb_build_object('addresses', $11::jsonb),
                 to_timestamp($12::bigint),
-                to_timestamp($12::bigint) + make_interval(secs => $13::bigint)
+                to_timestamp($12::bigint) + make_interval(secs => $13::bigint), $14
          WHERE NOT EXISTS (SELECT 1 FROM completed_jobs WHERE job_id = $1)
          ON CONFLICT (job_id) DO NOTHING",
     )
@@ -196,6 +196,7 @@ async fn enqueue(
     .bind(sqlx::types::Json(&entry.recipients))
     .bind(entry.accepted_at)
     .bind(i64::from(retry_window_days) * crate::config::SECONDS_PER_DAY)
+    .bind(entry.haku_dkim_signed)
     .execute(&mut **tx)
     .await
     .context("cannot enqueue the Outbox Job")?

@@ -183,6 +183,86 @@ async fn temporary_failures_retry_after_30_minutes_doubling_to_a_4_hour_cap() ->
 }
 
 #[tokio::test]
+async fn relay_batches_keep_their_own_retry_times_and_envelope_positions() -> Result<()> {
+    let Some(fixture) =
+        Fixture::new(&["first@one.test", "other@two.test", "third@one.test"]).await?
+    else {
+        return Ok(());
+    };
+    let now = fixture.submitted;
+    let (first, domain) = fixture
+        .claim(now)
+        .await?
+        .relay_batch()
+        .ok_or("missing first batch")?;
+    assert_eq!(domain, "one.test");
+    assert_eq!(first.recipients, ["first@one.test", "third@one.test"]);
+    fixture
+        .queue(now)
+        .checkpoint(&first, &AttemptOutcome::RelaySaturated)
+        .await?;
+
+    let (other, domain) = fixture
+        .claim(now)
+        .await?
+        .relay_batch()
+        .ok_or("missing second batch")?;
+    assert_eq!(domain, "two.test");
+    assert_eq!(other.recipients, ["other@two.test"]);
+    assert!(fixture.queue(now).record_handoff(&other, &[0]).await?);
+    fixture
+        .queue(now)
+        .checkpoint(
+            &other,
+            &AttemptOutcome::Recipients(vec![RecipientOutcome::Unconfirmed(lost_reply())]),
+        )
+        .await?;
+
+    assert!(fixture.queue(now + MINUTE - SLACK).claim().await?.is_none());
+    let retry_at = now + MINUTE + SLACK;
+    let (retry, _) = fixture
+        .claim(retry_at)
+        .await?
+        .relay_batch()
+        .ok_or("missing saturation retry")?;
+    assert_eq!(retry.recipients, first.recipients);
+    assert!(
+        fixture
+            .queue(retry_at)
+            .record_handoff(&retry, &[0, 1])
+            .await?
+    );
+    fixture
+        .queue(retry_at)
+        .checkpoint(
+            &retry,
+            &AttemptOutcome::Recipients(vec![
+                RecipientOutcome::Accepted,
+                RecipientOutcome::Accepted,
+            ]),
+        )
+        .await?;
+    assert!(
+        fixture
+            .queue(now + 30 * MINUTE - SLACK)
+            .claim()
+            .await?
+            .is_none()
+    );
+    let last = fixture.claim(now + 30 * MINUTE + SLACK).await?;
+    assert_eq!(last.recipients, ["other@two.test"]);
+    assert_eq!(
+        fixture.outcomes().await?,
+        [
+            Outcome::AcceptedByRemote,
+            Outcome::HandoffUnconfirmedRetrying,
+            Outcome::AcceptedByRemote,
+        ]
+    );
+    fixture.cleanup().await
+}
+
+#[tokio::test]
 async fn only_recipients_without_a_final_outcome_are_retried() -> Result<()> {
     let Some(fixture) = Fixture::new(&[
         "accepted@example.net",
