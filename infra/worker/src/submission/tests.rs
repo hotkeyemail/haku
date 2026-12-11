@@ -141,3 +141,106 @@ async fn assert_untouched_then_recovered(
 }
 
 mod ownership;
+
+#[test]
+fn grouped_attempt_and_deferral_logs_are_correlated_and_redacted() -> Result<()> {
+    use super::{Retry, groups, log_group, log_scheduled};
+    use haku_core::delivery::Outcome;
+    use haku_jobs::progress::{Diagnostic, RecipientProgress};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Buffer(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Buffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .expect("log buffer is not poisoned")
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let buffer = Buffer::default();
+    let writer = buffer.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .flatten_event(true)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let _span = tracing::info_span!(
+            "submission_delivery",
+            instance_id = "instance",
+            submission_id = "submission",
+            job_id = "job",
+            claim_generation = 3,
+            attempt_id = "attempt",
+            destination_domain = "example.test"
+        )
+        .entered();
+        let progress = RecipientProgress {
+            outcome: Outcome::ConfirmedFailed,
+            delivery_uncertain: false,
+            terminal_reason: None,
+            diagnostic: Diagnostic {
+                stage: Some("rcpt".into()),
+                reason: Some("rejected".into()),
+                smtp_code: Some(550),
+                enhanced_status: Some("5.1.1".into()),
+                smtp_reply_summary: Some("secret@example.test".into()),
+            },
+        };
+        for (group, count) in groups(vec![progress.clone(), progress]) {
+            log_group(&group, count);
+        }
+        log_scheduled(
+            None,
+            None,
+            &Retry {
+                next_retry_at: "tomorrow".into(),
+                retry_delay: Duration::from_secs(60),
+                expires_at: "later".into(),
+                queue_age_ms: 100,
+                eligible_recipients: 2,
+            },
+        );
+    });
+    let bytes = buffer.0.lock().expect("log buffer is not poisoned").clone();
+    let output = String::from_utf8(bytes)?;
+    assert!(!output.contains("secret@example.test"));
+    let events = output
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    assert_eq!(events.len(), 2);
+    for event in &events {
+        for field in [
+            "instance_id",
+            "submission_id",
+            "job_id",
+            "claim_generation",
+            "attempt_id",
+            "destination_domain",
+        ] {
+            assert!(!event["span"][field].is_null(), "missing {field}");
+        }
+    }
+    assert_eq!(events[0]["event"], "delivery.attempt");
+    assert_eq!(events[0]["recipient_count"], 2);
+    for field in ["outcome", "stage", "smtp_code", "enhanced_status", "reason"] {
+        assert!(!events[0][field].is_null(), "missing {field}");
+    }
+    assert_eq!(events[1]["event"], "job.deferred");
+    for field in [
+        "next_retry_at",
+        "retry_delay_s",
+        "expires_at",
+        "queue_age_ms",
+    ] {
+        assert!(!events[1][field].is_null(), "missing {field}");
+    }
+    Ok(())
+}

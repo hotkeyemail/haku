@@ -95,7 +95,14 @@ impl Compute {
                 .await
                 .context("cannot read the Outbox batch")?;
             let Some(last) = entries.last() else { break };
-            self.publish_outbox_batch(instance, &entries).await?;
+            if let Err(error) = self.publish_outbox_batch(instance, &entries).await {
+                for entry in &entries {
+                    tracing::warn!(event = "outbox.publish_failed", instance_id = %instance,
+                        job_id = %entry.job_id, submission_id = %entry.job_id,
+                        sqlstate = sqlstate(&error).as_deref(), "could not publish Outbox Job");
+                }
+                return Err(error);
+            }
             self.databases
                 .acknowledge_outbox(instance, last)
                 .await
@@ -141,11 +148,16 @@ impl Compute {
         tx.commit()
             .await
             .context("cannot confirm Outbox publication")?;
-        tracing::debug!(
-            event = "outbox.published", instance_id = %instance, job_count = queued,
-            "published the Instance Outbox batch"
-        );
+        log_published(instance, entries);
         Ok(())
+    }
+}
+
+fn log_published(instance: InstanceId, entries: &[OutboxEntry]) {
+    for entry in entries {
+        tracing::debug!(event = "outbox.published", instance_id = %instance,
+            job_id = %entry.job_id, submission_id = %entry.job_id,
+            "published Outbox Job");
     }
 }
 

@@ -199,6 +199,8 @@ impl Worker {
             test_id = %claim.test_id,
             instance_id = %claim.instance_id,
             claim_generation = claim.generation,
+            attempt_id = %claim.test_id,
+            destination_domain = claim.recipients.first().and_then(|address| address.parse::<EmailAddress>().ok()).map(|address| address.domain().to_owned()),
         );
         async {
             let queue = self.queue();
@@ -218,6 +220,7 @@ impl Worker {
                     return;
                 }
             }
+            log_attempt(&outcome);
             let save = checkpoint(&queue, &claim, outcome);
             let saved = if crossed_handoff {
                 save.await
@@ -369,6 +372,7 @@ async fn checkpoint(queue: &TestQueue<'_>, claim: &TestClaim, outcome: TestOutco
         match queue.checkpoint(claim, outcome.clone()).await {
             Ok(true) => {
                 log_checkpointed(claim);
+                tracing::info!(event = "job.completed", "completed Test Send");
                 break;
             }
             Ok(false) => return false,
@@ -407,18 +411,55 @@ fn lost_stage(crossed_handoff: bool, outcome: &TestOutcome) -> &'static str {
     })
 }
 
+fn log_attempt(outcome: &TestOutcome) {
+    use haku_jobs::progress::Diagnostic;
+    let (result, diagnostic, uncertain) = match outcome {
+        TestOutcome::Passed(_) => ("accepted_by_remote", Diagnostic::default(), false),
+        TestOutcome::DeliveryFailed { failure, uncertain } => (
+            if *uncertain { "unconfirmed" } else { "failed" },
+            Diagnostic::from(failure.clone()),
+            *uncertain,
+        ),
+        TestOutcome::Failed { stage, reason } => (
+            "failed",
+            Diagnostic {
+                stage: Some(stage_name(*stage).to_owned()),
+                reason: Some((*reason).to_owned()),
+                ..Diagnostic::default()
+            },
+            false,
+        ),
+        TestOutcome::Interrupted => return,
+    };
+    tracing::info!(
+        event = "delivery.attempt",
+        outcome = result,
+        delivery_uncertain = uncertain,
+        stage = diagnostic.stage.as_deref(),
+        smtp_code = diagnostic.smtp_code,
+        enhanced_status = diagnostic.enhanced_status.as_deref(),
+        reason = diagnostic.reason.as_deref(),
+        recipient_count = 1,
+        "attempted Test Send delivery"
+    );
+}
+
 fn log_takeover(test: &RecoveredTest) {
     tracing::warn!(
         event = "job.takeover_recovered", job_id = %test.job_id, test_id = %test.test_id,
         instance_id = %test.instance_id, claim_generation = test.claim_generation,
         added_uncertainty = test.delivery_uncertain, "ended an interrupted Test Send"
     );
+    tracing::info!(event = "job.completed", job_id = %test.job_id, test_id = %test.test_id,
+        instance_id = %test.instance_id, claim_generation = test.claim_generation,
+        "completed interrupted Test Send");
 }
 
 fn log_claimed(claim: &TestClaim) {
     tracing::info!(
         event = "job.claimed", job_id = %claim.job_id, test_id = %claim.test_id,
-        instance_id = %claim.instance_id, claim_generation = claim.generation, "claimed Test Send"
+        instance_id = %claim.instance_id, claim_generation = claim.generation,
+        attempt_id = %claim.test_id, "claimed Test Send"
     );
 }
 

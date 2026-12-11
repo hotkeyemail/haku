@@ -928,13 +928,28 @@ async fn publication_failures_log_a_fixed_reason_and_only_the_sqlstate() -> Resu
     .await?;
     sweep().await?;
 
-    let failures = std::fs::read_to_string(log_file)?
+    let output = std::fs::read_to_string(log_file)?;
+    let correlated = output
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let job_failures: Vec<_> = correlated
+        .iter()
+        .filter(|event| event["event"] == "outbox.publish_failed" && !event["job_id"].is_null())
+        .collect();
+    assert_eq!(job_failures.len(), 2);
+    for event in job_failures {
+        assert_eq!(event["job_id"], id.to_string());
+        assert_eq!(event["submission_id"], id.to_string());
+        assert_eq!(event["instance_id"], fixture.instance.to_string());
+    }
+    let failures = output
         .lines()
         .map(serde_json::from_str::<serde_json::Value>)
         .filter(|event| {
-            event
-                .as_ref()
-                .map_or(true, |event| event["event"] == "outbox.publish_failed")
+            event.as_ref().map_or(true, |event| {
+                event["event"] == "outbox.publish_failed" && event["job_id"].is_null()
+            })
         })
         .map(|event| event.map(|event| (event["error"].clone(), event["sqlstate"].clone())))
         .collect::<Result<Vec<_>, _>>()?;
