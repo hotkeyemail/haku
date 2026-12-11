@@ -185,8 +185,6 @@ services:
     # The action and its options are arguments to the entrypoint, given to `run`.
     entrypoint: ["bun", "src/dkim.ts"]
     environment:
-      HAKU_LOG_FORMAT: ${HAKU_LOG_FORMAT:-}
-      RUST_LOG: ${RUST_LOG:-}
       HAKU_COMPUTE_URL: http://compute:8081
       HAKU_CONTROL_PLANE_SECRET: ${HAKU_CONTROL_PLANE_SECRET:?set HAKU_CONTROL_PLANE_SECRET}
     depends_on:
@@ -200,6 +198,8 @@ services:
       target: edge
     image: ${COMPOSE_PROJECT_NAME:-haku}-edge
     environment:
+      HAKU_LOG_FORMAT: ${HAKU_LOG_FORMAT:-}
+      RUST_LOG: ${RUST_LOG:-}
       HAKU_EDGE_SMTP_BIND: 0.0.0.0:2525
       HAKU_EDGE_SUBMISSION_BIND: 0.0.0.0:2587
       HAKU_EDGE_SUBMISSIONS_BIND: 0.0.0.0:2465
