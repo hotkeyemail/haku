@@ -11,7 +11,7 @@ import { Data, Effect, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { runCommand } from "./command";
-import { computeUrlSetting, controlPlaneSecretSetting, domainName } from "./config";
+import { controlPlaneConfig, domainName } from "./config";
 
 class InvalidArguments extends Data.TaggedError("InvalidArguments")<{
   message: string;
@@ -130,13 +130,12 @@ function isMode(value: string | undefined): value is Mode {
 }
 
 const sendCommand = Effect.fn("sendCommand")(function* (
+  config: Effect.Success<typeof controlPlaneConfig>,
   body: Effect.Success<ReturnType<typeof parseCommand>>,
 ) {
-  const computeUrl = yield* computeUrlSetting;
-  const secret = yield* controlPlaneSecretSetting;
   const client = yield* HttpClient.HttpClient;
-  const request = yield* HttpClientRequest.post(new URL("/internal/dkim", computeUrl)).pipe(
-    HttpClientRequest.bearerToken(Redacted.value(secret)),
+  const request = yield* HttpClientRequest.post(new URL("/internal/dkim", config.computeUrl)).pipe(
+    HttpClientRequest.bearerToken(Redacted.value(config.secret)),
     HttpClientRequest.bodyJson(body),
     Effect.mapError(
       (cause) =>
@@ -171,7 +170,8 @@ const sendCommand = Effect.fn("sendCommand")(function* (
 await runCommand(
   Effect.gen(function* () {
     const body = yield* parseCommand(process.argv.slice(2));
-    const domain = yield* sendCommand(body);
+    const config = yield* controlPlaneConfig;
+    const domain = yield* sendCommand(config, body);
     process.stdout.write(`${JSON.stringify(domain, null, 2)}\n`);
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
